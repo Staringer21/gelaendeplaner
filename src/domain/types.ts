@@ -1,0 +1,205 @@
+/**
+ * Project data model (see docs/PLAN.md, "Datenmodell").
+ *
+ * Only source data lives here. Polygons, lengths, loads, feet/weights/clamps are derived on demand.
+ * Any change to these types needs a new schema version and a migration in src/io/migrations.ts.
+ */
+
+export type Vec2 = [number, number];
+
+/** Rotated rectangle: centre in EPSG:25832 metres, rotation in radians (counter-clockwise). */
+export interface Placement {
+  center: Vec2;
+  rotation: number;
+}
+
+/** A map view: centre in EPSG:25832 metres and resolution in metres per pixel. */
+export interface MapViewState {
+  center: Vec2;
+  resolution: number;
+}
+
+export interface ProjectSettings {
+  /** Length of one construction-fence element in metres (3.5). */
+  fenceElementLength: number;
+  /** Items are shown on the main map only at or below this resolution (m/px). */
+  itemMinZoomResolution: number;
+  /** View the map opens with. Addition to PLAN.md, agreed in stage 1. */
+  homeView: MapViewState;
+}
+
+export interface Project {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  crs: 'EPSG:25832';
+  settings: ProjectSettings;
+  /** User-defined catalog entries only; built-in entries live in code. */
+  catalogs: Catalogs;
+  footprints: Footprint[];
+  stands: Stand[];
+  items: ItemInstance[];
+  nodes: NetworkNode[];
+  segments: NetworkSegment[];
+  fences: FenceRun[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Catalogs
+
+export type CeeRating = 16 | 32; // always CEE 400 V
+export type Medium = 'power' | 'water';
+
+/** Consumer a catalog entry brings along when placed (stage, special structure, item). */
+export interface ConsumerTemplate {
+  name: string;
+  medium: Medium;
+  demandKw?: number; // power only
+  plug?: CeeRating; // power only
+}
+
+export interface FootprintCatalogEntry {
+  id: string;
+  name: string;
+  kind: 'tent' | 'pitch';
+  width: number;
+  depth: number;
+  color: string;
+}
+
+export interface ItemCatalogEntry {
+  id: string;
+  name: string;
+  width: number;
+  depth: number;
+  symbol: string;
+  consumer?: { demandKw: number; plug: CeeRating };
+}
+
+export interface StageCatalogEntry {
+  id: string;
+  name: string;
+  width: number;
+  depth: number;
+  consumers: ConsumerTemplate[];
+}
+
+export interface SpecialCatalogEntry {
+  id: string;
+  name: string;
+  width: number;
+  depth: number;
+  symbol: string;
+  consumers: ConsumerTemplate[];
+}
+
+export interface Catalogs {
+  footprints: FootprintCatalogEntry[];
+  items: ItemCatalogEntry[];
+  stages: StageCatalogEntry[];
+  specials: SpecialCatalogEntry[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Footprints and stands
+
+export type FootprintKind = 'tent' | 'pitch' | 'stage' | 'special';
+
+export interface Footprint {
+  id: string;
+  kind: FootprintKind;
+  catalogId: string;
+  /** Per-object override, e.g. one specific food truck. */
+  size?: { width: number; depth: number };
+  placement: Placement;
+  /** Only tent/stage footprints may have one. */
+  standId?: string;
+  /** E.g. food truck operator on a pitch. */
+  label?: string;
+}
+
+export interface Stand {
+  id: string;
+  kind: 'stand' | 'stage';
+  /** Detail editor unlocks once set. */
+  name?: string;
+  /** One touching cluster, rotations equal modulo 90 deg. */
+  footprintIds: string[];
+  /** Defines the stand's local frame. */
+  referenceFootprintId: string;
+}
+
+export interface ItemInstance {
+  id: string;
+  catalogId: string;
+  /** The tent the item stands in. */
+  footprintId: string;
+  /** Centre in tent-local metres. */
+  local: Vec2;
+  /** Only right angles to the tent. */
+  quarterTurns: 0 | 1 | 2 | 3;
+  /** Set when the item is a power consumer. */
+  consumerNodeId?: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Power and water networks
+
+export interface Outlet {
+  id: string;
+  /** Power only. */
+  rating?: CeeRating;
+}
+
+export type NetworkNode =
+  | { id: string; medium: Medium; type: 'source'; position: Vec2; name?: string; outlets: Outlet[] }
+  | {
+      id: string;
+      medium: Medium;
+      type: 'distributor';
+      position: Vec2;
+      inputRating?: CeeRating;
+      outlets: Outlet[];
+    }
+  | {
+      id: string;
+      medium: Medium;
+      type: 'consumer';
+      name: string;
+      /** Omitted when derived from an item. */
+      position?: Vec2;
+      demandKw?: number;
+      plug?: CeeRating;
+      /** Stand, stage or special structure. */
+      ownerId?: string;
+      itemId?: string;
+    };
+
+export interface NetworkSegment {
+  id: string;
+  medium: Medium;
+  /** Outlet of a source or distributor. */
+  from: { nodeId: string; outletId: string };
+  /** Consumer or distributor input. */
+  to: { nodeId: string };
+  /** Own drawn part of the route. */
+  vertices: Vec2[];
+  /** Parallel run along existing cables to the source. */
+  follows?: { segmentIds: string[]; joinIndex: number };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Construction fences
+
+export interface FenceRun {
+  id: string;
+  start: Vec2;
+  /** Radians. */
+  direction: number;
+  /** Number of fence elements. */
+  count: number;
+  /** Shares a foot with another run's end. */
+  startJoinsFenceId?: string;
+  endJoinsFenceId?: string;
+  rollers: { elementIndex: number; side: 'start' | 'end' }[];
+}

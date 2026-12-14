@@ -1,0 +1,62 @@
+import { useEffect } from 'react';
+import { MapView } from '../map/MapView';
+import { useProjectStore } from '../store/projectStore';
+import { useSessionStore, type Session } from '../store/session';
+import { Header } from './Header';
+import { clearNotice, useNotice } from './notices';
+import { LeftSidebar, RightSidebar } from './Sidebars';
+import { StatusBar } from './StatusBar';
+
+export function App({ session }: { session: Session }) {
+  const ready = useSessionStore((s) => s.ready);
+  const fatalError = useSessionStore((s) => s.fatalError);
+  useUndoShortcuts();
+
+  if (fatalError) return <div className="loading" role="alert">{fatalError}</div>;
+  if (!ready) return <div className="loading">Projekt wird geladen …</div>;
+
+  return (
+    <div className="app">
+      <Header session={session} />
+      <NoticeBar />
+      <LeftSidebar />
+      <main className="main">
+        <MapView />
+      </main>
+      <RightSidebar />
+      <StatusBar />
+    </div>
+  );
+}
+
+function NoticeBar() {
+  const notice = useNotice((s) => s.notice);
+  if (!notice) return <div className="notice-slot" />;
+  return (
+    <div className={`notice-slot notice notice--${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+      <span>{notice.text}</span>
+      <button type="button" onClick={clearNotice} aria-label="Hinweis schließen">
+        ✕
+      </button>
+    </div>
+  );
+}
+
+/** Strg+Z undo, Strg+Y / Strg+Shift+Z redo. Text fields keep their native undo. */
+function useUndoShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      const key = e.key.toLowerCase();
+      const store = useProjectStore.getState();
+      if (key === 'z' && !e.shiftKey) store.undo();
+      else if (key === 'y' || (key === 'z' && e.shiftKey)) store.redo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}

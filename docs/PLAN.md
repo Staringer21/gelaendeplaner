@@ -1,0 +1,700 @@
+# Festival-Geländeplaner – Umsetzungsplan
+
+Dec 14, 2026 · @Jannik
+
+## Ziel, Umfang und Annahmen
+
+Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgelände maßstabsgetreu auf dem Luftbild planen lässt: Zelte und Stände, Stellplätze, Bühnen, Sonderbauten, Strom- und Wassernetz sowie Bauzäune. Material- und Lastauswertungen kommen direkt aus dem Plan. Für den genehmigungsfähigen Druck gibt es einen Export nach QGIS.
+
+**Im Umfang (Version 1)**
+
+- Zelte und Stellplätze aus einem erweiterbaren Katalog platzieren, mit Fangen und Ausrichtung aneinander
+- Sich berührende Zelte zu einem benannten Stand verbinden; Stellplätze (z. B. Foodtrucks) verbinden sich nie
+- Benannte Stände optional in einem eigenen Editor mit lokalem Koordinatensystem einrichten (erstes Item: Biertisch)
+- Stromnetz nur mit CEE (16 A, 32 A): Steckdosen mit mehreren Anschlüssen, Verbraucher mit Leistung, Kabel als Baum mit Abzweigen, Lastprüfung
+- Wassernetz analog zum Stromnetz
+- Bauzäune à 3,5 m mit Live-Zählung, Füßen, Gewichten und beweglichen Zaunelementen mit Rolle
+- Bühnen wie Stände, mit Pflicht-Stromanschluss
+- Sonderbauten (Eingangsschleuse, Kühlanhänger usw.) aus einem Katalog
+- Auswertungen (Listen, Lasten, Kabellängen, Zaunmaterial), Speichern als Projektdatei, Export als GeoJSON/CSV
+
+**Zusätzlich in Version 1:** Benutzerkonten mit Rechten pro Projekt (eine Person bearbeitet, alle anderen sehen zu) und eine Tablet-Ansicht für das iPad mit Live-Standort.
+
+**Nicht in Version 1:** gleichzeitiges Bearbeiten desselben Projekts durch mehrere Personen (bewusst ausgeschlossen), maßstäblicher PDF-Druck direkt aus der App (läuft über QGIS), Abwasser und Wasser-Kupplungstypen.
+
+**Getroffene Festlegungen**
+
+| Thema | Festlegung |
+| --- | --- |
+| Bearbeitung | Pro Projekt bearbeitet immer nur eine Person; andere sehen nur zu. Bearbeitungsrechte vergibt der Besitzer. |
+| Hosting | App auf GitHub Pages, Daten und Konten in Supabase |
+| Hintergrund | Luftbild des LGL Baden-Württemberg: WMS `https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C`, Ebene `IMAGES_DOP_20_RGB`, EPSG:25832, ohne Anmeldung, CORS offen; Lizenz dl-de/by-2-0 mit Quellenvermerk „LGL-BW (Jahr)“ (in Etappe 1 geprüft) |
+| Tablet | iPad-Nutzung vor Ort mit Live-Standort |
+| Stand-Bildung | Sich berührende Zelte *können* zu einem Stand verbunden werden; alle Zelte eines Stands stehen rechtwinklig zueinander. Die App schlägt das Verbinden vor. |
+| Maße | Stellplätze, Bühnen und Sonderbauten bekommen ihre Maße individuell pro Objekt |
+| Strom | Nur CEE 400 V (rot), 16 A und 32 A; Lastprüfung über die Gesamtleistung, ohne Phasenaufteilung |
+| Kabel | Abzweig über Kabelverteiler *oder* paralleles Kabel bis zur Steckdose; Gesamtlänge je Kabel, ohne Zuschlag |
+| Wasser | Wie Strom, aber ohne Kupplungstypen, ohne Abwasser, ohne Lastprüfung |
+| Bauzaun | Element 3,5 m; ein Gewicht pro Fuß; aneinanderliegende Elemente teilen sich einen Fuß; Rolle am freien Ende ersetzt den Fuß; Schellen werden gezählt; kein exaktes Schließen von Lücken |
+| Items | Biertisch und Bierzeltgarnitur; Verbraucher (z. B. Kühlschrank) können Items im Stand sein |
+| Koordinaten | EPSG:25832 (ETRS89 / UTM 32N), Einheit Meter |
+| Startansicht | Jedes Projekt speichert seine Startansicht (`settings.homeView`); neue Projekte starten in Stuttgart als Platzhalter |
+| Lokale Projekte | Bis Etappe 4 mehrere Projekte pro Browser in IndexedDB (Liste: neu, öffnen, löschen); „Aus Datei laden“ legt bei gleicher ID eine Kopie an |
+| Repository | Öffentliches GitHub-Repo `gelaendeplaner`, App unter `<konto>.github.io/gelaendeplaner/` |
+
+Die Lastprüfung ist eine Planungshilfe und ersetzt keine Prüfung durch eine Elektrofachkraft.
+
+## Technologie-Stack
+
+TypeScript im Browser mit OpenLayers als Kartenkern. Geometrie läuft planar in Metern, deshalb JSTS statt Turf.js: Turf rechnet auf WGS84-Kugelkoordinaten, JSTS dagegen planar und robust (Berühren, Überlappen, Vereinigen).
+
+| Baustein | Wahl | Zweck |
+| --- | --- | --- |
+| Sprache / Build | TypeScript, Vite | Typsicheres Datenmodell, schneller Dev-Server |
+| UI | React | Katalog-, Eigenschafts- und Auswertungs-Panels, Tablet-Ansicht |
+| Karte | OpenLayers (aktuelle Version) | Darstellung, Interaktionen, WMS, maßstabsabhängige Layer |
+| Projektion | proj4 | EPSG:25832 registrieren, GPS-Position (WGS84) umrechnen |
+| Geometrie | JSTS + eigene Vektor-Mathematik | Berühren/Überlappen, Fangen, Transformationen |
+| Zustand | Zustand + Immer | Ein zentraler Store; Undo/Redo über Immer-Patches |
+| Backend | Supabase: Auth, Postgres, Row Level Security, Realtime | Konten, Rechte, Projektdaten, Bearbeitungssperre, Live-Aktualisierung für Zuschauer |
+| Lokaler Speicher | IndexedDB (idb) | Zwischenspeicher, Offline-Ansicht auf dem iPad |
+| Hosting | GitHub Pages + GitHub Actions | Statische App, automatischer Build bei Push, HTTPS |
+| Tablet | PWA (vite-plugin-pwa), Geolocation-API | Auf den iPad-Home-Bildschirm legen, Live-Standort |
+| Hintergrund | WMS Luftbild LGL BW, OSM als Fallback | Kartengrundlage |
+| Export | GeoJSON je Layer, CSV; später GeoPackage über sql.js | Weiterarbeit in QGIS, Listen |
+| Tests | Vitest, Playwright | Fachlogik und Bedienabläufe |
+
+Die App selbst ist statisch und liegt auf GitHub Pages; Konten, Rechte, Projektdaten und die Bearbeitungssperre liegen in Supabase. Den öffentlichen Supabase-Schlüssel darf die App enthalten, der Schutz läuft über Row Level Security. GitHub Pages liefert HTTPS, was der Browser für den Live-Standort voraussetzt.
+
+## Architektur und Projektstruktur
+
+Die Fachlogik lebt in einem eigenen Modul ohne OpenLayers und ohne React. OpenLayers stellt nur dar und liefert Eingaben. Dadurch lassen sich Fangen, Stand-Bildung, Kabelnetz und Zaunzählung isoliert testen, und die Logik ist später auch in einem Backend oder QGIS-Skript wiederverwendbar.
+
+**Schichten**
+
+1. **Domain** (`src/domain`): Typen, Geometrie, Kataloge, Regeln für Stände, Netze, Zäune, Validierung, Auswertungen. Reine Funktionen.
+2. **Store** (`src/store`): Projektzustand als einzige Wahrheit, Befehle (`placeTent`, `addCableSegment` …) und Undo/Redo.
+3. **Karte** (`src/map`): OpenLayers-Map, Layer, die sich aus dem Store speisen, Stile und Werkzeuge. Jedes Werkzeug ist eine kleine Zustandsmaschine (z. B. *bereit → zieht → bestätigt*), die Mausereignisse in Store-Befehle übersetzt.
+4. **UI** (`src/ui`): Panels für Katalog, Eigenschaften, Validierung und Auswertung.
+5. **I/O** (`src/io`): Projektdatei mit Schema-Version und Migrationen, Exporte.
+
+Dazu kommen **Backend** (`src/backend`: Anmeldung, Projekte laden/speichern, Rechte, Bearbeitungssperre) und **Vor-Ort-Ansicht** (`src/field`: Tablet-Oberfläche, Live-Standort).
+
+**Datenfluss:** Werkzeug → Befehl an den Store → Domain-Funktion berechnet den neuen Zustand → Layer aktualisieren nur die betroffenen Features.
+
+```text
+src/
+  domain/
+    types.ts            # project data model
+    geometry/           # rect math, transforms, JSTS helpers
+    catalog/            # built-in catalogs + user entries
+    stands/             # snapping, touch detection, grouping
+    network/            # power + water trees, distributors, parallel routing
+    fences/             # fence runs, feet, weights, clamps, rollers
+    validation/         # rule checks -> issue list
+    reports/            # material + load reports
+  store/
+    projectStore.ts
+    commands.ts
+    history.ts          # undo/redo via immer patches
+  backend/
+    supabaseClient.ts
+    auth.ts             # magic-link login, session
+    projects.ts         # load/save with version check
+    members.ts          # roles + invitations
+    editLock.ts         # acquire, heartbeat, release, take over
+  map/
+    MapView.tsx
+    projection.ts       # EPSG:25832 + local stand projection
+    layers/
+    styles/
+    tools/              # PlaceTool, SelectTool, CableTool, FenceTool ...
+  editor/
+    StandEditor.tsx     # separate local-coordinate view
+  field/
+    FieldView.tsx       # tablet layout, read-only by default
+    geolocation.ts      # watchPosition -> EPSG:25832
+  ui/
+    CatalogPanel.tsx
+    PropertiesPanel.tsx
+    ValidationPanel.tsx
+    ReportsPanel.tsx
+  io/
+    projectFile.ts
+    migrations.ts
+    exportGeojson.ts
+    exportCsv.ts
+```
+
+## Koordinatensystem und Geometrie
+
+Alles wird in EPSG:25832 gespeichert und gerechnet, und auch die Kartenansicht läuft in EPSG:25832. Eine Koordinateneinheit ist damit ein Meter. Die UTM-Verzerrung (Faktor ca. 0,9996) ist auf einem Festivalgelände vernachlässigbar.
+
+**Rechteckobjekte** (Zelte, Stellplätze, Bühnen, Sonderbauten) werden nicht als freie Polygone gespeichert. Gespeichert sind Mittelpunkt, Drehung und Katalog-Maße. Das Polygon wird daraus berechnet. So bleiben Maße exakt, und eine Katalogänderung wirkt auf alle Instanzen.
+
+```ts
+type Vec2 = [number, number];
+
+/** Rotated rectangle: centre in EPSG:25832 metres, rotation in radians (counter-clockwise). */
+interface Placement {
+  center: Vec2;
+  rotation: number;
+}
+
+/** Corners of a w x d rectangle placed at `p`, counter-clockwise. */
+function rectCorners(p: Placement, w: number, d: number): Vec2[] {
+  const c = Math.cos(p.rotation), s = Math.sin(p.rotation);
+  const hw = w / 2, hd = d / 2;
+  return ([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]] as Vec2[]).map(([x, y]) => [
+    p.center[0] + x * c - y * s,
+    p.center[1] + x * s + y * c,
+  ]);
+}
+```
+
+**Lokale Koordinaten für Stände.** Jedes Zelt hat sein eigenes lokales System: Ursprung im Zeltmittelpunkt, x-Achse entlang der Zeltbreite. Items im Stand werden in diesem System gespeichert. Wird ein Zelt verschoben oder gedreht, wandern seine Items automatisch mit.
+
+**Toleranzen** (zentral konfigurierbar):
+
+- Berührung: Abstand ≤ 0,02 m
+- Überlappung: Schnittfläche > 0,01 m² gilt als Konflikt
+- Fangradius: 12 Bildschirmpixel, umgerechnet in Meter über die aktuelle Auflösung
+- Winkelfang: Abweichung < 8° rastet auf den Winkel des Nachbarn ein
+
+## Datenmodell
+
+Ein Projekt ist ein einziges JSON-Dokument mit Schema-Version. Alle Objekte haben stabile IDs (UUID). Beziehungen laufen über IDs, nie über verschachtelte Kopien.
+
+```ts
+interface Project {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  crs: 'EPSG:25832';
+  settings: {
+    fenceElementLength: number;       // 3.5
+    itemMinZoomResolution: number;
+    homeView: { center: Vec2; resolution: number }; // start view of the map (added in stage 1)
+  };
+  catalogs: Catalogs;                 // built-in + user entries
+  footprints: Footprint[];            // tents, pitches, stage parts, special structures
+  stands: Stand[];                    // groups of footprints (incl. stages)
+  items: ItemInstance[];              // furniture and consumer items inside tents
+  nodes: NetworkNode[];               // sources, distributors, consumers
+  segments: NetworkSegment[];         // cables / hoses
+  fences: FenceRun[];
+}
+
+type FootprintKind = 'tent' | 'pitch' | 'stage' | 'special';
+
+interface Footprint {
+  id: string;
+  kind: FootprintKind;
+  catalogId: string;
+  size?: { width: number; depth: number }; // per-object override, e.g. one specific food truck
+  placement: Placement;
+  standId?: string;                   // only tent/stage footprints may have one
+  label?: string;                     // e.g. food truck operator on a pitch
+}
+
+interface Stand {
+  id: string;
+  kind: 'stand' | 'stage';
+  name?: string;                      // detail editor unlocks once set
+  footprintIds: string[];             // one touching cluster, rotations equal modulo 90 deg
+  referenceFootprintId: string;       // defines the stand's local frame
+}
+
+interface ItemInstance {
+  id: string;
+  catalogId: string;                  // catalog entry may define a consumer (kW, plug)
+  footprintId: string;                // the tent the item stands in
+  local: Vec2;                        // centre in tent-local metres
+  quarterTurns: 0 | 1 | 2 | 3;        // only right angles to the tent
+  consumerNodeId?: string;            // set when the item is a power consumer
+}
+
+type Medium = 'power' | 'water';
+type CeeRating = 16 | 32;             // always CEE 400 V
+
+interface Outlet { id: string; rating?: CeeRating }  // rating only for power
+
+type NetworkNode =
+  | { id: string; medium: Medium; type: 'source'; position: Vec2; name?: string; outlets: Outlet[] }
+  | { id: string; medium: Medium; type: 'distributor'; position: Vec2; inputRating?: CeeRating; outlets: Outlet[] }
+  | { id: string; medium: Medium; type: 'consumer'; name: string;
+      position?: Vec2;                // omitted when derived from an item
+      demandKw?: number; plug?: CeeRating;
+      ownerId?: string;               // stand, stage or special structure
+      itemId?: string };
+
+interface NetworkSegment {
+  id: string;
+  medium: Medium;
+  from: { nodeId: string; outletId: string };   // outlet of a source or distributor
+  to: { nodeId: string };                         // consumer or distributor input
+  vertices: Vec2[];                   // own drawn part of the route
+  follows?: { segmentIds: string[]; joinIndex: number }; // parallel run along existing cables to the source
+}
+
+interface FenceRun {
+  id: string;
+  start: Vec2;
+  direction: number;                  // radians
+  count: number;                      // number of 3.5 m elements
+  startJoinsFenceId?: string;         // shares a foot with another run's end
+  endJoinsFenceId?: string;
+  rollers: { elementIndex: number; side: 'start' | 'end' }[];
+}
+```
+
+**Abgeleitete Daten** wie Polygone, Kabellängen, Lasten, Fuß- und Gewichtszahlen werden nie gespeichert. Sie werden bei Bedarf berechnet und zwischengespeichert. So kann die Projektdatei nicht in einen widersprüchlichen Zustand geraten.
+
+Ein mehrteiliger Zaunzug (mit Knicken) besteht aus mehreren `FenceRun`s, die über `startJoinsFenceId`/`endJoinsFenceId` verkettet sind.
+
+## Kataloge
+
+Vier Kataloge, alle nach demselben Muster: mitgelieferte Standardeinträge, die nicht gelöscht werden können, plus eigene Einträge im Projekt. Eigene Einträge lassen sich zusätzlich als Katalogdatei (JSON) exportieren und in andere Projekte importieren.
+
+| Katalog | Felder | Standardeinträge |
+| --- | --- | --- |
+| Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
+| Items | Name, Breite × Tiefe (m), Symbol, optional Verbraucher (kW, Stecker) | Biertisch 2,20 × 0,50; Bierzeltgarnitur 2,20 × 1,50 (Tisch + 2 Bänke); Kühlschrank als Verbraucher-Beispiel |
+| Bühnen | Name, Breite × Tiefe (m), Standard-Verbraucher (kW, Stecker) | Bühne |
+| Sonderbauten | Name, Breite × Tiefe (m), Symbol, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse, Kühlanhänger, Toilettenwagen |
+
+**Individuelle Maße:** Stellplätze, Bühnen und Sonderbauten bekommen ihre Maße pro Objekt. Beim Setzen schlägt der Katalog Maße vor; im Eigenschafts-Panel lassen sie sich für genau dieses Objekt ändern, ohne neuen Katalogeintrag. So hat jeder Foodtruck seine echte Größe.
+
+**Eigenen Eintrag anlegen:** Im Katalog-Panel „Neu“ wählen, Name und Maße eingeben, fertig. Ändert man später die Maße eines Eintrags, der schon verwendet wird, warnt die App und zeigt, welche Objekte dadurch überlappen würden.
+
+**Bedienung:** Eintrag in der Seitenleiste anklicken oder auf die Karte ziehen. Danach hängt eine Vorschau am Mauszeiger, bis man klickt.
+
+## Zelte, Stellplätze und Stände
+
+Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzelte. Sich berührende Zelte verbindet man per Aktion zu einem Stand. Stellplätze fangen ebenfalls an Kanten, werden aber nie Teil eines Stands.
+
+**Platzieren und Bewegen**
+
+- Vorschau am Mauszeiger, Klick setzt das Objekt
+- Drehen: Taste `R` in 15°-Schritten, `Shift + R` frei mit der Maus, Griff am ausgewählten Objekt
+- Verschieben per Ziehen; Mehrfachauswahl mit `Shift`-Klick oder Rahmen
+- Fangen vorübergehend aus: `Alt` gedrückt halten
+- Konflikte: Überlappt die Vorschau ein anderes Objekt, wird sie rot dargestellt; Setzen ist dann trotzdem möglich, erzeugt aber eine Warnung
+
+**Fang-Algorithmus (pro Mausbewegung)**
+
+1. Kandidaten suchen: Objekte, deren Umriss im Fangradius liegt (räumlicher Index, z. B. `rbush`).
+2. Winkelfang: Weicht die Drehung des gezogenen Zelts um weniger als 8° von der Drehung eines Kandidaten ab (modulo 90°), wird sie auf dessen Winkel gesetzt.
+3. Kantenfang: Für jedes Kantenpaar (eigene Kante, gegenüberliegende Kante des Kandidaten) mit entgegengesetzter Richtung wird der Versatz berechnet, der die Kanten deckungsgleich legt.
+4. Längsfang: Entlang der gemeinsamen Kante rastet das Zelt auf Ecke-an-Ecke oder Mitte-an-Mitte ein, wenn das im Fangradius liegt.
+5. Bester Kandidat: der kleinste Gesamtversatz ohne neue Überlappung gewinnt. Die Fanglinie wird kurz hervorgehoben.
+
+**Stand bilden**
+
+- Zelte auswählen → „Zu Stand verbinden“. Voraussetzung: Die Auswahl bildet über Berührungen (Abstand ≤ 2 cm) einen zusammenhängenden Verbund, und alle Zelte stehen rechtwinklig zueinander (Drehungen gleich modulo 90°).
+- Hinweis-Funktion: Berührt ein frisch gesetztes Zelt einen bestehenden Stand, schlägt die App vor, es hinzuzufügen (ein Klick, kein Zwang). Steht es schief, bietet der Hinweis zusätzlich an, es auf den Standwinkel zu drehen.
+- Stellplätze (`kind: 'pitch'`) und Sonderbauten lassen sich nicht verbinden; die Aktion ist für sie ausgegraut.
+- „Aus Stand lösen“ entfernt einzelne Zelte. Zerfällt ein Stand dadurch in zwei Teile, behält der größere Teil Name und Items, der kleinere wird ein unbenannter Stand.
+- Wird ein Zelt so verschoben, dass der Stand nicht mehr zusammenhängt, erscheint eine Validierungswarnung statt eines stillen Auflösens.
+- Zwei benannte Stände zusammenführen: Die App fragt, welcher Name bleibt.
+
+**Name:** Im Eigenschafts-Panel eingeben. Der Name erscheint als Beschriftung mittig auf dem Stand. Erst mit Name ist „Stand einrichten“ (Detaileditor) aktiv.
+
+**Gruppenbewegung:** Ein ausgewählter Stand bewegt und dreht sich als Ganzes um seinen Schwerpunkt. Items wandern über ihre zeltlokalen Koordinaten automatisch mit.
+
+## Stand-Detaileditor und Items
+
+Ein benannter Stand öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem, ohne Luftbild. Items stehen dort nur rechtwinklig zum Zelt.
+
+**Ansicht**
+
+- Eigene OpenLayers-Map mit einer lokalen Projektion (`units: 'm'`). Der Ursprung liegt in der Mitte des Referenzzelts, die Drehung ist herausgerechnet, sodass das Referenzzelt achsparallel liegt.
+- Angezeigt werden die Zeltumrisse des Stands, ein 10-cm-Raster und Maßketten an den Zeltkanten.
+- Öffnet als Vollbild-Ansicht mit eigener Adresse (`#/stand/<id>`), „Zurück zur Karte“ kehrt zur letzten Kartenposition zurück.
+
+**Items setzen**
+
+- Item aus dem Item-Katalog wählen, Vorschau am Mauszeiger, Klick setzt.
+- Drehen nur in 90°-Schritten (`R`), immer relativ zum Zelt, in dem das Item steht.
+- Fangen an Zeltwände, an Kanten anderer Items und ans 10-cm-Raster.
+- Zuordnung: Das Item gehört zu dem Zelt, in dem sein Mittelpunkt liegt. Ein Biertisch über einer Zeltgrenze gehört also zum Zelt mit dem größeren Anteil.
+- Duplizieren mit `Strg + D`; Reihe erzeugen: Item auswählen → „Reihe…“ → Anzahl und Abstand eingeben (praktisch für Biertischreihen).
+- Items außerhalb der Zeltfläche erzeugen eine Warnung.
+
+**Verbraucher als Item:** Items mit Verbraucher-Angaben im Katalog (z. B. Kühlschrank) legen beim Setzen automatisch einen Strom-Verbraucher an. Dessen Position auf der Hauptkarte ergibt sich aus dem Item; verschiebt man das Item oder das Zelt, wandert der Kabelendpunkt mit. Angeschlossen wird auf der Hauptkarte wie bei jedem anderen Verbraucher.
+
+**Transformation zwischen den Systemen**
+
+```ts
+/** Tent-local metres -> EPSG:25832, using the tent's placement. */
+function tentToWorld(tent: Placement, local: Vec2): Vec2 {
+  const c = Math.cos(tent.rotation), s = Math.sin(tent.rotation);
+  return [
+    tent.center[0] + local[0] * c - local[1] * s,
+    tent.center[1] + local[0] * s + local[1] * c,
+  ];
+}
+
+/** Item rotation in world terms: tent rotation plus quarter turns. */
+const itemWorldRotation = (tent: Placement, q: 0 | 1 | 2 | 3) => tent.rotation + (q * Math.PI) / 2;
+```
+
+**Auf der Hauptkarte** erscheinen Items erst ab einem einstellbaren Maßstab (Standard: Auflösung ≤ 0,05 m/px, am Bildschirm etwa 1:200). Darüber zeigt der Stand nur Umriss und Name.
+
+## Strom- und Wassernetz
+
+Jeder Anschluss speist genau ein Kabel. Endet ein neues Kabel auf einer bestehenden Leitung, gibt es zwei Wege: einen Kabelverteiler setzen oder das neue Kabel parallel an der Leitung entlang bis zur Steckdose führen, wo es einen eigenen freien Anschluss belegt. Wasser nutzt dieselbe Logik ohne Lastprüfung.
+
+**Objekte**
+
+- **Steckdose / Stromverteiler** (`source`): Position, Name und Anschlüsse, z. B. 2 × CEE 32 A + 4 × CEE 16 A. Die Anzahl wird beim Anlegen angegeben und ist jederzeit änderbar.
+- **Kabelverteiler** (`distributor`): eigenes Objekt mit einem Eingang und eigenen Anschlüssen, z. B. 32 A rein, 3 × 16 A raus. Zählt in der Materialliste.
+- **Verbraucher** (`consumer`): Name, Leistung in kW, Stecker (CEE 16 / 32). Steht frei auf der Karte, gehört zu einer Bühne oder einem Sonderbau, oder ist ein Item im Stand.
+- **Kabel** (`segment`): Polylinie von einem Anschluss (Steckdose oder Verteiler) zu einem Verbraucher oder Verteilereingang. Ein Kabel entspricht einem physischen Kabel.
+
+**Zeichenregeln des Kabelwerkzeugs**
+
+| Start | Ende | Ergebnis |
+| --- | --- | --- |
+| Freier Anschluss (Steckdose oder Verteiler) | Verbraucher oder Verteilereingang | Neues Kabel |
+| Verbraucher oder Verteilereingang | Freier Anschluss | Neues Kabel |
+| Verbraucher | Bestehende Leitung | Auswahl: **Verteiler setzen** (Leitung wird am Punkt geteilt, Verteiler eingefügt) oder **parallel führen** (neues Kabel läuft an der Leitung entlang bis zur Steckdose) |
+| Bestehende Leitung | Verbraucher | Gleiche Auswahl wie in der Zeile darüber |
+| Anschluss | Anschluss | Nicht erlaubt |
+| Verbraucher | Verbraucher | Nicht erlaubt |
+| beliebig | Belegter Anschluss | Nicht erlaubt; Hinweis „Anschluss belegt“ |
+| Parallel führen | Steckdose ohne passenden freien Anschluss | Nicht erlaubt; Hinweis mit Vorschlag „Verteiler setzen“ |
+
+Zwischenpunkte setzt man per Klick, Abschluss per Klick auf den Zielknoten. Endet das Kabel auf einer Leitung, erscheint am Endpunkt ein kleines Menü „Verteiler“ / „Parallel“; die zuletzt gewählte Variante ist vorausgewählt. Ein parallel geführtes Kabel wird mit kleinem seitlichem Versatz neben der Leitung gezeichnet und folgt ihr automatisch, wenn sie später verschoben wird. Ein Verbraucher hängt an genau einem Kabel.
+
+**Netzlogik**
+
+- Jeder Anschluss speist höchstens ein Kabel; über Verteiler entsteht ein Baum. Zyklen sind ausgeschlossen, weil Verbraucher und Verteilereingänge nur ein Kabel aufnehmen.
+- Der Weg vom Verbraucher zur Steckdose ist eindeutig und wird bei Auswahl hervorgehoben.
+- Löscht man ein Kabel, werden nachgelagerte Verbraucher als „nicht angeschlossen“ markiert, nicht gelöscht. Folgen ihm parallele Kabel, behalten diese ihre Linie als eigene Stützpunkte.
+
+**Lastprüfung (Strom)**
+
+Die Belastbarkeit eines CEE-Anschlusses wird dreiphasig bei 400 V und cos φ = 1 gerechnet:
+
+```latex
+P_{max} = \sqrt{3} \cdot 400\,\mathrm{V} \cdot I \quad\Rightarrow\quad 16\,\mathrm{A} \approx 11{,}1\,\mathrm{kW}, \quad 32\,\mathrm{A} \approx 22{,}2\,\mathrm{kW}
+```
+
+- Pro Anschluss (an Steckdose und Verteiler): Summe aller nachgelagerten Verbraucher ≤ P\_max des Anschlusses.
+- Pro Verteiler: Summe seiner Abgänge ≤ P\_max seines Eingangs.
+- Gerechnet wird mit der Gesamtleistung, ohne Phasenaufteilung.
+- Darstellung: Auslastung als Farbe (grün < 80 %, gelb 80–100 %, rot > 100 %).
+- Stecker passt nicht zum Anschluss (z. B. 16-A-Verbraucher an 32-A-Leitung): Hinweis „Adapter nötig“, Adapter erscheinen in der Materialliste.
+
+**Kabellänge:** Länge der Linie je Kabel, bei parallel geführten Kabeln inklusive der Strecke entlang der Leitung, auf 0,5 m aufgerundet. Kein Zuschlag.
+
+**Wasser** nutzt dieselben Objekte und Regeln mit `medium: 'water'`: Zapfstelle als Quelle mit Anschlüssen, Verteiler, Verbraucher wie Spüle oder Ausschank, Schläuche statt Kabel. Kupplungstypen und Abwasser werden nicht abgebildet; ausgewertet werden Schlauchlängen und Verteiler.
+
+## Bauzäune
+
+Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie live auf eine ganze Zahl von 3,5-m-Elementen ein. Füße und Gewichte werden nicht gezeichnet, aber mitgezählt. Bewegliche Elemente bekommen eine sichtbare Rolle an einem Ende.
+
+**Zeichnen**
+
+1. Klick setzt den Startpunkt. Liegt er im Fangradius eines bestehenden Zaunendes, wird dort angeschlossen (gemeinsamer Fuß).
+2. Beim Bewegen der Maus berechnet das Werkzeug Richtung und Abstand und rundet auf ganze Elemente: `count = max(1, round(abstand / 3,5))`. Der Endpunkt liegt exakt bei `start + count · 3,5 m` in Mausrichtung.
+3. Live-Anzeige: die Elemente als Einzelsegmente, daneben „12 Elemente · 42,0 m · Maus +0,8 m“. Sobald die Maus näher an 13 als an 12 liegt, springt die Vorschau um ein Element weiter.
+4. Klick bestätigt den Abschnitt; der nächste Abschnitt beginnt am Endpunkt (Knick mit gemeinsamem Fuß). `Shift` rastet die Richtung auf 15°-Schritte. `Enter` oder Doppelklick beendet, `Esc` verwirft den laufenden Abschnitt.
+5. Ein Klick auf den eigenen Startpunkt schließt den Zaun zu einem Ring.
+
+**Zählung**
+
+- Elemente: Summe aller `count`.
+- Füße: Ein Abschnitt mit n Elementen hat n + 1 Füße. Jede Verbindung zu einem anderen Abschnitt spart einen Fuß, ein geschlossener Ring hat also so viele Füße wie Elemente. Eine Rolle an einem freien Zaunende ersetzt dort den Fuß.
+- Gewichte: ein Gewicht pro Fuß.
+- Schellen: eine pro Stoß zweier Elemente; an einem Stoß mit Rolle entfällt sie, weil das Element dort beweglich bleibt.
+
+```ts
+/** Feet, weights and clamps of one fence run. Shared joints are counted once (see below). */
+function fenceMaterial(run: FenceRun) {
+  const hasRoller = (i: number, side: 'start' | 'end') =>
+    run.rollers.some(r => r.elementIndex === i && r.side === side);
+
+  let feet = run.count + 1;
+  let clamps = run.count - 1;                    // joints inside the run
+  if (run.startJoinsFenceId) { feet -= 1; clamps += 1; } // joint with the previous run
+
+  // Free ends: a wheel replaces the foot.
+  if (!run.startJoinsFenceId && hasRoller(0, 'start')) feet -= 1;
+  if (!run.endJoinsFenceId && hasRoller(run.count - 1, 'end')) feet -= 1;
+
+  // Inner joints between element i and i + 1.
+  for (let i = 0; i < run.count - 1; i++) {
+    const a = hasRoller(i, 'end'), b = hasRoller(i + 1, 'start');
+    if (a || b) clamps -= 1;  // a movable joint is never clamped
+    if (a && b) feet -= 1;    // both sides on wheels: no foot left at this joint
+  }
+  // Joints to other runs are evaluated the same way in a project-level pass.
+  return { feet, weights: feet, clamps };
+}
+```
+
+Damit jeder gemeinsame Fuß genau einmal zählt, zieht nur das Ende mit `startJoinsFenceId` einen Fuß ab. Das Ende mit `endJoinsFenceId` dient nur der Darstellung und Navigation.
+
+**Bewegliche Elemente (Rollzaun)**
+
+- Zaunabschnitt auswählen, dann das Element anklicken → „Beweglich machen“.
+- Die Rolle sitzt an dem Ende, das näher am Klickpunkt liegt; „Seite wechseln“ setzt sie ans andere Ende.
+- Darstellung: Das Element wird gestrichelt gezeichnet, die Rolle als kleiner Kreis mit Achse.
+- Auswertung: Anzahl Rollen in der Materialliste. Liegt die Rolle an einem freien Zaunende, entfallen dort Fuß und Gewicht. Liegt sie an einem Stoß mit einem Nachbarelement, behält der Nachbar seinen Fuß, und an diesem Stoß entfällt die Schelle. Hat auch der Nachbar an diesem Stoß eine Rolle, entfällt dort zusätzlich der Fuß (zweiflügeliges Tor).
+
+**Nachträgliche Änderungen:** Endpunkt eines Abschnitts ziehen ändert die Elementzahl live. Abschnitt löschen trennt die Verbindungen, die Füße der Nachbarn werden neu gezählt.
+
+## Bühnen und Sonderbauten
+
+Bühnen werden genau wie Stände gebaut: Bühnenflächen aus dem Katalog setzen, aneinander fangen, verbinden, benennen. Entscheidend ist der Stromanschluss. Sonderbauten sind Einzelobjekte aus einem eigenen Katalog, die Verbraucher mitbringen können.
+
+**Bühnen**
+
+- Stand mit `kind: 'stage'`, eigene Farbe und eigenes Symbol.
+- Jede Bühne hat mindestens einen Verbraucher (Ton, Licht, Backline) mit Leistung und Stecker. Beim Setzen werden die Standard-Verbraucher aus dem Katalog angelegt und an der Bühnenkante platziert.
+- Validierung: Bühne ohne angeschlossenen Verbraucher = Fehler; Verbraucher ohne Leistung = Warnung.
+- Kein Detaileditor in Version 1 (nicht gefordert).
+
+**Sonderbauten**
+
+- Platzieren, drehen und fangen wie Zelte; sie verbinden sich nie zu einem Stand.
+- Katalogeinträge können Standard-Verbraucher für Strom und Wasser enthalten. Beispiel: Kühlanhänger mit einem CEE-16-Verbraucher, Toilettenwagen mit Strom und Wasser.
+- Eingangsschleuse: als Rechteck mit Durchgangsrichtung (Pfeil), damit die Laufrichtung im Plan erkennbar ist.
+- Eigene Sonderbauten legt man wie Zelte im Katalog an.
+
+## Oberfläche, Darstellung und Validierung
+
+Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die Karte, rechts die Eigenschaften des ausgewählten Objekts. Ein Prüfpanel listet alle Probleme im Plan; ein Klick springt zur Stelle.
+
+**Aufbau**
+
+- Kopfzeile: Projektname, Speichern/Öffnen, Undo/Redo, Export, Auswertungen
+- Links: Reiter Zelte & Stellplätze · Bühnen · Sonderbauten · Strom · Wasser · Zaun
+- Rechts: Eigenschaften (Name, Maße, Leistung, Anschlüsse …) und darunter die Prüfliste
+- Fußzeile: Maßstab, Mauskoordinate, Hinweis zum aktiven Werkzeug (z. B. „Klick setzt Startpunkt · Esc bricht ab“)
+- Ebenen-Schalter: Luftbild, Stände, Items, Strom, Wasser, Zäune, Beschriftungen
+
+**Tastatur:** `V` Auswahl · `R` drehen · `Entf` löschen · `Esc` abbrechen · `Strg+Z/Y` Undo/Redo · `Alt` Fangen aus · `Strg+D` duplizieren
+
+**Maßstabsabhängige Darstellung**
+
+| Ebene | Sichtbar ab Auflösung | Darstellung |
+| --- | --- | --- |
+| Zelte, Stände, Bühnen, Sonderbauten | immer | Fläche + Umriss, Standname ab ≤ 0,5 m/px |
+| Items | ≤ 0,05 m/px (einstellbar) | Rechteck mit Symbol |
+| Kabel / Schläuche | immer | Strom orange, Wasser blau, Strichstärke nach Typ (32 A dicker) |
+| Kabellängen-Beschriftung | ≤ 0,2 m/px | Länge am Kabelstück |
+| Zaun | immer | Linie mit Teilstrichen an Elementgrenzen, Rolle als Kreis |
+
+**Prüfregeln**
+
+| Regel | Stufe |
+| --- | --- |
+| Objekte überlappen | Warnung |
+| Stand nicht mehr zusammenhängend | Fehler |
+| Verbraucher nicht angeschlossen | Warnung |
+| Anschluss / Leitung überlastet | Fehler |
+| Adapter nötig (Stecker ≠ Leitung) | Hinweis |
+| Bühne ohne Stromanschluss | Fehler |
+| Item außerhalb der Zeltfläche | Warnung |
+| Stand ohne Namen | Hinweis |
+
+Die Prüfung läuft nach jeder Änderung neu, aber nur für betroffene Objekte.
+
+## Auswertungen, Speicherung und Export
+
+Alle Listen werden live aus dem Plan berechnet und lassen sich als CSV herunterladen. Gespeichert wird in Supabase, mit lokaler Kopie und Datei-Backup. Für den offiziellen Plan geht alles als GeoJSON nach QGIS.
+
+**Auswertungen**
+
+| Auswertung | Inhalt |
+| --- | --- |
+| Standliste | Name, Art, Zelte (Typ × Anzahl), Fläche m², Verbraucher, Gesamtleistung |
+| Zeltliste | Anzahl je Katalogeintrag, gesamt und je Stand |
+| Itemliste | Anzahl je Item (z. B. Biertische), gesamt und je Stand |
+| Stromlast | Je Steckdose und Anschluss: Summe kW, Auslastung %, angeschlossene Verbraucher |
+| Kabelliste | Je Kabelstück: Typ (CEE 16/32), von → nach, Länge m; Summe je Typ; Anzahl Verteiler und Adapter |
+| Wasser | Je Zapfstelle: Verbraucher, Schlauchlängen, Abzweige |
+| Zaunmaterial | Elemente, Füße, Gewichte, Rollen, Schellen; gesamt und je Zaunzug |
+| Sonderbauten | Liste mit Typ und Position |
+
+**Speicherung**
+
+- Projekte liegen in Supabase (siehe „Benutzer, Rechte und Bearbeitungssperre“). Wer die Sperre hält, speichert automatisch einige Sekunden nach jeder Änderung.
+- Gespeichert wird mit Versionszähler: Ein Speichern gelingt nur, wenn die Version auf dem Server noch die erwartete ist. So kann nie unbemerkt etwas überschrieben werden.
+- IndexedDB hält eine lokale Kopie, damit das iPad den Plan auch ohne Netz anzeigt und ungespeicherte Änderungen einen Verbindungsabbruch überstehen.
+- „Als Datei sichern“ erzeugt eine `.festplan.json` als Backup; „Aus Datei laden“ legt daraus ein Projekt an.
+- Jede Datei und jeder Datensatz trägt `schemaVersion`. Beim Laden älterer Stände laufen Migrationen Schritt für Schritt.
+- Undo/Redo-Historie bleibt nur während der Sitzung erhalten.
+
+**Export nach QGIS**
+
+- Je Ebene eine GeoJSON-Datei in EPSG:25832 (Stände/Zelte, Items, Knoten, Kabel, Schläuche, Zäune), alle Attribute flach als Eigenschaften, gepackt als ZIP.
+- Dazu eine QGIS-Projektvorlage (`.qgz`) mit fertigen Stilen und Beschriftungen, die die GeoJSON-Dateien relativ einbindet. Darin: ein Drucklayout für den Gesamtplan und ein Atlas über die Stände.
+- Später: direkter GeoPackage-Export über sql.js.
+
+**Schneller Ausdruck aus der App:** Kartenausschnitt als PNG oder einfaches PDF (nicht maßstäblich), für Helferbriefings.
+
+## Benutzer, Rechte und Bearbeitungssperre
+
+Jedes Projekt hat Mitglieder mit Rollen. Bearbeiten kann immer nur eine Person gleichzeitig, und nur wer vom Besitzer das Recht dazu bekommen hat. Alle anderen Mitglieder sehen den Plan nur an und bekommen Änderungen live angezeigt.
+
+| Rolle | Ansehen | Bearbeiten | Mitglieder verwalten |
+| --- | --- | --- | --- |
+| Besitzer | ja | ja | ja |
+| Bearbeiter | ja | ja, wenn die Sperre frei ist | nein |
+| Betrachter | ja | nein | nein |
+
+**Ablauf**
+
+1. Anmeldung per E-Mail-Link (Supabase Auth, kein Passwort).
+2. Pro Veranstaltung gibt es ein eigenes Projekt. Wer ein Projekt anlegt, ist dessen Besitzer. Der Besitzer lädt per E-Mail ein und vergibt die Rolle; Rollen sind jederzeit änderbar.
+3. Ein Bearbeiter klickt „Bearbeiten starten“. Die App holt die Sperre über eine Datenbankfunktion, die das atomar prüft und setzt.
+4. Solange bearbeitet wird, meldet sich die App alle 30 Sekunden (Heartbeat). Bleibt die Meldung länger als 2 Minuten aus, verfällt die Sperre.
+5. Alle anderen sehen „Wird gerade von … bearbeitet“ und bleiben im Ansichtsmodus. Der Besitzer kann eine Sperre übernehmen.
+6. „Bearbeiten beenden“ speichert und gibt die Sperre frei.
+
+**Datenbank**
+
+```sql
+create table projects (
+  id uuid primary key,
+  name text not null,
+  schema_version int not null,
+  version int not null default 1,       -- optimistic concurrency
+  data jsonb not null,                  -- the Project document
+  updated_at timestamptz default now(),
+  updated_by uuid references auth.users
+);
+
+create table project_members (
+  project_id uuid references projects on delete cascade,
+  user_id uuid references auth.users,
+  role text check (role in ('owner', 'editor', 'viewer')),
+  primary key (project_id, user_id)
+);
+
+create table edit_locks (
+  project_id uuid primary key references projects on delete cascade,
+  user_id uuid references auth.users,
+  heartbeat_at timestamptz not null
+);
+```
+
+Row Level Security: Lesen dürfen alle Mitglieder. Schreiben auf `projects` darf nur, wer Besitzer oder Bearbeiter ist **und** die gültige Sperre hält. Mitglieder verwalten darf nur der Besitzer. Zuschauer abonnieren Änderungen an ihrer Projektzeile über Supabase Realtime.
+
+## Tablet-Ansicht mit Live-Standort
+
+Auf dem iPad läuft dieselbe App in einer vereinfachten Vor-Ort-Ansicht mit dem eigenen Standort auf dem Plan. Sie ist standardmäßig nur zum Ansehen da; wer die Sperre holt, kann auch dort kleine Korrekturen machen.
+
+- **Oberfläche:** große Touch-Ziele, Suche nach Stand oder Verbraucher, Antippen zeigt Name, Zelte, Anschluss und Kabelweg. Ebenen-Schalter wie am Rechner.
+- **Live-Standort:** `navigator.geolocation.watchPosition`, Umrechnung von WGS84 nach EPSG:25832 mit proj4, Punkt mit Genauigkeitskreis und Knopf „Mir folgen“. Der Browser fragt beim ersten Mal nach der Freigabe.
+- **Genauigkeit:** Nur iPads mit Mobilfunk haben GPS. Ein reines WLAN-iPad schätzt den Standort grob und ist für die Orientierung auf dem Gelände kaum brauchbar.
+- **Installation:** Als Web-App zum Home-Bildschirm hinzufügen (PWA). Der zuletzt geladene Plan ist offline verfügbar; das Luftbild braucht Netz, außer für bereits angesehene Kacheln.
+
+## Etappenplan
+
+Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nutzbaren App. Schon nach Etappe 3 lassen sich Stand- und Zaunplanung fürs Festival machen, ab Etappe 4 kann das Orga-Team zusehen. Die Aufwandsangaben sind Schätzungen für Abende à 2–3 Stunden.
+
+1. **Grundgerüst** (2–3 Abende)
+   - Vite + React + TypeScript, OpenLayers in EPSG:25832, LGL-Luftbild, Ebenen-Schalter
+   - Store mit Undo/Redo, lokales Speichern, Datei-Backup
+   - Veröffentlichung auf GitHub Pages über GitHub Actions
+   - Fertig, wenn: die App unter ihrer GitHub-Pages-Adresse läuft und ein Plan gespeichert und neu geladen werden kann
+2. **Zelte, Stellplätze, Stände** (6–8 Abende)
+   - Katalog mit Standardzelten und eigenen Einträgen, individuelle Maße für Stellplätze
+   - Platzieren, Drehen, Verschieben, Fangen (Winkel, Kante, Ecke/Mitte), Überlappungsprüfung
+   - Stand verbinden/lösen mit Rechtwinkligkeitsprüfung, Verbinden-Hinweis, Namen
+   - Fertig, wenn: das Festivalgelände mit allen Ständen planbar ist
+3. **Bauzäune** (3–4 Abende)
+   - Zaunwerkzeug mit Live-Einrasten, Knicke, Ringe, Anschluss an bestehende Zäune
+   - Rollen, Zaunmaterial mit Füßen, Gewichten und Schellen
+4. **Konten, Rechte, Bearbeitungssperre** (4–5 Abende)
+   - Supabase-Projekt, Tabellen und Row Level Security, Anmeldung per E-Mail-Link
+   - Einladen und Rollen, Sperre mit Heartbeat, Live-Aktualisierung für Zuschauer
+   - Lokale Projekte in Supabase übernehmen
+5. **Stromnetz** (6–8 Abende)
+   - Steckdosen und Verteiler mit Anschlüssen, Verbraucher, Kabelwerkzeug mit allen Regeln aus der Tabelle
+   - Verteiler setzen oder parallel führen, Wegehervorhebung, Lastprüfung, Kabelliste
+6. **Wassernetz** (1–2 Abende), nutzt die Netzlogik aus Etappe 5
+7. **Stand-Detaileditor** (5–6 Abende)
+   - Lokale Ansicht, Biertisch und Bierzeltgarnitur, rechtwinkliges Setzen, Fangen, Reihen-Funktion
+   - Verbraucher-Items mit Anschluss an das Stromnetz
+   - Maßstabsabhängige Anzeige der Items auf der Hauptkarte
+8. **Bühnen und Sonderbauten** (2–3 Abende)
+9. **Auswertungen und Export** (3–4 Abende)
+   - Alle Listen als CSV, GeoJSON-ZIP, QGIS-Projektvorlage mit Layout und Atlas
+10. **Tablet-Ansicht mit Live-Standort** (3–4 Abende)
+    - Vor-Ort-Oberfläche, Suche, Standort mit Genauigkeitskreis, Installation als Web-App, Offline-Ansicht
+
+**Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
+
+**Reihenfolge begründet:** Zelte und Zäune sind am sichtbarsten und am frühesten nötig. Strom kommt vor dem Stand-Editor, weil die Lastprüfung für die Genehmigung wichtiger ist als die Biertisch-Aufstellung.
+
+## Tests und Risiken
+
+Die Fachlogik bekommt früh Unit-Tests, weil Fangen, Stand-Bildung, Netz und Zaunzählung voller Randfälle stecken. Das größte Risiko ist nicht die Technik, sondern dass sich das Fangen im Alltag hakelig anfühlt.
+
+**Tests**
+
+- Vitest für `src/domain`: Rechteck-Transformationen, Berührungs- und Überlappungstests, Stand-Zusammenhang nach Verschieben/Lösen, Kabelregeln (jede Zeile der Regeltabelle als Testfall), Lastsummen, Fuß-/Gewichtszählung inkl. Ring und Verkettung.
+- Playwright für Kernabläufe: Zelt setzen und andocken, Stand verbinden und benennen, Kabel vom Verbraucher auf eine Leitung ziehen, Zaun mit Knick zeichnen.
+- Testprojekt mit realistischer Größe (ca. 60 Stände, 40 Verbraucher, 300 Zaunelemente) für Performance-Checks.
+
+| Risiko | Auswirkung | Gegenmaßnahme |
+| --- | --- | --- |
+| Fangen springt unerwartet | Planen frustriert | Früher Prototyp nur mit Fangen, Toleranzen konfigurierbar, `Alt` zum Abschalten |
+| Luftbild-WMS nicht in EPSG:25832 oder lizenzrechtlich unklar | Kein brauchbarer Hintergrund | LGL-Dienst und Nutzungsbedingungen in Etappe 1 prüfen, OSM als Fallback |
+| Kostenloses Supabase-Projekt wird bei längerer Inaktivität pausiert | App lädt plötzlich keine Daten | Aktuelle Bedingungen prüfen; regelmäßiger Ping per GitHub Action oder kleiner Bezahltarif während der heißen Phase; Datei-Backup |
+| Sperre bleibt hängen (Browser zu, Netz weg) | Niemand kann bearbeiten | Verfall nach 2 Minuten ohne Heartbeat, Besitzer kann übernehmen |
+| WLAN-iPad ohne GPS | Standort ungenau | Vor Ort ein iPad mit Mobilfunk nutzen oder externen GPS-Empfänger koppeln |
+| Stand-Identität beim Teilen/Zusammenführen | Namen oder Items gehen verloren | Feste Regeln (größerer Teil behält Name), Nachfrage beim Zusammenführen, Undo |
+| Schema ändert sich während der Entwicklung | Alte Projektstände laden nicht | `schemaVersion` + Migrationen ab dem ersten Tag |
+| Umfang wächst während der Planung | Festival-Termin rückt näher ohne nutzbares Tool | Etappen strikt nacheinander, jede nutzbar; Ausbauideen in eine Liste statt in die aktuelle Etappe |
+| Lastprüfung wird als verbindlich missverstanden | Falsche Sicherheit bei der Elektroplanung | Hinweis in der App: Planungshilfe, ersetzt keine Prüfung durch eine Elektrofachkraft |
+
+## Offene Fragen
+
+Die mit (E1) bis (E8) markierten Fragen müssen spätestens vor der jeweiligen Etappe geklärt sein.
+
+**Nutzung und Betrieb**
+
+- [ ] Wer arbeitet mit der App, und wird gleichzeitig bearbeitet? Bestimmt, ob und wann ein Backend mit Login nötig ist. (E1) -> Die Daten zu einem Projekt sollen nur von einer Person zeitgleich bearbeitet werden können. Andere Nutzer können solange nur betrachten. Rechte für Bearbeitung müssen erst erteilt werden
+- [ ] Wo soll die App laufen (eigener Webspace, GitHub Pages, nur lokal)? (E1) -> GitHub Pages
+- [ ] Liegt das Gelände in Baden-Württemberg, und ist das LGL-Luftbild als Hintergrund in Ordnung? (E1) -> LGL ist in Ordnung
+- [ ] Wie wichtig ist eine Tablet-Ansicht für den Aufbautag? (danach) -> Tablet Nutzung durchaus sinnvoll, da später auch auf einem IPad das genutzt werden soll. Wenn möglich dann mit live Standort
+
+**Stände**
+
+- [ ] Dürfen Zelte mit unterschiedlichem Winkel zu einem Stand gehören, oder müssen alle Zelte eines Stands gleich ausgerichtet sein? (E2) -> Zelte sollten rechtwinklig zueinander sein
+- [ ] Soll der Hinweis „an bestehenden Stand anhängen?“ kommen, oder bleibt das Verbinden rein manuell? (E2) -> Baue den Hinweis ein
+- [ ] Echte Maße für Foodtruck-Stellplätze, Bühnen und Sonderbauten. (E2, E7) -> Maße sollen individuell vergeben werden können
+
+**Bauzaun**
+
+- [ ] Entfällt am Rollenende eines beweglichen Elements der Fuß (und damit das Gewicht)? (E3) -> Ja
+- [ ] Sollen Schellen mitgezählt werden? (E3) -> Ja
+- [ ] Muss ein Zaun eine Lücke exakt schließen können, z. B. durch überlappende Elemente? (E3) -> Nein
+
+**Strom und Wasser**
+
+- [ ] Ist CEE immer die rote 400-V-Variante, oder kommt auch die blaue 230-V-CEE vor? Ändert die Lastgrenzen deutlich. (E4) -> nur die 400V Variante
+- [ ] Soll die Lastprüfung einphasige Verbraucher einer Phase zuordnen (Phasensymmetrie), oder reicht die Gesamtleistung? (E4) -> Gesamtleistung reicht
+- [ ] Gibt es eine bekannte Einspeiseleistung je Steckdose/Verteiler, die geprüft werden soll? (E4) -> Verstehe die Frage nicht
+- [ ] Ist ein Abzweig physisch ein Kabelverteiler, der in der Materialliste zählen soll? (E4) -> Baue die Möglichkeit eines Verteilers ein, jedoch soll auch die Möglichkeit bestehen, das andere Kabel einfach direkt an dem bestehenden lang zu führen bis zur Steckdose
+- [ ] Pauschaler Längenzuschlag für Kabel (z. B. +2 m je Stück)? (E4) -> Nein
+- [ ] Wasser: welche Kupplungstypen, und soll Abwasser ebenfalls geplant werden? (E5) -> Ist egal und kann ignoriert werden
+
+**Items**
+
+- [ ] Biertisch allein (2,20 × 0,50 m) oder als Garnitur mit Bänken (Tiefe ca. 1,50 m)? (E6) -> Beides einmal umsetzen
+- [ ] Sollen Verbraucher wie Kühlschränke als Item im Stand-Editor platziert werden können, statt nur auf der Karte? (E6) -> Ja
+
+**Neue offene Fragen**
+
+- [ ] Einspeisung: Eine Steckdose bzw. ein Stromverteiler hängt selbst an einer Zuleitung, z. B. ein Baustromverteiler mit 4 × 32 A Abgängen, der aber nur mit 63 A angeschlossen ist. Dann können alle Abgänge einzeln im grünen Bereich sein und der Verteiler insgesamt trotzdem überlastet. Soll man pro Steckdose/Verteiler eine solche Zuleitung (z. B. 63 A) eintragen können, die mitgeprüft wird? (E5) -> Irrelevant
+- [ ] Rolle an einem Stoß: Stimmt die Annahme, dass dort der Nachbar seinen Fuß behält und nur die Schelle entfällt? (E3) -> Ja, wenn jedoch der Nachbar auch eine Rolle bekommt verliert dieser auch den Fuß
+- [ ] Soll es mehrere Projekte geben (z. B. pro Jahr oder pro Veranstaltung), und dürfen Bearbeiter selbst neue Projekte anlegen? (E4) -> pro Veranstaltung
+- [ ] Hat das iPad für den Aufbautag Mobilfunk/GPS? (E10) -> Ja

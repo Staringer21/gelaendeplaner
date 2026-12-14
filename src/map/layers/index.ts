@@ -1,0 +1,70 @@
+import TileLayer from 'ol/layer/Tile';
+import VectorLayer from 'ol/layer/Vector';
+import OSM from 'ol/source/OSM';
+import TileWMS from 'ol/source/TileWMS';
+import VectorSource from 'ol/source/Vector';
+import TileGrid from 'ol/tilegrid/TileGrid';
+import type BaseLayer from 'ol/layer/Base';
+import { MAP_CRS, MAP_EXTENT } from '../projection';
+
+export type BaseLayerId = 'aerial' | 'osm' | 'none';
+export type OverlayId = 'stands' | 'items' | 'power' | 'water' | 'fences' | 'labels';
+
+/** Overlays with their own vector layer. Labels are a style switch and have no layer. */
+export const VECTOR_OVERLAYS = ['stands', 'items', 'power', 'water', 'fences'] as const;
+export type VectorOverlayId = (typeof VECTOR_OVERLAYS)[number];
+
+/** LGL Baden-Württemberg, digital orthophotos 20 cm (open data, dl-de/by-2-0). */
+export const LGL_DOP_WMS = {
+  url: 'https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C',
+  layer: 'IMAGES_DOP_20_RGB',
+} as const;
+
+const lglAttribution = () =>
+  `Luftbild: © LGL-BW (${new Date().getFullYear()}) Datenlizenz Deutschland – Namensnennung – Version 2.0, ` +
+  '<a href="https://www.lgl-bw.de" target="_blank" rel="noopener">www.lgl-bw.de</a>';
+
+/**
+ * Tile grid for the orthophoto: 512 px tiles down to ~0.11 m/px. The source has 0.2 m/px, so finer
+ * views reuse the finest tiles instead of asking the server for upsampled images.
+ */
+function aerialTileGrid(): TileGrid {
+  const tileSize = 512;
+  const maxResolution = (MAP_EXTENT[2] - MAP_EXTENT[0]) / tileSize;
+  const resolutions = Array.from({ length: 15 }, (_, z) => maxResolution / 2 ** z);
+  return new TileGrid({ extent: MAP_EXTENT, origin: [MAP_EXTENT[0], MAP_EXTENT[3]], resolutions, tileSize });
+}
+
+export interface MapLayers {
+  base: Record<Exclude<BaseLayerId, 'none'>, TileLayer>;
+  overlays: Record<VectorOverlayId, VectorLayer<VectorSource>>;
+  all: BaseLayer[];
+}
+
+export function createMapLayers(): MapLayers {
+  const aerial = new TileLayer({
+    properties: { id: 'aerial' },
+    source: new TileWMS({
+      url: LGL_DOP_WMS.url,
+      params: { LAYERS: LGL_DOP_WMS.layer, FORMAT: 'image/jpeg', VERSION: '1.3.0', STYLES: '' },
+      projection: MAP_CRS,
+      tileGrid: aerialTileGrid(),
+      crossOrigin: 'anonymous',
+      attributions: lglAttribution(),
+      transition: 0,
+    }),
+  });
+
+  // OpenStreetMap as a fallback; OpenLayers reprojects its Web Mercator tiles on the fly.
+  const osm = new TileLayer({ properties: { id: 'osm' }, source: new OSM(), visible: false });
+
+  const overlays = Object.fromEntries(
+    VECTOR_OVERLAYS.map((id) => [id, new VectorLayer({ properties: { id }, source: new VectorSource() })]),
+  ) as Record<VectorOverlayId, VectorLayer<VectorSource>>;
+
+  return {
+    base: { aerial, osm },
+    overlays,
+    all: [aerial, osm, overlays.stands, overlays.items, overlays.fences, overlays.water, overlays.power],
+  };
+}
