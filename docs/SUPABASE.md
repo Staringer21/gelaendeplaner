@@ -28,8 +28,8 @@ Die Datei läuft nur einmal. Spätere Änderungen kommen als neue Dateien in `su
 
 Im Projekt oben **Connect** (oder **Project Settings → API Keys** bzw. **Data API**):
 
-- **Project URL**, z. B. `https://abcdefghijkl.supabase.co`
-- **Publishable key** (`sb_publishable_…`) oder, bei älteren Projekten, der **anon public** key
+- **Project URL**, z. B. `https://ghalnkoqpuwwaenerbjj.supabase.co`
+- **Publishable key** (`sb_publishable_dRKu25bp6G95CySFzDl5xw_GM1ffwtN`) oder, bei älteren Projekten, der **anon public** key
 
 Beide Werte sind öffentlich: Sie stehen später im Code der Webseite. Geschützt sind die Daten durch die Regeln aus Schritt 2. **Niemals** den `secret`- bzw. `service_role`-Schlüssel weitergeben oder eintragen, der umgeht alle Regeln.
 
