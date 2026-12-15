@@ -6,6 +6,9 @@ import { joinStand, placeFootprint, renameStand } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import { useSelection } from '../../store/selection';
 import { useAttachSuggestion } from '../../store/suggestion';
+import { fenceChains } from '../../domain/fences/chains';
+import { fenceMaterial } from '../../domain/fences/material';
+import { FenceTool } from './FenceTool';
 import { PlaceTool } from './PlaceTool';
 import { SelectTool } from './SelectTool';
 import type { Tool, ToolEnv, ToolPointer } from './types';
@@ -15,6 +18,7 @@ const ptr = (x: number, y: number, mods: Partial<ToolPointer> = {}): ToolPointer
   coordinate: [x, y] as Vec2,
   resolution: RES,
   shift: false,
+  ctrl: false,
   alt: false,
   ...mods,
 });
@@ -38,6 +42,7 @@ const centers = () => p().footprints.map((f) => f.placement.center.map((v) => Ma
 beforeEach(() => {
   useProjectStore.getState().load(createEmptyProject('p', 'Test'));
   useSelection.getState().clear();
+  useSelection.getState().setMulti(false);
   toSelectCalls = 0;
 });
 
@@ -193,5 +198,158 @@ describe('SelectTool', () => {
     expect(useSelection.getState().targets).toEqual([{ type: 'footprint', id: p().footprints[1]!.id }]);
     tool.key(key('Delete'));
     expect(p().footprints).toHaveLength(1);
+  });
+});
+
+describe('FenceTool', () => {
+  const total = () => fenceMaterial(p()).total;
+
+  it('draws a fence with a kink, one undo step per run', () => {
+    const tool = new FenceTool(env);
+    const before = useProjectStore.getState().history.past.length;
+    click(tool, ptr(0, 0));
+    tool.move(ptr(42.8, 0.1));
+    expect(tool.preview().texts[0]!.text).toBe('12 Elemente · 42,0 m · Maus +0,8 m');
+    click(tool, ptr(42.8, 0.1));
+    click(tool, ptr(42, 10.6));
+    tool.key(key('Enter'));
+    expect(p().fences.map((r) => r.count)).toEqual([12, 3]);
+    expect(total()).toMatchObject({ elements: 15, feet: 16, clamps: 14 });
+    expect(useProjectStore.getState().history.past.length).toBe(before + 2);
+    expect(useSelection.getState().targets).toEqual([{ type: 'fence', id: p().fences[0]!.id }]);
+  });
+
+  it('closes a ring with a click on its own start', () => {
+    const tool = new FenceTool(env);
+    click(tool, ptr(0, 0));
+    click(tool, ptr(14, 0));
+    click(tool, ptr(14, 7));
+    click(tool, ptr(0, 7));
+    tool.move(ptr(0.2, 0.1));
+    expect(tool.preview().texts[0]!.text).toContain('schließt an');
+    click(tool, ptr(0.2, 0.1));
+    const chains = fenceChains(p());
+    expect(chains).toHaveLength(1);
+    expect(chains[0]!.closed).toBe(true);
+    expect(total()).toMatchObject({ elements: 12, feet: 12, clamps: 12 });
+    // The tool is idle again: the next click starts a new fence.
+    click(tool, ptr(50, 50));
+    tool.key(key('Escape'));
+    expect(p().fences).toHaveLength(4);
+  });
+
+  it('continues an existing fence from a free end', () => {
+    const tool = new FenceTool(env);
+    click(tool, ptr(0, 0));
+    click(tool, ptr(7, 0));
+    tool.key(key('Escape'));
+    click(tool, ptr(7.1, 0.1)); // snaps to the free end
+    click(tool, ptr(7, 7));
+    tool.dblclick(ptr(7, 7));
+    expect(fenceChains(p())).toHaveLength(1);
+    expect(total()).toMatchObject({ elements: 4, feet: 5 });
+  });
+
+  it('ignores the second click of a double click and snaps to 15° with Shift', () => {
+    const tool = new FenceTool(env);
+    click(tool, ptr(0, 0));
+    click(tool, ptr(10, 1, { shift: true }));
+    click(tool, ptr(10, 1));
+    tool.dblclick(ptr(10, 1));
+    expect(p().fences).toHaveLength(1);
+    expect(p().fences[0]!.direction).toBe(0);
+  });
+
+  it('discards the running run on Esc and returns to selection on a second Esc', () => {
+    const tool = new FenceTool(env);
+    click(tool, ptr(0, 0));
+    tool.key(key('Escape'));
+    expect(p().fences).toHaveLength(0);
+    expect(toSelectCalls).toBe(0);
+    tool.key(key('Escape'));
+    expect(toSelectCalls).toBe(1);
+  });
+});
+
+describe('SelectTool with fences', () => {
+  function drawFence(points: [number, number][]) {
+    const tool = new FenceTool(env);
+    for (const pt of points) click(tool, ptr(...pt));
+    tool.key(key('Enter'));
+    useSelection.getState().clear();
+  }
+
+  it('selects the chain, then an element, and makes it movable', () => {
+    drawFence([
+      [0, 0],
+      [7, 0],
+      [7, 7],
+    ]);
+    const tool = new SelectTool(env);
+    click(tool, ptr(5, 0.05));
+    expect(useSelection.getState().targets).toEqual([{ type: 'fence', id: p().fences[0]!.id }]);
+    click(tool, ptr(5, 0.05));
+    expect(useSelection.getState().targets).toEqual([{ type: 'fenceElement', id: p().fences[0]!.id, index: 1, side: 'start' }]);
+  });
+
+  it('drags a free end and a kink', () => {
+    drawFence([
+      [0, 0],
+      [7, 0],
+      [7, 7],
+    ]);
+    const tool = new SelectTool(env);
+    click(tool, ptr(3, 0));
+    // Free end of the second run at (7, 7): drag it up to 14 m.
+    tool.down(ptr(7, 7));
+    tool.drag(ptr(7, 10));
+    tool.drag(ptr(7, 14.2));
+    tool.up(ptr(7, 14.2));
+    expect(p().fences[1]!.count).toBe(4);
+    // Kink at (7, 0): drag it to (10.5, 0); the second run follows.
+    tool.down(ptr(7, 0));
+    tool.drag(ptr(10.5, 0));
+    tool.up(ptr(10.5, 0));
+    expect(p().fences[0]!.count).toBe(3);
+    expect(p().fences[1]!.start[0]).toBeCloseTo(10.5, 9);
+  });
+
+  it('moves a whole chain and deletes it', () => {
+    drawFence([
+      [0, 0],
+      [7, 0],
+      [7, 7],
+    ]);
+    const tool = new SelectTool(env);
+    click(tool, ptr(3, 0));
+    tool.down(ptr(3, 0));
+    tool.drag(ptr(3, 5));
+    tool.up(ptr(3, 5));
+    expect(p().fences[0]!.start).toEqual([0, 5]);
+    expect(p().fences[1]!.start[1]).toBeCloseTo(5, 9);
+    tool.key(key('Delete'));
+    expect(p().fences).toHaveLength(0);
+  });
+
+  it('adds with Ctrl-click and in multi-select mode, where dragging on empty map draws a box', () => {
+    const a = placeFootprint('builtin:tent-3x3', { center: [0, 0], rotation: 0 })!;
+    const b = placeFootprint('builtin:tent-3x3', { center: [3, 0], rotation: 0 })!;
+    const c = placeFootprint('builtin:tent-3x3', { center: [20, 0], rotation: 0 })!;
+    const tool = new SelectTool(env);
+    click(tool, ptr(0, 0));
+    click(tool, ptr(3, 0, { ctrl: true }));
+    expect(useSelection.getState().targets.map((t) => t.id)).toEqual([a, b]);
+    click(tool, ptr(3, 0, { ctrl: true })); // again: removes it
+    expect(useSelection.getState().targets.map((t) => t.id)).toEqual([a]);
+
+    useSelection.getState().setMulti(true);
+    click(tool, ptr(20, 0));
+    expect(useSelection.getState().targets.map((t) => t.id)).toEqual([a, c]);
+    tool.click(ptr(50, 50)); // a click into empty space keeps the selection
+    expect(useSelection.getState().targets).toHaveLength(2);
+    expect(tool.down(ptr(2, -2))).toBe(true);
+    tool.drag(ptr(4, 2));
+    tool.up(ptr(4, 2));
+    expect(useSelection.getState().targets.map((t) => t.id)).toEqual([a, c, b]);
   });
 });

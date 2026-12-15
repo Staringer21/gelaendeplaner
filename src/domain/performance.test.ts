@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { addRun } from './fences/editing';
+import { runTowards } from './fences/geometry';
+import { hitFence } from './fences/hit';
+import { fenceMaterial } from './fences/material';
 import { makeShape, projectShapeIndex } from './footprints/shapes';
 import { snapShapes } from './stands/snapping';
 import { projectWith, stand, tent } from './testUtils';
@@ -22,7 +26,27 @@ function festival() {
   for (let i = 0; i < 40; i++) {
     footprints.push(tent(200 + (i % 8) * 8, Math.floor(i / 8) * 5, { id: `p${i}`, kind: 'pitch', catalogId: 'builtin:pitch-foodtruck' }));
   }
-  return projectWith(footprints, stands);
+  const p = projectWith(footprints, stands);
+  // 300 fence elements: a ring of 20 runs à 15 elements around the site.
+  const corners: [number, number][] = [];
+  for (let k = 0; k < 20; k++) {
+    const a = (k / 20) * 2 * Math.PI;
+    corners.push([150 + 165 * Math.cos(a), 30 + 165 * Math.sin(a)]);
+  }
+  let start = corners[0]!;
+  corners.forEach((_, k) => {
+    const t = runTowards(start, corners[(k + 1) % 20]!, 3.5);
+    addRun(p, {
+      id: `f${k}`,
+      start,
+      direction: t.direction,
+      count: t.count,
+      ...(k > 0 ? { from: { runId: `f${k - 1}`, side: 'end' as const } } : {}),
+      ...(k === 19 ? { to: { runId: 'f0', side: 'start' as const } } : {}),
+    });
+    start = t.end;
+  });
+  return p;
 }
 
 const time = (fn: () => void) => {
@@ -35,9 +59,21 @@ describe('performance with a realistic plan', () => {
   it('validates the whole plan quickly', () => {
     const p = festival();
     const ms = time(() => validateProject(p));
-    expect(validateProject(p)).toEqual([]);
+    expect(validateProject(p).filter((i) => i.code !== 'fence-gap')).toEqual([]);
     // Generous bound for slow CI machines; typically a few milliseconds.
     expect(ms).toBeLessThan(500);
+  });
+
+  it('counts fence material and hits fences fast enough for every pointer move', () => {
+    const p = festival();
+    expect(fenceMaterial(p).total.elements).toBeGreaterThan(250);
+    const ms = time(() => {
+      for (let i = 0; i < 100; i++) {
+        fenceMaterial(p);
+        hitFence(p, [150 + i, 195], 0.3);
+      }
+    });
+    expect(ms / 100).toBeLessThan(5);
   });
 
   it('snaps fast enough for every pointer move', () => {

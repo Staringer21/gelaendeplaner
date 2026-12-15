@@ -5,13 +5,15 @@ import { defaults as defaultControls, ScaleLine } from 'ol/control';
 import { defaults as defaultInteractions } from 'ol/interaction/defaults';
 import 'ol/ol.css';
 import { DEFAULTS } from '../domain/config';
+import { chainOf, fenceGaps } from '../domain/fences/chains';
 import type { Vec2 } from '../domain/types';
 import { overlappingIds } from '../domain/validation';
 import { setHomeView } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
-import { useSelection } from '../store/selection';
+import { selectedFenceRunIds, useSelection } from '../store/selection';
 import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
 import { createMapLayers, type MapLayers } from './layers';
+import { renderFences } from './layers/fenceLayer';
 import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
@@ -36,6 +38,7 @@ export function MapView() {
   const layersRef = useRef<MapLayers | null>(null);
   const lastPointer = useRef<ToolPointer | null>(null);
   const projectId = useProjectStore((s) => s.project?.id);
+  const multi = useSelection((s) => s.multi);
 
   // Create the map, its layers and the tool bridge once.
   useEffect(() => {
@@ -79,6 +82,15 @@ export function MapView() {
           selectedStands: new Set(targets.filter((t) => t.type === 'stand').map((t) => t.id)),
           conflicts: overlappingIds(project),
           moving: new Set(preview.movingIds),
+          labels: useLayerSettings.getState().overlays.labels,
+        });
+        const fenceSelection = selectedFenceRunIds(project, targets);
+        const element = targets.find((t) => t.type === 'fenceElement');
+        if (element) for (const id of chainOf(project, element.id)?.runIds ?? []) fenceSelection.add(id);
+        renderFences(layers.overlays.fences.getSource()!, project.fences, project.settings.fenceElementLength, fenceGaps(project), {
+          selected: fenceSelection,
+          element: element ? { runId: element.id, index: element.index } : undefined,
+          faded: new Set(preview.fadedFenceIds),
           labels: useLayerSettings.getState().overlays.labels,
         });
         renderPreview(previewLayer.getSource()!, preview, resolution);
@@ -211,7 +223,7 @@ export function MapView() {
     const map = mapRef.current;
     if (!map) return null;
     const [x, y] = map.getEventCoordinate(e.nativeEvent);
-    return { coordinate: [x!, y!] as Vec2, resolution: map.getView().getResolution() ?? 1, shift: e.shiftKey, alt: e.altKey };
+    return { coordinate: [x!, y!] as Vec2, resolution: map.getView().getResolution() ?? 1, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey };
   };
   const onDragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes(ENTRY_DRAG_TYPE)) return;
@@ -236,6 +248,15 @@ export function MapView() {
         </button>
         <button type="button" onClick={saveHome} title="Aktuellen Kartenausschnitt als Startansicht speichern">
           Als Startansicht setzen
+        </button>
+        <button
+          type="button"
+          aria-pressed={multi}
+          className={multi ? 'active' : undefined}
+          onClick={() => useSelection.getState().setMulti(!multi)}
+          title="Jeder Klick fügt zur Auswahl hinzu oder entfernt; Ziehen auf freier Fläche wählt per Rahmen (auch Strg/Umschalt+Klick)"
+        >
+          Mehrfachauswahl
         </button>
       </div>
       <AttachSuggestionCard />

@@ -1,4 +1,4 @@
-import type { Vec2 } from '../../domain/types';
+import type { FenceRun, Vec2 } from '../../domain/types';
 
 /** MIME type for dragging catalog entries onto the map. */
 export const ENTRY_DRAG_TYPE = 'application/x-gelaendeplaner-entry';
@@ -9,6 +9,8 @@ export interface ToolPointer {
   /** Map resolution in m/px. */
   resolution: number;
   shift: boolean;
+  /** Ctrl (or Cmd) held: adds to the selection. */
+  ctrl: boolean;
   /** Alt held: snapping off. */
   alt: boolean;
 }
@@ -36,16 +38,24 @@ export interface Preview {
   handle?: { at: Vec2; pivot: Vec2 };
   /** Footprints currently being dragged; drawn faded at their old place. */
   movingIds: string[];
+  /** Fence runs in their new geometry (drawing, dragging). */
+  fences?: { runs: FenceRun[]; elementLength: number };
+  /** Fence runs being changed; drawn faded at their old place. */
+  fadedFenceIds: string[];
+  /** Draggable points (fence ends and kinks); `active` marks a snap target. */
+  points: { at: Vec2; active?: boolean }[];
+  /** Info texts next to a point, e.g. the element count while drawing a fence. */
+  texts: { at: Vec2; text: string }[];
 }
 
-export const emptyPreview = (): Preview => ({ rects: [], lines: [], movingIds: [] });
+export const emptyPreview = (): Preview => ({ rects: [], lines: [], movingIds: [], fadedFenceIds: [], points: [], texts: [] });
 
 /**
  * A map tool: a small state machine that turns pointer and key events into store commands.
  * `down` returns true if the tool takes over the gesture (the map does not pan then).
  */
 export interface Tool {
-  readonly name: 'select' | 'place';
+  readonly name: 'select' | 'place' | 'fence';
   hint(): string;
   cursor(e: ToolPointer): string;
   down(e: ToolPointer): boolean;

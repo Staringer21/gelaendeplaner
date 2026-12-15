@@ -142,7 +142,8 @@ export class FootprintRenderer {
       }
       const f = item.feature;
       setIfChanged(f, 'color', entry.color);
-      setIfChanged(f, 'label', fp.label);
+      // Only pitches show a label (operator); tents have none (stage 3).
+      setIfChanged(f, 'label', fp.kind === 'pitch' ? fp.label : undefined);
       setIfChanged(f, 'conflict', state.conflicts.has(fp.id));
       setIfChanged(f, 'selected', state.selectedFootprints.has(fp.id));
       setIfChanged(f, 'moving', state.moving.has(fp.id));

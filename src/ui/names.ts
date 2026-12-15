@@ -6,7 +6,7 @@ export const standName = (s: Stand | undefined) => (s?.name?.trim() ? `„${s.na
 
 /** "Zelt 3 × 3", "Stellplatz Foodtruck „Burger Bros“", plus the stand if any. */
 export function footprintName(project: Project, fp: Footprint, withStand = true): string {
-  const base = entryOf(project, fp).name + (fp.label ? ` „${fp.label}“` : '');
+  const base = entryOf(project, fp).name + (fp.kind === 'pitch' && fp.label ? ` „${fp.label}“` : '');
   if (!withStand || !fp.standId) return base;
   const stand = project.stands.find((s) => s.id === fp.standId);
   return `${base} (Stand ${standName(stand)})`;
@@ -27,6 +27,8 @@ export function issueText(project: Project, issue: Issue): string {
       return `Stand ${standName(stand)}: Zelte stehen nicht rechtwinklig zueinander`;
     case 'stand-unnamed':
       return `Stand ohne Namen (${issue.footprintIds.length} ${issue.footprintIds.length === 1 ? 'Zelt' : 'Zelte'})`;
+    case 'fence-gap':
+      return `Zaun: Lücke von ${formatDecimal(issue.value ?? 0, 2)} m an einem Stoß (ganze Elemente schließen nicht exakt)`;
   }
 }
 
@@ -40,3 +42,7 @@ export function parseDecimal(text: string): number {
 
 export const formatDecimal = (v: number, digits = 2) =>
   v.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+
+/** Fixed number of decimals: "42,0". */
+export const formatFixed = (v: number, digits = 1) =>
+  v.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: digits });

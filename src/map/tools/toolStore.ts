@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useAttachSuggestion } from '../../store/suggestion';
+import { FenceTool } from './FenceTool';
 import { PlaceTool } from './PlaceTool';
 import { SelectTool } from './SelectTool';
 import type { Tool, ToolEnv } from './types';
@@ -12,6 +13,7 @@ export interface ToolState {
   version: number;
   select: () => void;
   place: (entryId: string) => void;
+  fence: () => void;
 }
 
 const env: ToolEnv = {
@@ -31,5 +33,9 @@ export const useTools = create<ToolState>()((set, get) => ({
   place: (entryId) => {
     get().tool.cancel();
     set((s) => ({ tool: new PlaceTool(env, entryId), placeEntryId: entryId, version: s.version + 1 }));
+  },
+  fence: () => {
+    get().tool.cancel();
+    set((s) => ({ tool: new FenceTool(env), placeEntryId: null, version: s.version + 1 }));
   },
 }));

@@ -13,6 +13,7 @@ function toPointer(e: MapBrowserEvent): ToolPointer {
     coordinate: [x!, y!] as Vec2,
     resolution: e.map.getView().getResolution() ?? 1,
     shift: !!original.shiftKey,
+    ctrl: !!original.ctrlKey || !!original.metaKey,
     alt: !!original.altKey,
   };
 }

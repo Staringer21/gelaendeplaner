@@ -71,6 +71,12 @@ export function createMapLayers(): MapLayers {
     updateWhileInteracting: true,
     updateWhileAnimating: true,
   });
+  overlays.fences = new VectorLayer({
+    properties: { id: 'fences' },
+    source: new VectorSource(),
+    updateWhileInteracting: true,
+    updateWhileAnimating: true,
+  });
 
   return {
     base: { aerial, osm },

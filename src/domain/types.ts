@@ -191,6 +191,18 @@ export interface NetworkSegment {
 // ---------------------------------------------------------------------------------------------
 // Construction fences
 
+export type FenceSide = 'start' | 'end';
+
+/** A wheel at one end of an element; at most one per element. */
+export interface FenceRoller {
+  elementIndex: number;
+  side: FenceSide;
+}
+
+/**
+ * A straight fence run. Its end is derived: start + count · element length in `direction`.
+ * Runs of one fence chain are oriented in drawing order: a run's end joins the next run's start.
+ */
 export interface FenceRun {
   id: string;
   start: Vec2;
@@ -198,8 +210,9 @@ export interface FenceRun {
   direction: number;
   /** Number of fence elements. */
   count: number;
-  /** Shares a foot with another run's end. */
+  /** Shares a foot with the end of that run. This side owns the shared foot when counting. */
   startJoinsFenceId?: string;
+  /** Mirror of the next run's `startJoinsFenceId`, for display and navigation. */
   endJoinsFenceId?: string;
-  rollers: { elementIndex: number; side: 'start' | 'end' }[];
+  rollers: FenceRoller[];
 }

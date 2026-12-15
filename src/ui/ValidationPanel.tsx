@@ -13,6 +13,11 @@ export function ValidationPanel() {
   if (!project) return null;
 
   const jump = (issue: Issue) => {
+    if (issue.fenceRunIds?.length) {
+      useSelection.getState().set([{ type: 'fence', id: issue.fenceRunIds[0]! }]);
+      fitPoints(issue.points ?? []);
+      return;
+    }
     const targets: Target[] = issue.standId
       ? [{ type: 'stand', id: issue.standId }]
       : issue.footprintIds.map((id) => targetForFootprint(project, id));

@@ -57,12 +57,12 @@ test('joins tents into a named stand that survives a reload', async ({ page }) =
   await page.mouse.click(c.x + px(3), c.y);
   await page.keyboard.up('Shift');
   await expect(page.getByText('2 Objekte ausgewählt')).toBeVisible();
+  // The name is required before joining.
+  await expect(page.getByRole('button', { name: 'Zu Stand verbinden' })).toBeDisabled();
+  await page.getByLabel('Name des neuen Stands').fill('Bierstand');
   await page.getByRole('button', { name: 'Zu Stand verbinden' }).click();
 
-  await expect(page.getByText('Stand ohne Namen (2 Zelte)')).toBeVisible();
-  const name = page.getByLabel('Standname');
-  await name.fill('Bierstand');
-  await name.press('Enter');
+  await expect(page.getByLabel('Standname')).toHaveValue('Bierstand');
   await expect(page.getByText('Keine Probleme gefunden.')).toBeVisible();
   await expect(page.getByTestId('save-status')).toHaveText('Lokal gespeichert');
 
@@ -80,6 +80,40 @@ test('joins tents into a named stand that survives a reload', async ({ page }) =
   await page.getByRole('button', { name: 'Aus Stand lösen' }).click();
   await page.mouse.click(c.x, c.y);
   await expect(page.getByText('1 × Zelt 3 × 3')).toBeVisible();
+});
+
+test('selects several tents with the multi-select button and Ctrl-click', async ({ page }) => {
+  const c = await placeTwoTents(page);
+  await page.getByRole('button', { name: /^Zelt 3 × 3/ }).click();
+  await page.mouse.move(c.x + px(10), c.y);
+  await page.mouse.click(c.x + px(10), c.y);
+  await page.keyboard.press('Escape');
+
+  // Ctrl-click adds a tent.
+  await page.mouse.click(c.x, c.y);
+  await page.keyboard.down('Control');
+  await page.mouse.click(c.x + px(10), c.y);
+  await page.keyboard.up('Control');
+  await expect(page.getByText('2 Objekte ausgewählt')).toBeVisible();
+
+  // Multi-select mode: plain clicks add, a click on a selected tent removes it, a box adds.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mehrfachauswahl' }).click();
+  await expect(page.getByRole('button', { name: 'Mehrfachauswahl' })).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.click(c.x, c.y);
+  await page.mouse.click(c.x + px(10), c.y);
+  await expect(page.getByText('2 Objekte ausgewählt')).toBeVisible();
+  await page.mouse.click(c.x + px(10), c.y);
+  await expect(page.getByLabel('Name des neuen Stands')).toBeVisible(); // single loose tent selected
+  await page.mouse.move(c.x + px(1.5), c.y + px(3));
+  await page.mouse.down();
+  await page.mouse.move(c.x + px(3), c.y - px(1), { steps: 5 });
+  await page.mouse.move(c.x + px(4.5), c.y - px(3), { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByText('2 Objekte ausgewählt')).toBeVisible();
+  await page.getByLabel('Name des neuen Stands').fill('Crêpes');
+  await page.getByRole('button', { name: 'Zu Stand verbinden' }).click();
+  await expect(page.getByLabel('Standname')).toHaveValue('Crêpes');
 });
 
 test('marks overlaps and undoes them', async ({ page }) => {
@@ -102,13 +136,16 @@ test('suggests adding a touching tent to a stand', async ({ page }) => {
   await page.mouse.click(c.x, c.y);
   await page.keyboard.press('Escape');
   await page.mouse.click(c.x, c.y);
-  await page.getByRole('button', { name: 'Als Stand anlegen' }).click();
+  await expect(page.getByRole('button', { name: 'Als Stand anlegen' })).toBeDisabled();
+  await page.getByLabel('Name des neuen Stands').fill('Waffeln');
+  await page.getByLabel('Name des neuen Stands').press('Enter');
+  await expect(page.getByLabel('Standname')).toHaveValue('Waffeln');
 
   await page.getByRole('button', { name: /^Zelt 6 × 3/ }).click();
   await page.mouse.move(c.x + px(4.6), c.y);
   await page.mouse.click(c.x + px(4.6), c.y);
   const card = page.getByTestId('attach-suggestion');
-  await expect(card).toContainText('Das Zelt berührt Stand ohne Namen.');
+  await expect(card).toContainText('Das Zelt berührt Stand „Waffeln“.');
   await card.getByRole('button', { name: 'Zum Stand hinzufügen' }).click();
   await expect(page.getByText('1 × Zelt 6 × 3')).toBeVisible();
   await expect(page.getByText('1 × Zelt 3 × 3')).toBeVisible();

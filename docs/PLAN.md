@@ -277,7 +277,7 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 
 - Vorschau am Mauszeiger, Klick setzt das Objekt; das Werkzeug bleibt für weitere Objekte aktiv, `Esc` beendet es
 - Drehen: Taste `R` in 15°-Schritten (`Shift + R` in die Gegenrichtung), Griff am ausgewählten Objekt dreht frei (mit `Shift` in 15°-Schritten), Winkel in Grad im Eigenschafts-Panel (Festlegung Etappe 2: freies Drehen mit `Shift + R` entfällt)
-- Verschieben per Ziehen; Mehrfachauswahl mit `Shift`-Klick oder Rahmen (`Shift` + Ziehen auf freier Fläche)
+- Verschieben per Ziehen; Mehrfachauswahl mit `Shift`- oder `Strg`-Klick oder Rahmen (`Shift` + Ziehen auf freier Fläche). Der Knopf „Mehrfachauswahl“ über der Karte schaltet einen Modus ein, in dem jeder Klick hinzufügt bzw. wieder entfernt und Ziehen auf freier Fläche einen Rahmen aufzieht (Festlegung Etappe 3, auch fürs Tablet)
 - Auswahl: Klick auf ein Zelt eines Stands wählt den ganzen Stand, Doppelklick nur das einzelne Zelt
 - Fangen vorübergehend aus: `Alt` gedrückt halten
 - Konflikte: Überlappt die Vorschau ein anderes Objekt, wird sie rot dargestellt; Setzen ist dann trotzdem möglich, erzeugt aber eine Warnung
@@ -293,6 +293,7 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 **Stand bilden**
 
 - Ein Stand darf aus einem einzigen Zelt bestehen („Als Stand anlegen“); ein Rest aus einem Zelt bleibt nach dem Lösen ein unbenannter Stand.
+- Neue Stände brauchen einen Namen: „Als Stand anlegen“ und „Zu Stand verbinden“ fragen ihn direkt ab (Pflichtfeld). Unbenannte Stände entstehen nur noch als Rest beim Lösen und erscheinen als Warnung in der Prüfliste (Festlegung Etappe 3).
 - Zelte auswählen → „Zu Stand verbinden“. Gehört ein ausgewähltes Zelt schon zu einem Stand, wird dieser ganze Stand einbezogen. Voraussetzung: Die Auswahl bildet über Berührungen (Abstand ≤ 2 cm) einen zusammenhängenden Verbund, und alle Zelte stehen rechtwinklig zueinander (Drehungen gleich modulo 90°).
 - Hinweis-Funktion: Berührt ein frisch gesetztes Zelt einen bestehenden Stand, schlägt die App vor, es hinzuzufügen (ein Klick, kein Zwang). Steht es schief, bietet der Hinweis zusätzlich an, es auf den Standwinkel zu drehen.
 - Stellplätze (`kind: 'pitch'`) und Sonderbauten lassen sich nicht verbinden; die Aktion ist für sie ausgegraut.
@@ -300,7 +301,7 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 - Wird ein Zelt so verschoben, dass der Stand nicht mehr zusammenhängt, erscheint ein Validierungsfehler (siehe Prüfregeln) statt eines stillen Auflösens.
 - Zwei benannte Stände zusammenführen: Die App fragt, welcher Name bleibt.
 
-**Name:** Im Eigenschafts-Panel eingeben. Der Name erscheint als Beschriftung mittig auf dem Stand. Erst mit Name ist „Stand einrichten“ (Detaileditor) aktiv.
+**Name:** Wird beim Anlegen abgefragt und ist im Eigenschafts-Panel änderbar. Zelte selbst haben keine eigene Beschriftung; Stellplätze haben das Feld „Betreiber“. Der Name erscheint als Beschriftung mittig auf dem Stand. Erst mit Name ist „Stand einrichten“ (Detaileditor) aktiv.
 
 **Gruppenbewegung:** Ein ausgewählter Stand bewegt und dreht sich als Ganzes um seinen Schwerpunkt. Items wandern über ihre zeltlokalen Koordinaten automatisch mit.
 
@@ -352,6 +353,7 @@ Jeder Anschluss speist genau ein Kabel. Endet ein neues Kabel auf einer bestehen
 - **Steckdose / Stromverteiler** (`source`): Position, Name und Anschlüsse, z. B. 2 × CEE 32 A + 4 × CEE 16 A. Die Anzahl wird beim Anlegen angegeben und ist jederzeit änderbar.
 - **Kabelverteiler** (`distributor`): eigenes Objekt mit einem Eingang und eigenen Anschlüssen, z. B. 32 A rein, 3 × 16 A raus. Zählt in der Materialliste.
 - **Verbraucher** (`consumer`): Name, Leistung in kW, Stecker (CEE 16 / 32). Steht frei auf der Karte, gehört zu einer Bühne oder einem Sonderbau, oder ist ein Item im Stand.
+- **Foodtruck-Stellplätze** brauchen alle einen Anschluss CEE 16 A: Jeder Stellplatz der Art Foodtruck bringt einen Verbraucher mit CEE-16-Stecker mit, der sich pro Stellplatz an- und ausschalten lässt (z. B. für einen Truck mit eigenem Aggregat). Ausgeschaltet zählt er weder in der Lastprüfung noch als „nicht angeschlossen“. (Festlegung Etappe 3, Umsetzung in Etappe 5)
 - **Kabel** (`segment`): Polylinie von einem Anschluss (Steckdose oder Verteiler) zu einem Verbraucher oder Verteilereingang. Ein Kabel entspricht einem physischen Kabel.
 
 **Zeichenregeln des Kabelwerkzeugs**
@@ -399,11 +401,12 @@ Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie 
 
 **Zeichnen**
 
-1. Klick setzt den Startpunkt. Liegt er im Fangradius eines bestehenden Zaunendes, wird dort angeschlossen (gemeinsamer Fuß).
+1. Klick setzt den Startpunkt. Liegt er im Fangradius eines freien Zaunendes, wird dort angeschlossen (gemeinsamer Fuß) und der Zaunzug fortgesetzt. Zäune verbinden sich nur an ihren Enden, nie mitten auf einem Abschnitt (keine T-Stöße).
 2. Beim Bewegen der Maus berechnet das Werkzeug Richtung und Abstand und rundet auf ganze Elemente: `count = max(1, round(abstand / 3,5))`. Der Endpunkt liegt exakt bei `start + count · 3,5 m` in Mausrichtung.
 3. Live-Anzeige: die Elemente als Einzelsegmente, daneben „12 Elemente · 42,0 m · Maus +0,8 m“. Sobald die Maus näher an 13 als an 12 liegt, springt die Vorschau um ein Element weiter.
 4. Klick bestätigt den Abschnitt; der nächste Abschnitt beginnt am Endpunkt (Knick mit gemeinsamem Fuß). `Shift` rastet die Richtung auf 15°-Schritte. `Enter` oder Doppelklick beendet, `Esc` verwirft den laufenden Abschnitt.
-5. Ein Klick auf den eigenen Startpunkt schließt den Zaun zu einem Ring.
+5. Ein Klick auf den eigenen Startpunkt schließt den Zaun zu einem Ring; ein Klick auf das freie Ende eines anderen Zauns verbindet beide zu einem Zaunzug. Die Verbindung gilt logisch (gemeinsamer Fuß), auch wenn ganze Elemente die Lücke nicht exakt schließen; die Restlücke wird rot mit Maß angezeigt und als Hinweis gelistet.
+6. Ein Zaunzug läuft intern immer vom Anfang zum Ende. Wird er an seinem Anfang fortgesetzt, dreht die App seine Richtung um; Rollen bleiben an ihren Elementen.
 
 **Zählung**
 
@@ -446,7 +449,9 @@ Damit jeder gemeinsame Fuß genau einmal zählt, zieht nur das Ende mit `startJo
 - Darstellung: Das Element wird gestrichelt gezeichnet, die Rolle als kleiner Kreis mit Achse.
 - Auswertung: Anzahl Rollen in der Materialliste. Liegt die Rolle an einem freien Zaunende, entfallen dort Fuß und Gewicht. Liegt sie an einem Stoß mit einem Nachbarelement, behält der Nachbar seinen Fuß, und an diesem Stoß entfällt die Schelle. Hat auch der Nachbar an diesem Stoß eine Rolle, entfällt dort zusätzlich der Fuß (zweiflügeliges Tor).
 
-**Nachträgliche Änderungen:** Endpunkt eines Abschnitts ziehen ändert die Elementzahl live. Abschnitt löschen trennt die Verbindungen, die Füße der Nachbarn werden neu gezählt.
+**Auswahl:** Klick auf einen Zaun wählt den ganzen Zaunzug (Material im Eigenschafts-Panel), ein weiterer Klick oder ein Doppelklick wählt das einzelne Element. `Entf` löscht den Zaunzug bzw. beim gewählten Element dessen Abschnitt.
+
+**Nachträgliche Änderungen** (Festlegung Etappe 3): Freie Enden ziehen ändert Richtung und Elementzahl live, das andere Ende bleibt. Knicke ziehen passt beide angrenzenden Abschnitte an; der folgende Abschnitt zielt weiter auf sein altes Ende, das sich durch das Runden um höchstens ein halbes Element verschieben kann. Der ganze Zaunzug lässt sich verschieben, mit dem Griff drehen und mit `Strg+D` duplizieren. `Shift` rastet die Richtung auch beim Ziehen auf 15°-Schritte. Abschnitt löschen trennt die Verbindungen, die Füße der Nachbarn werden neu gezählt.
 
 ## Bühnen und Sonderbauten
 
@@ -502,7 +507,8 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | Adapter nötig (Stecker ≠ Leitung) | Hinweis |
 | Bühne ohne Stromanschluss | Fehler |
 | Item außerhalb der Zeltfläche | Warnung |
-| Stand ohne Namen | Hinweis |
+| Stand ohne Namen | Warnung |
+| Restlücke an einem Zaunstoß (Ring nicht exakt geschlossen) | Hinweis |
 
 Die Prüfung läuft nach jeder Änderung neu, aber nur für betroffene Objekte.
 
@@ -620,6 +626,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
    - Lokale Projekte in Supabase übernehmen
 5. **Stromnetz** (6–8 Abende)
    - Steckdosen und Verteiler mit Anschlüssen, Verbraucher, Kabelwerkzeug mit allen Regeln aus der Tabelle
+   - CEE-16-Verbraucher für jeden Foodtruck-Stellplatz, pro Stellplatz an- und ausschaltbar
    - Verteiler setzen oder parallel führen, Wegehervorhebung, Lastprüfung, Kabelliste
 6. **Wassernetz** (1–2 Abende), nutzt die Netzlogik aus Etappe 5
 7. **Stand-Detaileditor** (5–6 Abende)

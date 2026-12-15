@@ -1,8 +1,9 @@
 import { current } from 'immer';
 import { findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry } from '../domain/catalog/footprints';
 import { add } from '../domain/geometry/vec';
+import { addRun, applyRunGeometry, copyRuns, deleteRuns, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
-import type { FootprintCatalogEntry, MapViewState, Placement, Vec2 } from '../domain/types';
+import type { FenceSide, FootprintCatalogEntry, MapViewState, Placement, Project, Vec2 } from '../domain/types';
 import { useProjectStore, type ProjectStoreState } from './projectStore';
 
 /**
@@ -66,10 +67,61 @@ export function setPlacements(placements: ReadonlyMap<string, Placement>, label 
 }
 
 export function deleteFootprints(ids: string[]): void {
-  if (ids.length === 0) return;
-  execute(ids.length === 1 ? 'Objekt löschen' : `${ids.length} Objekte löschen`, (d) => {
-    applyDelete(d, ids, newId);
+  deleteSelection(ids, []);
+}
+
+/** Deletes footprints and fence runs in one step. */
+export function deleteSelection(footprintIds: string[], fenceRunIds: string[]): void {
+  const n = footprintIds.length + fenceRunIds.length;
+  if (n === 0) return;
+  const label =
+    footprintIds.length === 0 ? (fenceRunIds.length === 1 ? 'Zaunabschnitt löschen' : 'Zaun löschen') : n === 1 ? 'Objekt löschen' : `${n} Objekte löschen`;
+  execute(label, (d) => {
+    if (footprintIds.length) applyDelete(d, footprintIds, newId);
+    if (fenceRunIds.length) deleteRuns(d, fenceRunIds);
   });
+}
+
+/** Moves or rotates footprints and fence runs together in one step. */
+export function transformSelection(
+  placements: ReadonlyMap<string, Placement>,
+  fences: ReadonlyMap<string, RunGeometry>,
+  label: string,
+): void {
+  if (placements.size === 0 && fences.size === 0) return;
+  execute(label, (d) => {
+    for (const f of d.footprints) {
+      const pl = placements.get(f.id);
+      if (pl) f.placement = { center: [pl.center[0], pl.center[1]], rotation: pl.rotation };
+    }
+    applyRunGeometry(d, fences);
+  });
+}
+
+/** Copies footprints into a draft; complete stands become new, unnamed stands. Returns the new ids. */
+function copyFootprints(d: Project, source: Project, ids: string[], offset: Vec2): string[] {
+  const wanted = new Set(ids);
+  const idMap = new Map<string, string>(source.footprints.filter((f) => wanted.has(f.id)).map((f) => [f.id, newId()]));
+  const fullStands = source.stands.filter((s) => s.footprintIds.every((id) => wanted.has(id)));
+  for (const f of source.footprints) {
+    const copyId = idMap.get(f.id);
+    if (!copyId) continue;
+    d.footprints.push({
+      id: copyId,
+      kind: f.kind,
+      catalogId: f.catalogId,
+      placement: { center: add(f.placement.center, offset), rotation: f.placement.rotation },
+      ...(f.size ? { size: { ...f.size } } : {}),
+      ...(f.label ? { label: f.label } : {}),
+    });
+  }
+  for (const s of fullStands) {
+    const standId = newId();
+    const members = s.footprintIds.map((id) => idMap.get(id)!);
+    d.stands.push({ id: standId, kind: s.kind, footprintIds: members, referenceFootprintId: idMap.get(s.referenceFootprintId)! });
+    for (const f of d.footprints) if (members.includes(f.id)) f.standId = standId;
+  }
+  return [...idMap.values()];
 }
 
 /**
@@ -77,32 +129,30 @@ export function deleteFootprints(ids: string[]): void {
  * Returns the new footprint ids.
  */
 export function duplicateFootprints(ids: string[], offset: Vec2): string[] {
+  return duplicateSelection(ids, [], offset).footprints;
+}
+
+/** Copies footprints and fence runs in one step. Returns the new ids. */
+export function duplicateSelection(
+  footprintIds: string[],
+  fenceRunIds: string[],
+  offset: Vec2,
+): { footprints: string[]; fences: string[] } {
   const p = project();
-  if (!p || ids.length === 0) return [];
-  const wanted = new Set(ids);
-  const idMap = new Map<string, string>(p.footprints.filter((f) => wanted.has(f.id)).map((f) => [f.id, newId()]));
-  const fullStands = p.stands.filter((s) => s.footprintIds.every((id) => wanted.has(id)));
+  const result = { footprints: [] as string[], fences: [] as string[] };
+  if (!p || footprintIds.length + fenceRunIds.length === 0) return result;
+  const runs = new Set(fenceRunIds);
   execute('Duplizieren', (d) => {
-    for (const f of p.footprints) {
-      const copyId = idMap.get(f.id);
-      if (!copyId) continue;
-      d.footprints.push({
-        id: copyId,
-        kind: f.kind,
-        catalogId: f.catalogId,
-        placement: { center: add(f.placement.center, offset), rotation: f.placement.rotation },
-        ...(f.size ? { size: { ...f.size } } : {}),
-        ...(f.label ? { label: f.label } : {}),
-      });
-    }
-    for (const s of fullStands) {
-      const standId = newId();
-      const members = s.footprintIds.map((id) => idMap.get(id)!);
-      d.stands.push({ id: standId, kind: s.kind, footprintIds: members, referenceFootprintId: idMap.get(s.referenceFootprintId)! });
-      for (const f of d.footprints) if (members.includes(f.id)) f.standId = standId;
-    }
+    result.footprints = copyFootprints(d, p, footprintIds, offset);
+    const copies = copyRuns(
+      p.fences.filter((r) => runs.has(r.id)),
+      newId,
+      offset,
+    );
+    d.fences.push(...copies);
+    result.fences = copies.map((c) => c.id);
   });
-  return [...idMap.values()];
+  return result;
 }
 
 /** Per-object size for pitches; `null` returns to the catalog size. */
@@ -129,10 +179,11 @@ export function setFootprintLabel(id: string, label: string): void {
 // Stands
 
 /**
- * Joins the footprints (and the stands they belong to) into one stand.
- * Returns the stand id, or null if the selection cannot form a stand.
+ * Joins the footprints (and the stands they belong to) into one stand named `name`; without a
+ * name the stand keeps the first existing name. Returns the stand id, or null if the selection
+ * cannot form a stand.
  */
-export function joinStand(footprintIds: string[], keepName?: string): string | null {
+export function joinStand(footprintIds: string[], name?: string): string | null {
   const p = project();
   if (!p) return null;
   const check = checkJoin(p, footprintIds);
@@ -140,7 +191,7 @@ export function joinStand(footprintIds: string[], keepName?: string): string | n
   let standId: string | null = null;
   const label = check.plan.standIds.length > 1 ? 'Stände zusammenführen' : 'Zu Stand verbinden';
   execute(label, (d) => {
-    standId = applyJoin(d, check.plan, newId(), keepName);
+    standId = applyJoin(d, check.plan, newId(), name?.trim() || undefined);
   });
   return standId;
 }
@@ -186,6 +237,36 @@ export function attachToStand(footprintId: string, standId: string, placement?: 
     ok = true;
   });
   return ok;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fences
+
+/**
+ * Adds one fence run (one undo step per confirmed run while drawing). Returns its id.
+ * See `addRun` for joining at free ends and closing rings.
+ */
+export function addFenceRun(run: Omit<NewRun, 'id'>): string {
+  const id = newId();
+  execute(run.to ? 'Zaun schließen' : 'Zaun zeichnen', (d) => {
+    addRun(d, { ...run, id });
+  });
+  return id;
+}
+
+/** New geometry for fence runs (dragging ends and kinks, moving). */
+export function setFenceGeometry(changes: ReadonlyMap<string, RunGeometry>, label = 'Zaun ändern'): void {
+  if (changes.size === 0) return;
+  execute(label, (d) => {
+    applyRunGeometry(d, changes);
+  });
+}
+
+/** Puts a wheel on an element (movable element), moves it to the other end, or removes it (null). */
+export function setFenceRoller(runId: string, elementIndex: number, side: FenceSide | null): void {
+  execute(side ? 'Element beweglich machen' : 'Rolle entfernen', (d) => {
+    setRoller(d, runId, elementIndex, side);
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

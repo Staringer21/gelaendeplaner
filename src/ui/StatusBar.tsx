@@ -9,6 +9,7 @@ export function StatusBar() {
   // Re-render on tool and selection changes; the hint depends on both.
   useTools((s) => s.version);
   useSelection((s) => s.targets);
+  useSelection((s) => s.multi);
   const hint = useTools.getState().tool.hint();
   return (
     <footer className="statusbar">

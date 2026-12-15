@@ -1,12 +1,24 @@
 import { snapRadiusMetres } from '../../domain/config';
+import { chainOf, fenceIndex } from '../../domain/fences/chains';
+import { dragFreeEnd, dragKink, transformRuns, withGeometry, type RunGeometry } from '../../domain/fences/editing';
+import { runEnd } from '../../domain/fences/geometry';
+import { fenceHandles, hitFence, hitHandle, runMidpoint, type FenceHandle } from '../../domain/fences/hit';
 import { overlaps } from '../../domain/geometry/polygons';
-import { add, bbox, distance, length, rotate, sub } from '../../domain/geometry/vec';
+import { add, bbox, degToRad, distance, length, rotate, sub } from '../../domain/geometry/vec';
 import { hitFootprints, projectShapeIndex, shapePolygon, type Shape } from '../../domain/footprints/shapes';
 import { centroidOf, snapRotationDelta, snapShapes, transformShapes } from '../../domain/stands/snapping';
-import type { Placement, Project, Vec2 } from '../../domain/types';
-import { deleteFootprints, duplicateFootprints, setPlacements } from '../../store/commands';
+import type { FenceRun, Placement, Project, Vec2 } from '../../domain/types';
+import { deleteSelection, duplicateSelection, setFenceGeometry, transformSelection } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
-import { sameTarget, selectedFootprintIds, targetForFootprint, useSelection, type Target } from '../../store/selection';
+import {
+  sameTarget,
+  selectedFenceRunIds,
+  selectedFootprintIds,
+  targetForFootprint,
+  useSelection,
+  type Target,
+} from '../../store/selection';
+import { formatFixed } from '../../ui/names';
 import { ROTATE_STEP } from './PlaceTool';
 import { emptyPreview, type Preview, type Tool, type ToolEnv, type ToolKey, type ToolPointer } from './types';
 
@@ -15,11 +27,42 @@ const DRAG_THRESHOLD_PX = 3;
 /** Distance (px) of the rotation handle beyond the selection, and its hit radius. */
 const HANDLE_OFFSET_PX = 28;
 const HANDLE_HIT_PX = 10;
+/** A click this close (px) to a fence line hits the fence. */
+const FENCE_HIT_PX = 7;
+/** Shift while dragging fence ends: direction in 15° steps. */
+const FENCE_ANGLE_STEP = degToRad(15);
 
 type State =
   | { kind: 'idle' }
-  | { kind: 'pressed'; start: Vec2; originals: Shape[]; moved: Shape[] | null; lines: [Vec2, Vec2][] }
-  | { kind: 'rotating'; pivot: Vec2; startAngle: number; originals: Shape[]; rotated: Shape[] }
+  | {
+      kind: 'pressed';
+      start: Vec2;
+      originals: Shape[];
+      fenceOriginals: FenceRun[];
+      moved: Shape[] | null;
+      fencesMoved: Map<string, RunGeometry> | null;
+      lines: [Vec2, Vec2][];
+      /** Selection after a click without drag (an element of a selected fence, or removal). */
+      onClick?: Target[];
+    }
+  | {
+      kind: 'rotating';
+      pivot: Vec2;
+      startAngle: number;
+      originals: Shape[];
+      rotated: Shape[];
+      fenceOriginals: FenceRun[];
+      fencesRotated: Map<string, RunGeometry> | null;
+    }
+  | {
+      kind: 'fenceHandle';
+      handle: FenceHandle;
+      changes: Map<string, RunGeometry> | null;
+      start: Vec2;
+      pointer: Vec2;
+      /** A press without drag selects the element under the handle. */
+      onClick?: Target;
+    }
   | { kind: 'box'; start: Vec2; end: Vec2 };
 
 const project = () => useProjectStore.getState().project;
@@ -32,14 +75,56 @@ function selectedShapes(p: Project): Shape[] {
     .filter((s): s is Shape => !!s);
 }
 
+/** Runs of all selected fence chains (an element selection counts as its chain for moving). */
+function selectedRuns(p: Project, withElements = false): FenceRun[] {
+  const ids = selectedFenceRunIds(p, targets());
+  if (withElements) {
+    for (const t of targets()) {
+      if (t.type === 'fenceElement') for (const id of chainOf(p, t.id)?.runIds ?? []) ids.add(id);
+    }
+  }
+  return p.fences.filter((r) => ids.has(r.id));
+}
+
+/** Runs addressed by Delete: whole chains, and the run of a selected element. */
+function runsToDelete(p: Project): string[] {
+  const ids = selectedFenceRunIds(p, targets());
+  for (const t of targets()) if (t.type === 'fenceElement') ids.add(t.id);
+  return [...ids];
+}
+
 const toPlacements = (shapes: Shape[]) => new Map<string, Placement>(shapes.map((s) => [s.id, s.placement]));
 
+/** One target per chain for the given runs. */
+export function fenceTargets(p: Project, runIds: string[]): Target[] {
+  const chains = new Set<string>();
+  const out: Target[] = [];
+  for (const id of runIds) {
+    const chain = chainOf(p, id);
+    if (!chain || chains.has(chain.id)) continue;
+    chains.add(chain.id);
+    out.push({ type: 'fence', id: chain.id });
+  }
+  return out;
+}
+
+/** The selected target that covers the chain of `runId`, if any. */
+function chainTargetIn(p: Project, list: Target[], runId: string): Target | undefined {
+  const chain = chainOf(p, runId);
+  return list.find((t) => t.type === 'fence' && chain?.runIds.includes(t.id));
+}
+
+/** Shift, Ctrl or the "Mehrfachauswahl" mode: clicks add to the selection. */
+const additive = (e: ToolPointer) => e.shift || e.ctrl || useSelection.getState().multi;
+
 /**
- * Selecting, moving and rotating.
+ * Selecting, moving and rotating plan objects and fences.
  * idle --down on object--> pressed --drag--> (moving with snapping) --up--> idle (one undo step)
- * idle --down on handle--> rotating --up--> idle
- * idle --Shift+down on empty map--> box --up--> idle (selection extended)
- * A click on a tent of a stand selects the stand, a double click the single tent.
+ * idle --down on rotation handle--> rotating --up--> idle
+ * idle --down on fence end or kink--> fenceHandle --up--> idle
+ * idle --additive down on empty map--> box --up--> idle (selection extended)
+ * A click on a tent of a stand selects the stand, a double click the single tent. A click on a
+ * fence selects its chain, a further click (or a double click) one element.
  */
 export class SelectTool implements Tool {
   readonly name = 'select';
@@ -56,40 +141,68 @@ export class SelectTool implements Tool {
         return 'Ziehen verschiebt · Alt: ohne Fangen · Esc bricht ab';
       case 'rotating':
         return 'Ziehen dreht · Umschalt: 15°-Schritte · Alt: ohne Fangen';
+      case 'fenceHandle':
+        return 'Ziehen ändert Richtung und Elementzahl · Umschalt: 15°-Schritte · Esc bricht ab';
       case 'box':
         return 'Rahmen aufziehen wählt aus';
-      default:
-        return targets().length
-          ? 'Ziehen verschiebt · Griff dreht · R dreht 15° · Entf löscht · Strg+D dupliziert · Doppelklick wählt ein Zelt'
-          : 'Klick wählt aus · Umschalt+Klick oder Umschalt+Ziehen wählt mehrere · Ziehen auf freier Fläche verschiebt die Karte';
     }
+    const t = targets();
+    const multi = useSelection.getState().multi;
+    if (t.length === 0) {
+      return multi
+        ? 'Mehrfachauswahl: Klick fügt hinzu oder entfernt · Ziehen auf freier Fläche wählt per Rahmen'
+        : 'Klick wählt aus · Umschalt/Strg+Klick oder Umschalt+Ziehen wählt mehrere · Ziehen auf freier Fläche verschiebt die Karte';
+    }
+    if (t.every((x) => x.type === 'fence')) {
+      return 'Ziehen verschiebt · Enden und Knicke ziehen ändert den Zaun · Klick auf ein Element wählt es · Entf löscht';
+    }
+    if (t.length === 1 && t[0]!.type === 'fenceElement') return 'Element: Eigenschaften rechts · Entf löscht den Abschnitt';
+    return 'Ziehen verschiebt · Griff dreht · R dreht 15° · Entf löscht · Strg+D dupliziert · Doppelklick wählt ein Zelt';
   }
 
   cursor(e: ToolPointer) {
     const p = project();
     if (!p) return '';
-    if (this.state.kind === 'rotating') return 'grabbing';
-    if (this.onHandle(p, e)) return 'grab';
+    if (this.state.kind === 'rotating' || this.state.kind === 'fenceHandle') return 'grabbing';
+    if (this.onHandle(p, e) || this.fenceHandleAt(p, e)) return 'grab';
+    if (hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution)) return 'pointer';
     return hitFootprints(p, e.coordinate).length ? 'move' : '';
   }
 
   /** Rotation handle above the selection, or null without selection. */
   private handle(p: Project, resolution: number): { at: Vec2; pivot: Vec2 } | null {
     const shapes = selectedShapes(p);
-    if (shapes.length === 0) return null;
-    const pivot = centroidOf(shapes);
-    const radius = Math.max(...shapes.flatMap((s) => s.corners.map((c) => distance(c, pivot))));
+    const runs = selectedRuns(p);
+    if (shapes.length === 0 && runs.length === 0) return null;
+    const L = p.settings.fenceElementLength;
+    const fencePoints = runs.flatMap((r) => [r.start, runEnd(r, L)]);
+    const pivot = shapes.length ? centroidOf(shapes) : centre(fencePoints);
+    const points = [...shapes.flatMap((s) => s.corners), ...fencePoints];
+    const radius = Math.max(...points.map((c) => distance(c, pivot)));
     const t = targets();
-    const standId = t.length === 1 && t[0]!.type === 'stand' ? t[0]!.id : undefined;
-    const refId = standId ? p.stands.find((s) => s.id === standId)?.referenceFootprintId : shapes[0]!.id;
-    const ref = shapes.find((s) => s.id === refId) ?? shapes[0]!;
-    const at = add(pivot, rotate([0, radius + HANDLE_OFFSET_PX * resolution], ref.placement.rotation));
+    let rotation = 0;
+    if (shapes.length) {
+      const standId = t.length === 1 && t[0]!.type === 'stand' ? t[0]!.id : undefined;
+      const refId = standId ? p.stands.find((s) => s.id === standId)?.referenceFootprintId : shapes[0]!.id;
+      rotation = (shapes.find((s) => s.id === refId) ?? shapes[0]!).placement.rotation;
+    }
+    const at = add(pivot, rotate([0, radius + HANDLE_OFFSET_PX * resolution], rotation));
     return { at, pivot };
   }
 
   private onHandle(p: Project, e: ToolPointer) {
     const h = this.handle(p, e.resolution);
     return !!h && distance(h.at, e.coordinate) <= HANDLE_HIT_PX * e.resolution;
+  }
+
+  /** Ends and kinks of the selected fence chains (also of the chain of a selected element). */
+  private fenceHandles(p: Project): FenceHandle[] {
+    const ids = new Set(selectedRuns(p, true).map((r) => r.id));
+    return ids.size ? fenceHandles(p, ids) : [];
+  }
+
+  private fenceHandleAt(p: Project, e: ToolPointer): FenceHandle | null {
+    return hitHandle(this.fenceHandles(p), e.coordinate, HANDLE_HIT_PX * e.resolution);
   }
 
   down(e: ToolPointer): boolean {
@@ -100,31 +213,84 @@ export class SelectTool implements Tool {
     if (h && distance(h.at, e.coordinate) <= HANDLE_HIT_PX * e.resolution) {
       const originals = selectedShapes(p);
       const v = sub(e.coordinate, h.pivot);
-      this.state = { kind: 'rotating', pivot: h.pivot, startAngle: Math.atan2(v[1], v[0]), originals, rotated: originals };
+      this.state = {
+        kind: 'rotating',
+        pivot: h.pivot,
+        startAngle: Math.atan2(v[1], v[0]),
+        originals,
+        rotated: originals,
+        fenceOriginals: selectedRuns(p),
+        fencesRotated: null,
+      };
       return true;
     }
 
-    const hit = hitFootprints(p, e.coordinate)[0];
-    if (hit) {
-      const current = targets();
-      const tentTarget: Target = { type: 'footprint', id: hit };
-      const target = current.some((t) => sameTarget(t, tentTarget)) ? tentTarget : targetForFootprint(p, hit);
-      if (e.shift) {
-        useSelection.getState().toggle(target);
-        this.env.render();
+    const fh = this.fenceHandleAt(p, e);
+    if (fh) {
+      const under = hitFence(p, e.coordinate, HANDLE_HIT_PX * e.resolution);
+      this.state = {
+        kind: 'fenceHandle',
+        handle: fh,
+        changes: null,
+        start: e.coordinate,
+        pointer: e.coordinate,
+        ...(under && !additive(e)
+          ? { onClick: { type: 'fenceElement', id: under.runId, index: under.elementIndex, side: under.side } as const }
+          : {}),
+      };
+      return true;
+    }
+
+    const current = targets();
+    const fenceHit = hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution);
+    const fpHit = fenceHit ? undefined : hitFootprints(p, e.coordinate)[0];
+    let onClick: Target[] | undefined;
+
+    if (fenceHit) {
+      const chainTarget: Target = { type: 'fence', id: chainOf(p, fenceHit.runId)!.id };
+      const element: Target = { type: 'fenceElement', id: fenceHit.runId, index: fenceHit.elementIndex, side: fenceHit.side };
+      const selectedChain = chainTargetIn(p, current, fenceHit.runId);
+      const chainIds = new Set(chainOf(p, fenceHit.runId)?.runIds);
+      const elementOfChain = current.some((t) => t.type === 'fenceElement' && chainIds.has(t.id));
+      if (additive(e)) {
+        if (selectedChain) onClick = current.filter((t) => t !== selectedChain);
+        else useSelection.getState().set([...current, chainTarget]);
+      } else if (selectedChain || elementOfChain) {
+        // Second click on a selected fence: pick the element (unless the press becomes a drag).
+        onClick = [element];
+      } else {
+        useSelection.getState().set([chainTarget]);
+      }
+    } else if (fpHit) {
+      const tentTarget: Target = { type: 'footprint', id: fpHit };
+      const target = current.some((t) => sameTarget(t, tentTarget)) ? tentTarget : targetForFootprint(p, fpHit);
+      const isSelected = selectedFootprintIds(p, current).includes(fpHit);
+      if (additive(e)) {
+        if (current.some((t) => sameTarget(t, target))) onClick = current.filter((t) => !sameTarget(t, target));
+        else useSelection.getState().set([...current, target]);
+      } else if (!isSelected) {
+        useSelection.getState().set([target]);
+      }
+    } else {
+      if (additive(e)) {
+        this.state = { kind: 'box', start: e.coordinate, end: e.coordinate };
         return true;
       }
-      if (!selectedFootprintIds(p, current).includes(hit)) useSelection.getState().set([target]);
-      this.state = { kind: 'pressed', start: e.coordinate, originals: selectedShapes(p), moved: null, lines: [] };
-      this.env.render();
-      return true;
+      return false;
     }
 
-    if (e.shift) {
-      this.state = { kind: 'box', start: e.coordinate, end: e.coordinate };
-      return true;
-    }
-    return false;
+    this.state = {
+      kind: 'pressed',
+      start: e.coordinate,
+      originals: selectedShapes(p),
+      fenceOriginals: selectedRuns(p, true),
+      moved: null,
+      fencesMoved: null,
+      lines: [],
+      ...(onClick ? { onClick } : {}),
+    };
+    this.env.render();
+    return true;
   }
 
   drag(e: ToolPointer) {
@@ -133,9 +299,10 @@ export class SelectTool implements Tool {
     const s = this.state;
     if (s.kind === 'pressed') {
       const delta = sub(e.coordinate, s.start);
-      if (!s.moved && length(delta) < DRAG_THRESHOLD_PX * e.resolution) return;
+      if (!s.moved && !s.fencesMoved && length(delta) < DRAG_THRESHOLD_PX * e.resolution) return;
       const raw = transformShapes(s.originals, [0, 0], 0, delta);
-      if (e.alt) {
+      let offset = delta;
+      if (e.alt || raw.length === 0) {
         s.moved = raw;
         s.lines = [];
       } else {
@@ -143,17 +310,19 @@ export class SelectTool implements Tool {
           moving: raw,
           index: projectShapeIndex(p),
           radius: snapRadiusMetres(e.resolution),
-          allowRotation: raw.length === 1,
+          allowRotation: raw.length === 1 && s.fenceOriginals.length === 0,
         });
         s.moved = r.shapes;
         s.lines = r.lines;
+        offset = sub(r.shapes[0]!.placement.center, s.originals[0]!.placement.center);
       }
+      s.fencesMoved = transformRuns(s.fenceOriginals, [0, 0], 0, offset);
     } else if (s.kind === 'rotating') {
       const v = sub(e.coordinate, s.pivot);
       let angle = Math.atan2(v[1], v[0]) - s.startAngle;
       if (e.shift) {
         angle = Math.round(angle / ROTATE_STEP) * ROTATE_STEP;
-      } else if (!e.alt && s.originals.length === 1) {
+      } else if (!e.alt && s.originals.length === 1 && s.fenceOriginals.length === 0) {
         const rotated = transformShapes(s.originals, s.pivot, angle, [0, 0]);
         const radius = snapRadiusMetres(e.resolution);
         const neighbours = projectShapeIndex(p)
@@ -162,6 +331,22 @@ export class SelectTool implements Tool {
         angle += snapRotationDelta(rotated[0]!, neighbours, radius);
       }
       s.rotated = transformShapes(s.originals, s.pivot, angle, [0, 0]);
+      s.fencesRotated = transformRuns(s.fenceOriginals, s.pivot, angle, [0, 0]);
+    } else if (s.kind === 'fenceHandle') {
+      const L = p.settings.fenceElementLength;
+      const step = e.shift ? FENCE_ANGLE_STEP : undefined;
+      const { byId } = fenceIndex(p);
+      const h = s.handle;
+      if (!s.changes && distance(e.coordinate, s.start) < DRAG_THRESHOLD_PX * e.resolution) return;
+      s.pointer = e.coordinate;
+      if (h.kind === 'end') {
+        const run = byId.get(h.runId);
+        if (run) s.changes = new Map([[run.id, dragFreeEnd(run, h.side, e.coordinate, L, step)]]);
+      } else {
+        const prev = byId.get(h.prevId);
+        const next = byId.get(h.nextId);
+        if (prev && next) s.changes = dragKink(prev, next, e.coordinate, L, step);
+      }
     } else if (s.kind === 'box') {
       s.end = e.coordinate;
     } else {
@@ -175,18 +360,26 @@ export class SelectTool implements Tool {
     const s = this.state;
     this.state = { kind: 'idle' };
     if (!p) return;
-    if (s.kind === 'pressed' && s.moved) {
-      setPlacements(toPlacements(s.moved), 'Verschieben');
-      if (s.moved.length === 1) this.env.suggestAttach(s.moved[0]!.id);
-    } else if (s.kind === 'rotating' && s.rotated !== s.originals) {
-      setPlacements(toPlacements(s.rotated), 'Drehen');
+    if (s.kind === 'pressed') {
+      if (s.moved || s.fencesMoved) {
+        transformSelection(toPlacements(s.moved ?? []), s.fencesMoved ?? new Map(), 'Verschieben');
+        if (s.moved?.length === 1 && s.fenceOriginals.length === 0) this.env.suggestAttach(s.moved[0]!.id);
+      } else if (s.onClick) {
+        useSelection.getState().set(s.onClick);
+      }
+    } else if (s.kind === 'rotating' && (s.rotated !== s.originals || s.fencesRotated)) {
+      transformSelection(toPlacements(s.rotated), s.fencesRotated ?? new Map(), 'Drehen');
+    } else if (s.kind === 'fenceHandle') {
+      if (s.changes) setFenceGeometry(s.changes, 'Zaun ändern');
+      else if (s.onClick) useSelection.getState().set([s.onClick]);
     } else if (s.kind === 'box') {
       const [x0, y0, x1, y1] = bbox([s.start, s.end]);
-      const inside = p.footprints.filter((f) => {
-        const [x, y] = f.placement.center;
-        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
-      });
-      useSelection.getState().set([...targets(), ...inside.map((f) => targetForFootprint(p, f.id))]);
+      const inBox = ([x, y]: Vec2) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      const inside = p.footprints.filter((f) => inBox(f.placement.center));
+      const L = p.settings.fenceElementLength;
+      const runs = p.fences.filter((r) => inBox(runMidpoint(r, L))).map((r) => r.id);
+      const fences = fenceTargets(p, runs).filter((t) => !chainTargetIn(p, targets(), t.id));
+      useSelection.getState().set([...targets(), ...inside.map((f) => targetForFootprint(p, f.id)), ...fences]);
     }
     this.env.render();
   }
@@ -195,8 +388,13 @@ export class SelectTool implements Tool {
 
   click(e: ToolPointer) {
     const p = project();
-    if (!p || e.shift) return;
-    if (hitFootprints(p, e.coordinate).length === 0 && !this.onHandle(p, e)) {
+    if (!p || additive(e)) return;
+    const empty =
+      hitFootprints(p, e.coordinate).length === 0 &&
+      !hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution) &&
+      !this.onHandle(p, e) &&
+      !this.fenceHandleAt(p, e);
+    if (empty) {
       useSelection.getState().clear();
       this.env.render();
     }
@@ -204,7 +402,16 @@ export class SelectTool implements Tool {
 
   dblclick(e: ToolPointer) {
     const p = project();
-    const hit = p && hitFootprints(p, e.coordinate)[0];
+    if (!p) return false;
+    // Adding to the selection: both clicks already toggled; keep the selection (and do not zoom).
+    if (additive(e)) return true;
+    const fence = hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution);
+    if (fence) {
+      useSelection.getState().set([{ type: 'fenceElement', id: fence.runId, index: fence.elementIndex, side: fence.side }]);
+      this.env.render();
+      return true;
+    }
+    const hit = hitFootprints(p, e.coordinate)[0];
     if (!hit) return false;
     useSelection.getState().set([{ type: 'footprint', id: hit }]);
     this.env.render();
@@ -215,6 +422,7 @@ export class SelectTool implements Tool {
     const p = project();
     if (!p) return false;
     const ids = selectedFootprintIds(p, targets());
+    const runIds = runsToDelete(p);
     const k = e.key.toLowerCase();
 
     if (e.key === 'Escape') {
@@ -223,25 +431,42 @@ export class SelectTool implements Tool {
       this.env.render();
       return true;
     }
-    if (ids.length === 0) return false;
+    if (ids.length === 0 && runIds.length === 0) return false;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      deleteFootprints(ids);
+      deleteSelection(ids, runIds);
       this.env.render();
       return true;
     }
+    const shapes = selectedShapes(p);
+    const runs = selectedRuns(p);
+    if (shapes.length === 0 && runs.length === 0) return false;
     if (k === 'r' && !e.ctrl) {
-      const shapes = selectedShapes(p);
-      const rotated = transformShapes(shapes, centroidOf(shapes), e.shift ? -ROTATE_STEP : ROTATE_STEP, [0, 0]);
-      setPlacements(toPlacements(rotated), 'Drehen');
+      const L = p.settings.fenceElementLength;
+      const pivot = shapes.length ? centroidOf(shapes) : centre(runs.flatMap((r) => [r.start, runEnd(r, L)]));
+      const angle = e.shift ? -ROTATE_STEP : ROTATE_STEP;
+      transformSelection(
+        toPlacements(transformShapes(shapes, pivot, angle, [0, 0])),
+        transformRuns(runs, pivot, angle, [0, 0]),
+        'Drehen',
+      );
       this.env.render();
       return true;
     }
     if (k === 'd' && e.ctrl) {
-      const [x0, , x1] = bbox(selectedShapes(p).flatMap((s) => s.corners));
-      const copies = duplicateFootprints(ids, [x1 - x0 + 1, 0]);
+      const L = p.settings.fenceElementLength;
+      const [x0, , x1] = bbox([...shapes.flatMap((s) => s.corners), ...runs.flatMap((r) => [r.start, runEnd(r, L)])]);
+      const copies = duplicateSelection(
+        shapes.map((s) => s.id),
+        runs.map((r) => r.id),
+        [x1 - x0 + 1, 0],
+      );
       const after = project();
-      if (after) useSelection.getState().set(copies.map((id) => targetForFootprint(after, id)));
+      if (after) {
+        useSelection
+          .getState()
+          .set([...copies.footprints.map((id) => targetForFootprint(after, id)), ...fenceTargets(after, copies.fences)]);
+      }
       this.env.render();
       return true;
     }
@@ -259,6 +484,7 @@ export class SelectTool implements Tool {
     const p = project();
     if (!p) return pv;
     const s = this.state;
+    const L = p.settings.fenceElementLength;
     const index = projectShapeIndex(p);
     const conflictRects = (shapes: Shape[]) => {
       const ids = new Set(shapes.map((x) => x.id));
@@ -269,19 +495,45 @@ export class SelectTool implements Tool {
           .some((n) => !ids.has(n.id) && overlaps(shapePolygon(sh), shapePolygon(n))),
       }));
     };
-    if (s.kind === 'pressed' && s.moved) {
-      pv.rects = conflictRects(s.moved);
+    const showFences = (originals: FenceRun[], changes: Map<string, RunGeometry> | null) => {
+      if (!changes) return;
+      pv.fences = { runs: withGeometry(originals, changes), elementLength: L };
+      pv.fadedFenceIds = [...changes.keys()];
+    };
+    if (s.kind === 'pressed' && (s.moved || s.fencesMoved)) {
+      pv.rects = conflictRects(s.moved ?? []);
       pv.lines = s.lines;
-      pv.movingIds = s.moved.map((x) => x.id);
+      pv.movingIds = (s.moved ?? []).map((x) => x.id);
+      showFences(s.fenceOriginals, s.fencesMoved);
     } else if (s.kind === 'rotating') {
       pv.rects = conflictRects(s.rotated);
       pv.movingIds = s.rotated.map((x) => x.id);
       pv.handle = { at: s.pivot, pivot: s.pivot };
+      showFences(s.fenceOriginals, s.fencesRotated);
+    } else if (s.kind === 'fenceHandle') {
+      const { byId } = fenceIndex(p);
+      const originals = [...(s.changes?.keys() ?? [])].map((id) => byId.get(id)!).filter(Boolean);
+      showFences(originals, s.changes);
+      if (s.changes) {
+        const counts = [...s.changes.values()].map((g) => g.count);
+        const total = counts.reduce((a, b) => a + b, 0);
+        const text =
+          counts.length === 1
+            ? `${total} ${total === 1 ? 'Element' : 'Elemente'} · ${formatFixed(total * L, 1)} m`
+            : `${counts.join(' + ')} Elemente`;
+        pv.texts = [{ at: s.pointer, text }];
+      }
     } else if (s.kind === 'box') {
       pv.box = [s.start, s.end];
     } else {
       pv.handle = this.handle(p, resolution) ?? undefined;
+      pv.points = this.fenceHandles(p).map((h) => ({ at: h.point }));
     }
     return pv;
   }
+}
+
+function centre(points: Vec2[]): Vec2 {
+  const [x0, y0, x1, y1] = bbox(points);
+  return [(x0 + x1) / 2, (y0 + y1) / 2];
 }

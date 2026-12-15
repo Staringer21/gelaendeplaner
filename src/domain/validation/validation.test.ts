@@ -23,8 +23,19 @@ describe('validateProject', () => {
     expect(validateProject(p).map((i) => [i.code, i.level])).toEqual([
       ['stand-disconnected', 'error'],
       ['overlap', 'warning'],
-      ['stand-unnamed', 'info'],
+      ['stand-unnamed', 'warning'],
     ]);
+  });
+
+  it('notes the residual gap of a ring as a hint', () => {
+    const p = projectWith([]);
+    p.fences = [
+      { id: 'a', start: [0, 0], direction: 0, count: 3, rollers: [], startJoinsFenceId: 'b', endJoinsFenceId: 'b' },
+      { id: 'b', start: [10.5, 0], direction: Math.PI * 0.9, count: 3, rollers: [], startJoinsFenceId: 'a', endJoinsFenceId: 'a' },
+    ];
+    const issues = validateProject(p);
+    expect(issues.map((i) => [i.code, i.level])).toEqual([['fence-gap', 'info']]);
+    expect(issues[0]!.value).toBeGreaterThan(0.02);
   });
 
   it('is empty for a clean plan', () => {

@@ -5,7 +5,10 @@ import Polygon from 'ol/geom/Polygon';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
 import { Fill, Stroke, Style } from 'ol/style';
+import Point from 'ol/geom/Point';
+import { Circle as CircleStyle, RegularShape } from 'ol/style';
 import type { Preview } from '../tools/types';
+import { fenceFeatures, textFeature } from './fenceLayer';
 import { SELECTION_COLOR } from './footprintLayer';
 
 const rectOk = new Style({
@@ -25,6 +28,22 @@ const handleLine = new Style({ stroke: new Stroke({ color: SELECTION_COLOR, widt
 const handleDot = new Style({
   fill: new Fill({ color: '#ffffff' }),
   stroke: new Stroke({ color: SELECTION_COLOR, width: 2 }),
+});
+
+/** Fence end or kink that can be dragged or snapped to. */
+const pointStyle = new Style({
+  zIndex: 20,
+  image: new RegularShape({
+    points: 4,
+    radius: 6,
+    angle: Math.PI / 4,
+    fill: new Fill({ color: '#ffffff' }),
+    stroke: new Stroke({ color: SELECTION_COLOR, width: 2 }),
+  }),
+});
+const activePointStyle = new Style({
+  zIndex: 21,
+  image: new CircleStyle({ radius: 9, fill: new Fill({ color: 'rgba(224, 64, 251, 0.25)' }), stroke: new Stroke({ color: '#e040fb', width: 3 }) }),
 });
 
 /** Layer for tool previews; drawn above the plan and not part of the layer switcher. */
@@ -64,6 +83,15 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
       features.push(dot);
     }
   }
+  if (preview.fences) {
+    features.push(...fenceFeatures(preview.fences.runs, preview.fences.elementLength, { color: SELECTION_COLOR }));
+  }
+  for (const pt of preview.points) {
+    const f = new Feature(new Point(pt.at));
+    f.setStyle(pt.active ? activePointStyle : pointStyle);
+    features.push(f);
+  }
+  for (const t of preview.texts) features.push(textFeature(t.at, t.text));
   source.clear(true);
   source.addFeatures(features);
 }

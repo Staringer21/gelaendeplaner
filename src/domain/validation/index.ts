@@ -1,11 +1,12 @@
+import { fenceGaps } from '../fences/chains';
 import { overlaps } from '../geometry/polygons';
 import { projectShapeIndex, shapePolygon } from '../footprints/shapes';
 import { standIntegrity } from '../stands/grouping';
-import type { Project } from '../types';
+import type { Project, Vec2 } from '../types';
 
 export type IssueLevel = 'error' | 'warning' | 'info';
 
-export type IssueCode = 'overlap' | 'stand-disconnected' | 'stand-not-right-angled' | 'stand-unnamed';
+export type IssueCode = 'overlap' | 'stand-disconnected' | 'stand-not-right-angled' | 'stand-unnamed' | 'fence-gap';
 
 export interface Issue {
   /** Stable key for lists. */
@@ -15,13 +16,20 @@ export interface Issue {
   /** Footprints the issue is about (for highlighting and zooming). */
   footprintIds: string[];
   standId?: string;
+  /** Fence runs the issue is about. */
+  fenceRunIds?: string[];
+  /** Points to zoom to, for issues that are not about footprints. */
+  points?: Vec2[];
+  /** Measured value shown in the text, e.g. the gap in metres. */
+  value?: number;
 }
 
 const LEVEL: Record<IssueCode, IssueLevel> = {
   overlap: 'warning',
   'stand-disconnected': 'error',
   'stand-not-right-angled': 'error',
-  'stand-unnamed': 'info',
+  'stand-unnamed': 'warning',
+  'fence-gap': 'info',
 };
 
 const overlapCache = new WeakMap<object, [string, string][]>();
@@ -47,7 +55,7 @@ export function overlappingIds(project: Project): Set<string> {
   return new Set(overlapPairs(project).flat());
 }
 
-/** All rule checks of stage 2, sorted by severity. */
+/** All rule checks, sorted by severity. */
 export function validateProject(project: Project): Issue[] {
   const issues: Issue[] = [];
   for (const [a, b] of overlapPairs(project)) {
@@ -65,6 +73,17 @@ export function validateProject(project: Project): Issue[] {
     if (!stand.name?.trim()) {
       issues.push({ key: `unnamed:${stand.id}`, code: 'stand-unnamed', level: LEVEL['stand-unnamed'], ...base });
     }
+  }
+  for (const j of fenceGaps(project)) {
+    issues.push({
+      key: `fence-gap:${j.prevId}:${j.nextId}`,
+      code: 'fence-gap',
+      level: LEVEL['fence-gap'],
+      footprintIds: [],
+      fenceRunIds: [j.prevId, j.nextId],
+      points: [j.point, j.gapTo],
+      value: j.gap,
+    });
   }
   const rank: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((x, y) => rank[x.level] - rank[y.level]);

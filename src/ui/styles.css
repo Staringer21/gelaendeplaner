@@ -596,3 +596,38 @@ button.primary {
 .map:focus {
   outline: none;
 }
+
+/* Stage 3: fences, multi-select */
+.catalog > .catalog-entry {
+  width: 100%;
+}
+
+.swatch--fence {
+  border: none;
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, #263238 0 2px, transparent 2px 7px), linear-gradient(#263238, #263238) center / 100% 3px no-repeat;
+}
+
+.material-row {
+  display: contents;
+}
+
+.map-buttons button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.stand-name-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
+}
+
+.stand-name-form input {
+  flex: 1;
+  min-width: 0;
+}

@@ -1,28 +1,42 @@
 import { create } from 'zustand';
-import type { Project } from '../domain/types';
+import { chainOf, fenceIndex } from '../domain/fences/chains';
+import type { FenceSide, Project } from '../domain/types';
 import { useProjectStore } from './projectStore';
 
-/** A selected object: a whole stand, or a single footprint (also one inside a stand). */
-export type Target = { type: 'stand'; id: string } | { type: 'footprint'; id: string };
+/**
+ * A selected object: a whole stand, a single footprint (also one inside a stand), a fence chain
+ * (`id` is any run of it) or a single fence element (`id` is its run).
+ */
+export type Target =
+  | { type: 'stand'; id: string }
+  | { type: 'footprint'; id: string }
+  | { type: 'fence'; id: string }
+  | { type: 'fenceElement'; id: string; index: number; side: FenceSide };
 
 export interface SelectionState {
   targets: Target[];
+  /** "Mehrfachauswahl": every click adds to the selection, dragging on empty map draws a box. */
+  multi: boolean;
   set: (targets: Target[]) => void;
   /** Adds the target, or removes it if it is already selected (Shift-click). */
   toggle: (target: Target) => void;
   clear: () => void;
+  setMulti: (multi: boolean) => void;
 }
 
-export const sameTarget = (a: Target, b: Target) => a.type === b.type && a.id === b.id;
+export const sameTarget = (a: Target, b: Target) =>
+  a.type === b.type && a.id === b.id && (a.type !== 'fenceElement' || (b.type === 'fenceElement' && a.index === b.index));
 
 export const useSelection = create<SelectionState>()((set, get) => ({
   targets: [],
+  multi: false,
   set: (targets) => set({ targets: dedupe(targets) }),
   toggle: (target) => {
     const has = get().targets.some((t) => sameTarget(t, target));
     set({ targets: has ? get().targets.filter((t) => !sameTarget(t, target)) : [...get().targets, target] });
   },
   clear: () => set({ targets: [] }),
+  setMulti: (multi) => set({ multi }),
 }));
 
 function dedupe(targets: Target[]): Target[] {
@@ -33,6 +47,16 @@ function dedupe(targets: Target[]): Target[] {
 export function targetForFootprint(project: Project, id: string): Target {
   const standId = project.footprints.find((f) => f.id === id)?.standId;
   return standId && project.stands.some((s) => s.id === standId) ? { type: 'stand', id: standId } : { type: 'footprint', id };
+}
+
+/** Ids of all fence runs whose chain is selected as a whole. */
+export function selectedFenceRunIds(project: Project, targets: Target[]): Set<string> {
+  const ids = new Set<string>();
+  for (const t of targets) {
+    if (t.type !== 'fence') continue;
+    for (const id of chainOf(project, t.id)?.runIds ?? []) ids.add(id);
+  }
+  return ids;
 }
 
 /** All footprint ids covered by the targets, in project order. */
@@ -49,7 +73,21 @@ export function selectedFootprintIds(project: Project, targets: Target[]): strin
 export function pruneTargets(project: Project, targets: Target[]): Target[] {
   const fps = new Set(project.footprints.map((f) => f.id));
   const stands = new Set(project.stands.map((s) => s.id));
-  return targets.filter((t) => (t.type === 'stand' ? stands.has(t.id) : fps.has(t.id)));
+  const runs = fenceIndex(project).byId;
+  return targets.filter((t) => {
+    switch (t.type) {
+      case 'stand':
+        return stands.has(t.id);
+      case 'footprint':
+        return fps.has(t.id);
+      case 'fence':
+        return runs.has(t.id);
+      case 'fenceElement': {
+        const run = runs.get(t.id);
+        return !!run && t.index < run.count;
+      }
+    }
+  });
 }
 
 // Keep the selection consistent with the project.
