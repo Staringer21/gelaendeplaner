@@ -78,6 +78,10 @@ export function createMapLayers(): MapLayers {
     updateWhileAnimating: true,
   });
 
+  for (const id of ['power', 'water'] as const) {
+    overlays[id] = new VectorLayer({ properties: { id }, source: new VectorSource(), updateWhileInteracting: true, updateWhileAnimating: true });
+  }
+
   return {
     base: { aerial, osm },
     overlays,

@@ -13,6 +13,14 @@ export function ValidationPanel() {
   if (!project) return null;
 
   const jump = (issue: Issue) => {
+    if (issue.nodeIds?.length || issue.segmentIds?.length) {
+      useSelection.getState().set([
+        ...(issue.nodeIds ?? []).map((id) => ({ type: 'node' as const, id })),
+        ...(issue.segmentIds ?? []).map((id) => ({ type: 'segment' as const, id })),
+      ]);
+      fitPoints(issue.points ?? []);
+      return;
+    }
     if (issue.fenceRunIds?.length && issue.footprintIds.length === 0) {
       useSelection.getState().set([{ type: 'fence', id: issue.fenceRunIds[0]! }]);
       fitPoints(issue.points ?? []);

@@ -67,3 +67,23 @@ describe('migration 1 → 2', () => {
     expect(stands[2]!.color).not.toBe(stands[0]!.color);
   });
 });
+
+describe('migration 2 → 3', () => {
+  it('gives food-truck pitches their automatic consumer', () => {
+    const doc = MIGRATIONS[2]!({
+      schemaVersion: 2,
+      catalogs: { footprints: [{ id: 'own', kind: 'pitch', foodTruck: true }] },
+      footprints: [
+        { id: 'p1', kind: 'pitch', catalogId: 'builtin:pitch-foodtruck' },
+        { id: 'p2', kind: 'pitch', catalogId: 'own' },
+        { id: 't1', kind: 'tent', catalogId: 'builtin:tent-3x3' },
+      ],
+      nodes: [],
+    });
+    expect(doc.schemaVersion).toBe(3);
+    expect(doc.nodes).toMatchObject([
+      { type: 'consumer', foodTruck: true, plug: 16, anchor: { footprintId: 'p1', local: [0, 0] } },
+      { type: 'consumer', foodTruck: true, anchor: { footprintId: 'p2' } },
+    ]);
+  });
+});

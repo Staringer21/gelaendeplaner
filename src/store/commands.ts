@@ -2,18 +2,35 @@ import { current } from 'immer';
 import { findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry } from '../domain/catalog/footprints';
 import { add } from '../domain/geometry/vec';
 import { addRun, applyRunGeometry, copyRuns, deleteRuns, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
+import { applyDirect, applyDistributor, applyParallel, materialize, type DirectPlan, type LinePlan } from '../domain/network/cables';
+import {
+  assignConsumer,
+  copyAnchoredConsumers,
+  deleteNetwork,
+  makeOutlets,
+  normalizeNetwork,
+  setOutletCounts,
+  standAt,
+} from '../domain/network/editing';
+import { buildNetworkIndex } from '../domain/network/graph';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
-import type { FenceSide, FootprintCatalogEntry, MapViewState, Placement, Project, Vec2 } from '../domain/types';
-import { useProjectStore, type ProjectStoreState } from './projectStore';
+import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, Placement, Project, Vec2 } from '../domain/types';
+import { useProjectStore } from './projectStore';
 
 /**
  * Store commands: the only way map tools and panels change the project.
  * Each call is one undo step. Labels are shown in the UI ("Rückgängig: …").
  */
 
-const execute: ProjectStoreState['execute'] = (label, recipe) =>
-  useProjectStore.getState().execute(label, recipe);
+/** Runs a recipe as one undo step; the network is kept consistent afterwards. */
+const execute = (label: string, recipe: (draft: Project) => void): void => {
+  const before = useProjectStore.getState().project;
+  useProjectStore.getState().execute(label, (d) => {
+    recipe(d);
+    if (before) normalizeNetwork(d, before, newId);
+  });
+};
 
 const project = () => useProjectStore.getState().project;
 
@@ -71,16 +88,33 @@ export function deleteFootprints(ids: string[]): void {
   deleteSelection(ids, []);
 }
 
-/** Deletes footprints and fence runs in one step. */
-export function deleteSelection(footprintIds: string[], fenceRunIds: string[]): void {
-  const n = footprintIds.length + fenceRunIds.length;
+/** Deletes footprints, fence runs, network nodes and cables in one step. */
+export function deleteSelection(footprintIds: string[], fenceRunIds: string[], nodeIds: string[] = [], segmentIds: string[] = []): void {
+  const n = footprintIds.length + fenceRunIds.length + nodeIds.length + segmentIds.length;
   if (n === 0) return;
   const label =
-    footprintIds.length === 0 ? (fenceRunIds.length === 1 ? 'Zaunabschnitt löschen' : 'Zaun löschen') : n === 1 ? 'Objekt löschen' : `${n} Objekte löschen`;
+    n === fenceRunIds.length
+      ? fenceRunIds.length === 1
+        ? 'Zaunabschnitt löschen'
+        : 'Zaun löschen'
+      : n === segmentIds.length
+        ? segmentIds.length === 1
+          ? 'Kabel löschen'
+          : 'Kabel löschen'
+        : n === 1
+          ? 'Objekt löschen'
+          : `${n} Objekte löschen`;
   execute(label, (d) => {
     if (footprintIds.length) applyDelete(d, footprintIds, newId);
     if (fenceRunIds.length) deleteRuns(d, fenceRunIds);
+    if (nodeIds.length || segmentIds.length) deleteNetwork(d, nodeIds, segmentIds);
   });
+}
+
+/** New positions of network nodes and new own vertices of cables (moving with a selection). */
+export interface NetworkGeometry {
+  nodes: ReadonlyMap<string, Vec2>;
+  segments: ReadonlyMap<string, Vec2[]>;
 }
 
 /** Moves or rotates footprints and fence runs together in one step. */
@@ -88,15 +122,28 @@ export function transformSelection(
   placements: ReadonlyMap<string, Placement>,
   fences: ReadonlyMap<string, RunGeometry>,
   label: string,
+  network?: NetworkGeometry,
 ): void {
-  if (placements.size === 0 && fences.size === 0) return;
+  if (placements.size === 0 && fences.size === 0 && !network?.nodes.size && !network?.segments.size) return;
   execute(label, (d) => {
     for (const f of d.footprints) {
       const pl = placements.get(f.id);
       if (pl) f.placement = { center: [pl.center[0], pl.center[1]], rotation: pl.rotation };
     }
     applyRunGeometry(d, fences);
+    if (network) applyNetworkGeometry(d, network);
   });
+}
+
+function applyNetworkGeometry(d: Project, g: NetworkGeometry): void {
+  for (const n of d.nodes) {
+    const at = g.nodes.get(n.id);
+    if (at) moveNodeTo(d, n.id, at);
+  }
+  for (const s of d.segments) {
+    const v = g.segments.get(s.id);
+    if (v) s.vertices = v.map((p): Vec2 => [p[0], p[1]]);
+  }
 }
 
 /** Copies footprints into a draft; complete stands become new, unnamed stands. Returns the new ids. */
@@ -128,6 +175,7 @@ function copyFootprints(d: Project, source: Project, ids: string[], offset: Vec2
     });
     for (const f of d.footprints) if (members.includes(f.id)) f.standId = standId;
   }
+  copyAnchoredConsumers(d, source, idMap, newId);
   return [...idMap.values()];
 }
 
@@ -302,7 +350,8 @@ export type FootprintEntryDraft = Omit<FootprintCatalogEntry, 'id'>;
 export function addFootprintEntry(entry: FootprintEntryDraft): string {
   const id = newId();
   execute('Katalogeintrag anlegen', (d) => {
-    d.catalogs.footprints.push({ ...entry, name: entry.name.trim(), id });
+    const { foodTruck, ...rest } = entry;
+    d.catalogs.footprints.push({ ...rest, ...(foodTruck && entry.kind === 'pitch' ? { foodTruck: true } : {}), name: entry.name.trim(), id });
   });
   return id;
 }
@@ -320,6 +369,8 @@ export function updateFootprintEntry(id: string, entry: FootprintEntryDraft): vo
     e.depth = entry.depth;
     e.color = entry.color;
     if (!inUse) e.kind = entry.kind;
+    if (e.kind === 'pitch' && entry.foodTruck) e.foodTruck = true;
+    else delete e.foodTruck;
   });
 }
 
@@ -347,4 +398,172 @@ export function importFootprintEntries(entries: FootprintCatalogEntry[]): number
     d.catalogs.footprints.push(...toAdd);
   });
   return toAdd.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Power network
+
+/** Places a source ("Steckdose / Stromverteiler") with its outlets. Returns its id. */
+export function addSource(position: Vec2, count32: number, count16: number, medium: Medium = 'power'): string {
+  const id = newId();
+  execute(medium === 'power' ? 'Steckdose setzen' : 'Zapfstelle setzen', (d) => {
+    d.nodes.push({ id, medium, type: 'source', position: [position[0], position[1]], outlets: makeOutlets(count32, count16, medium === 'power', newId) });
+  });
+  return id;
+}
+
+/** Places a cable distributor with an input and outlets. Returns its id. */
+export function addDistributor(position: Vec2, inputRating: CeeRating, count32: number, count16: number, medium: Medium = 'power'): string {
+  const id = newId();
+  execute('Verteiler setzen', (d) => {
+    d.nodes.push({
+      id,
+      medium,
+      type: 'distributor',
+      position: [position[0], position[1]],
+      ...(medium === 'power' ? { inputRating } : {}),
+      outlets: makeOutlets(count32, count16, medium === 'power', newId),
+    });
+  });
+  return id;
+}
+
+export interface ConsumerDraft {
+  name: string;
+  demandKw?: number;
+  plug?: CeeRating;
+}
+
+/** Places a consumer; inside a stand's tent it is assigned to that stand. Returns its id. */
+export function addConsumer(position: Vec2, draft: ConsumerDraft, medium: Medium = 'power'): string {
+  const id = newId();
+  execute('Verbraucher setzen', (d) => {
+    d.nodes.push({
+      id,
+      medium,
+      type: 'consumer',
+      name: draft.name.trim(),
+      position: [position[0], position[1]],
+      ...(medium === 'power' ? { plug: draft.plug ?? 16 } : {}),
+      ...(draft.demandKw !== undefined ? { demandKw: draft.demandKw } : {}),
+    });
+    const standId = standAt(d, position);
+    if (standId) assignConsumer(d, id, standId);
+  });
+  return id;
+}
+
+function moveNodeTo(d: Project, nodeId: string, to: Vec2): void {
+  const n = d.nodes.find((x) => x.id === nodeId);
+  if (!n) return;
+  if (n.type === 'consumer' && n.anchor) {
+    const fp = d.footprints.find((f) => f.id === n.anchor!.footprintId);
+    if (fp) {
+      const c = Math.cos(-fp.placement.rotation);
+      const s = Math.sin(-fp.placement.rotation);
+      const dx = to[0] - fp.placement.center[0];
+      const dy = to[1] - fp.placement.center[1];
+      n.anchor.local = [dx * c - dy * s, dx * s + dy * c];
+      return;
+    }
+  }
+  n.position = [to[0], to[1]];
+}
+
+/** Moves nodes and cable vertices (dragging), one undo step. */
+export function setNetworkGeometry(g: NetworkGeometry, label = 'Verschieben'): void {
+  if (g.nodes.size === 0 && g.segments.size === 0) return;
+  execute(label, (d) => applyNetworkGeometry(d, g));
+}
+
+/** Connects a planned cable. For a cable ending on a line, `choice` picks distributor or parallel. */
+export function connectCable(plan: DirectPlan | LinePlan, choice?: 'distributor' | 'parallel'): string | null {
+  const id = newId();
+  let ok = false;
+  if (plan.kind === 'direct') {
+    execute('Kabel ziehen', (d) => {
+      applyDirect(d, plan, id);
+      ok = true;
+    });
+  } else if (choice === 'parallel') {
+    execute('Kabel parallel führen', (d) => {
+      ok = applyParallel(d, plan, id);
+    });
+  } else {
+    execute('Verteiler setzen', (d) => {
+      ok = applyDistributor(d, plan, { distributor: newId(), rest: newId(), cable: id, outlets: [newId(), newId(), newId()] });
+    });
+  }
+  return ok ? id : null;
+}
+
+/** Name of a source or distributor; empty returns to the numbered default. */
+export function setNodeName(nodeId: string, name: string): void {
+  const trimmed = name.trim();
+  execute('Umbenennen', (d) => {
+    const n = d.nodes.find((x) => x.id === nodeId);
+    if (!n) return;
+    if (n.type === 'consumer') n.name = trimmed;
+    else if (trimmed) n.name = trimmed;
+    else delete n.name;
+  });
+}
+
+/** Changes consumer data: demand (null clears it), plug, on/off. */
+export function setConsumer(nodeId: string, patch: { demandKw?: number | null; plug?: CeeRating; off?: boolean }, label = 'Verbraucher ändern'): void {
+  execute(label, (d) => {
+    const n = d.nodes.find((x) => x.id === nodeId);
+    if (n?.type !== 'consumer') return;
+    if (patch.demandKw === null) delete n.demandKw;
+    else if (patch.demandKw !== undefined) n.demandKw = patch.demandKw;
+    if (patch.plug) n.plug = patch.plug;
+    if (patch.off === true) n.off = true;
+    else if (patch.off === false) delete n.off;
+  });
+}
+
+/** Assigns a consumer to a stand (moves with it) or frees it. */
+export function setConsumerStand(nodeId: string, standId: string | null): void {
+  execute(standId ? 'Stand zuordnen' : 'Standzuordnung lösen', (d) => assignConsumer(d, nodeId, standId));
+}
+
+/** Number of 32 A and 16 A outlets; false if a used outlet would have to go. */
+export function setOutlets(nodeId: string, count32: number, count16: number): boolean {
+  const p = project();
+  const n = p?.nodes.find((x) => x.id === nodeId);
+  if (!p || !n || n.type === 'consumer') return false;
+  const used = new Set(p.segments.filter((x) => x.from.nodeId === nodeId).map((x) => x.from.outletId));
+  const usedOf = (rating?: CeeRating) => n.outlets.filter((o) => o.rating === rating && used.has(o.id)).length;
+  const power = n.medium === 'power';
+  if ((power && count32 < usedOf(32)) || count16 < usedOf(power ? 16 : undefined)) return false;
+  execute('Anschlüsse ändern', (d) => {
+    setOutletCounts(d, nodeId, count32, count16, newId);
+  });
+  return true;
+}
+
+export function setDistributorInput(nodeId: string, rating: CeeRating): void {
+  execute('Eingang ändern', (d) => {
+    const n = d.nodes.find((x) => x.id === nodeId);
+    if (n?.type === 'distributor') n.inputRating = rating;
+  });
+}
+
+/** Removes all own vertices (straight line); a parallel cable keeps following. */
+export function straightenCable(segmentId: string): void {
+  execute('Kabel gerade ziehen', (d) => {
+    const s = d.segments.find((x) => x.id === segmentId);
+    if (s) s.vertices = [];
+  });
+}
+
+/** A parallel cable gets its current line as own vertices and stops following. */
+export function detachParallel(segmentId: string): void {
+  const p = project();
+  if (!p) return;
+  const route = buildNetworkIndex(p).routes.get(segmentId) ?? [];
+  execute('Eigene Linie', (d) => {
+    const s = d.segments.find((x) => x.id === segmentId);
+    if (s) materialize(s, route);
+  });
 }

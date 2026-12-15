@@ -1,5 +1,6 @@
 import { entryOf } from '../domain/catalog/footprints';
-import type { Footprint, Project, Stand } from '../domain/types';
+import type { NetworkNode, Project, Footprint, Stand } from '../domain/types';
+import type { CableError } from '../domain/network/cables';
 import type { Issue } from '../domain/validation';
 
 export const standName = (s: Stand | undefined) => (s?.name?.trim() ? `„${s.name}“` : 'ohne Namen');
@@ -33,7 +34,41 @@ export function issueText(project: Project, issue: Issue): string {
     }
     case 'fence-gap':
       return `Zaun: Lücke von ${formatDecimal(issue.value ?? 0, 2)} m an einem Stoß (ganze Elemente schließen nicht exakt)`;
+    case 'consumer-unconnected':
+      return `${node(project, issue.nodeIds?.[0])} ist nicht angeschlossen`;
+    case 'consumer-no-demand':
+      return `${node(project, issue.nodeIds?.[0])}: Leistung fehlt`;
+    case 'outlet-overload':
+      return `${node(project, issue.nodeIds?.[0])}: Anschluss überlastet (${formatPercent(issue.value ?? 0)})`;
+    case 'distributor-overload':
+      return `${node(project, issue.nodeIds?.[0])}: Eingang überlastet (${formatPercent(issue.value ?? 0)})`;
+    case 'adapter':
+      return `${node(project, issue.nodeIds?.[0])}: Adapter nötig (Stecker passt nicht zum Anschluss)`;
   }
+}
+
+const node = (project: Project, id: string | undefined) => {
+  const n = project.nodes.find((x) => x.id === id);
+  return n ? nodeName(project, n) : 'Objekt';
+};
+
+export const formatPercent = (v: number) => `${Math.round(v * 100)} %`;
+
+/** "Steckdose 1", "Verteiler 2", "Foodtruck „Burger Bros“", or the given name. */
+export function nodeName(project: Project, n: NetworkNode): string {
+  if (n.type !== 'consumer' && n.name?.trim()) return n.name;
+  if (n.type === 'consumer') {
+    if (n.name.trim()) return n.name;
+    if (n.foodTruck) {
+      const pitch = project.footprints.find((f) => f.id === n.anchor?.footprintId);
+      return pitch?.label ? `Foodtruck „${pitch.label}“` : 'Foodtruck';
+    }
+    return 'Verbraucher';
+  }
+  const same = project.nodes.filter((x) => x.type === n.type && x.medium === n.medium);
+  const index = same.findIndex((x) => x.id === n.id) + 1;
+  const base = n.type === 'source' ? (n.medium === 'power' ? 'Steckdose' : 'Zapfstelle') : 'Verteiler';
+  return `${base} ${index}`;
 }
 
 export const LEVEL_TEXT = { error: 'Fehler', warning: 'Warnung', info: 'Hinweis' } as const;
@@ -50,3 +85,17 @@ export const formatDecimal = (v: number, digits = 2) =>
 /** Fixed number of decimals: "42,0". */
 export const formatFixed = (v: number, digits = 1) =>
   v.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+/** Why a cable cannot be drawn like this (cable tool). */
+export const CABLE_ERROR_TEXT: Record<CableError, string> = {
+  'same-node': 'Start und Ziel sind dasselbe Objekt',
+  'two-feeds': 'Zwei Steckdosen lassen sich nicht verbinden',
+  'two-consumers': 'Zwei Verbraucher lassen sich nicht verbinden',
+  'two-lines': 'Zwei Leitungen lassen sich nicht verbinden',
+  'feed-to-line': 'Eine Steckdose wird nicht an eine Leitung angeschlossen',
+  medium: 'Strom und Wasser lassen sich nicht verbinden',
+  'already-connected': 'Schon angeschlossen: jeder Verbraucher und Verteilereingang nimmt nur ein Kabel',
+  'no-free-outlet': 'Anschluss belegt: kein freier Anschluss mehr',
+  cycle: 'Das ergäbe einen Ring: ein Verteiler kann sich nicht selbst speisen',
+  unknown: 'Hier kann kein Kabel enden',
+};

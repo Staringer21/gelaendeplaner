@@ -18,6 +18,20 @@ export const TOLERANCES = {
  */
 export const FENCE_JOINT_PLAY = 0.05;
 
+/** Power network (stage 5). */
+export const NETWORK = {
+  /** Mains voltage between phases (CEE 400 V, three-phase, cos φ = 1). */
+  voltage: 400,
+  /** Utilisation shown yellow from here, red above 1. */
+  warnUtilization: 0.8,
+  /** Cable lengths are rounded up to this step (metres). */
+  lengthStep: 0.5,
+  /** Sideways offset of a parallel cable next to the cable it follows (metres, drawing only). */
+  parallelOffset: 0.35,
+  /** Hit radius for nodes and cables in screen pixels. */
+  hitPx: 8,
+} as const;
+
 /** Default project settings. */
 export const DEFAULTS = {
   fenceElementLength: 3.5,

@@ -9,7 +9,7 @@ export const BUILTIN_FOOTPRINT_ENTRIES: readonly FootprintCatalogEntry[] = [
   { id: 'builtin:tent-6x3', name: 'Zelt 6 × 3', kind: 'tent', width: 6, depth: 3, color: '#e07a5f' },
   { id: 'builtin:tent-1.5x3', name: 'Zelt 1,5 × 3', kind: 'tent', width: 1.5, depth: 3, color: '#f2cc8f' },
   { id: 'builtin:tent-4x8', name: 'Zelt 4 × 8', kind: 'tent', width: 4, depth: 8, color: '#81b29a' },
-  { id: 'builtin:pitch-foodtruck', name: 'Stellplatz Foodtruck', kind: 'pitch', width: 7, depth: 3, color: '#5b8fd1' },
+  { id: 'builtin:pitch-foodtruck', name: 'Stellplatz Foodtruck', kind: 'pitch', width: 7, depth: 3, color: '#5b8fd1', foodTruck: true },
 ];
 
 export const isBuiltinEntryId = (id: string) => id.startsWith('builtin:');

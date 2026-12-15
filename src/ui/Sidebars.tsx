@@ -3,12 +3,12 @@ import { useProjectStore } from '../store/projectStore';
 import { CatalogPanel } from './CatalogPanel';
 import { FencePanel } from './FencePanel';
 import { LayerSwitcher } from './LayerSwitcher';
+import { PowerPanel, PowerReport } from './PowerPanel';
 import { PropertiesPanel } from './PropertiesPanel';
 import { ValidationPanel } from './ValidationPanel';
 
 /** Catalog tabs; the others follow stage by stage. */
 const LATER_TABS: [string, string][] = [
-  ['Strom', 'Etappe 5'],
   ['Wasser', 'Etappe 6'],
   ['Bühnen', 'Etappe 8'],
   ['Sonderbauten', 'Etappe 8'],
@@ -17,6 +17,7 @@ const LATER_TABS: [string, string][] = [
 const TABS = [
   ['footprints', 'Zelte & Stellplätze'],
   ['fence', 'Zaun'],
+  ['power', 'Strom'],
 ] as const;
 
 type TabId = (typeof TABS)[number][0];
@@ -47,8 +48,9 @@ export function LeftSidebar() {
           ))}
         </div>
         <fieldset className="read-only-guard" disabled={readOnly}>
-          {tab === 'footprints' ? <CatalogPanel /> : <FencePanel />}
+          {tab === 'footprints' ? <CatalogPanel /> : tab === 'fence' ? <FencePanel /> : <PowerPanel />}
         </fieldset>
+        {tab === 'power' && <PowerReport />}
       </section>
       <LayerSwitcher />
     </aside>

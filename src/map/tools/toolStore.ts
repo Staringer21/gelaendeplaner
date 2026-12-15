@@ -1,7 +1,10 @@
 import { create } from 'zustand';
 import { useProjectStore } from '../../store/projectStore';
+import { useCableChoice } from '../../store/cableChoice';
 import { useAttachSuggestion } from '../../store/suggestion';
+import { CableTool } from './CableTool';
 import { FenceTool } from './FenceTool';
+import { NodeTool, type NodeDraft } from './NodeTool';
 import { PlaceTool } from './PlaceTool';
 import { SelectTool } from './SelectTool';
 import type { Tool, ToolEnv } from './types';
@@ -15,6 +18,9 @@ export interface ToolState {
   select: () => void;
   place: (entryId: string) => void;
   fence: () => void;
+  /** Node tool for one kind; `read` gives the panel's current values at each click. */
+  node: (kind: NodeDraft['type'], read: () => NodeDraft) => void;
+  cable: () => void;
 }
 
 const env: ToolEnv = {
@@ -39,6 +45,14 @@ export const useTools = create<ToolState>()((set, get) => ({
     get().tool.cancel();
     set((s) => ({ tool: new FenceTool(env), placeEntryId: null, version: s.version + 1 }));
   },
+  node: (kind, read) => {
+    get().tool.cancel();
+    set((s) => ({ tool: new NodeTool(env, kind, read), placeEntryId: null, version: s.version + 1 }));
+  },
+  cable: () => {
+    get().tool.cancel();
+    set((s) => ({ tool: new CableTool(env), placeEntryId: null, version: s.version + 1 }));
+  },
 }));
 
 // Read-only (viewing a cloud project): only selecting; redraw handles and hints on change.
@@ -47,3 +61,6 @@ useProjectStore.subscribe((state, prev) => {
   if (state.readOnly && !(useTools.getState().tool instanceof SelectTool)) useTools.getState().select();
   else env.render();
 });
+
+// The cable tool's hint depends on a pending "Verteiler / Parallel" choice.
+useCableChoice.subscribe(() => env.render());

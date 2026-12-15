@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION } from '../domain/project';
+import { foodTruckConsumer } from '../domain/network/editing';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 
 export type RawDocument = Record<string, unknown>;
@@ -18,6 +19,20 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     const raw = Array.isArray(doc.stands) ? (doc.stands as RawDocument[]) : [];
     for (const s of raw) stands.push({ ...s, color: isColor(s.color) ? s.color : nextStandColor(stands) } as { color: string });
     return { ...doc, schemaVersion: 2, stands };
+  },
+  // Schema 3 (stage 5, power network): consumers can be anchored to a footprint, cables can follow
+  // other cables, pitch entries can be food-truck pitches. Existing food-truck pitches get their
+  // automatic CEE 16 A consumer; older documents have no network objects yet.
+  2: (doc) => {
+    const footprints = Array.isArray(doc.footprints) ? (doc.footprints as RawDocument[]) : [];
+    const nodes = Array.isArray(doc.nodes) ? [...(doc.nodes as RawDocument[])] : [];
+    const catalogs = (doc.catalogs ?? {}) as { footprints?: RawDocument[] };
+    const truckEntries = new Set(['builtin:pitch-foodtruck', ...(catalogs.footprints ?? []).filter((e) => e.foodTruck).map((e) => e.id)]);
+    for (const f of footprints) {
+      if (f.kind !== 'pitch' || !truckEntries.has(f.catalogId as string)) continue;
+      nodes.push({ ...foodTruckConsumer(crypto.randomUUID(), f.id as string) });
+    }
+    return { ...doc, schemaVersion: 3, nodes };
   },
 };
 

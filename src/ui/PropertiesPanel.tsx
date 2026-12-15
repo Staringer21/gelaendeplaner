@@ -25,8 +25,9 @@ import {
   setPlacements,
 } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
-import { selectedFenceRunIds, selectedFootprintIds, useSelection, type Target } from '../store/selection';
+import { selectedFenceRunIds, selectedFootprintIds, selectedNodeIds, selectedSegmentIds, useSelection, type Target } from '../store/selection';
 import { MaterialTable } from './FencePanel';
+import { FoodTruckPower, NodeProps, SegmentProps, StandPowerRow } from './NetworkProps';
 import { CommitInput } from './CommitInput';
 import { formatCoordinate, formatResolution } from './format';
 import { formatDecimal, formatFixed, footprintName, parseDecimal, standName } from './names';
@@ -86,6 +87,12 @@ export function PropertiesPanel() {
     body = chain ? <FenceChainProps project={project} chain={chain} /> : null;
   } else if (only?.type === 'fenceElement') {
     body = <FenceElementProps project={project} target={only} />;
+  } else if (only?.type === 'node') {
+    const node = project.nodes.find((n) => n.id === only.id);
+    body = node ? <NodeProps key={node.id} project={project} node={node} /> : null;
+  } else if (only?.type === 'segment') {
+    const seg = project.segments.find((x) => x.id === only.id);
+    body = seg ? <SegmentProps key={seg.id} project={project} seg={seg} /> : null;
   } else body = <MultiProps project={project} />;
 
   return (
@@ -181,6 +188,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
           </>
         )}
       </dl>
+      <FoodTruckPower project={project} fp={fp} />
       <div className="props-actions">
         {stand && (
           <button type="button" onClick={() => detachFromStand([fp.id])}>
@@ -247,6 +255,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
         </dd>
         <dt>Fläche</dt>
         <dd>{formatDecimal(standArea(shapes), 1)} m²</dd>
+        <StandPowerRow project={project} standId={stand.id} />
         {reference && (
           <>
             <dt>Drehung (°)</dt>
@@ -336,6 +345,8 @@ function MultiProps({ project }: { project: Project }) {
   const fenceRuns = selectedFenceRunIds(project, targets);
   for (const t of targets) if (t.type === 'fenceElement') fenceRuns.add(t.id);
   const chains = new Set([...fenceRuns].map((id) => chainOf(project, id)?.id));
+  const nodeIds = selectedNodeIds(targets);
+  const segmentIds = selectedSegmentIds(targets);
   const check = checkJoin(project, ids);
   const named = check.ok ? check.plan.named : [];
   const [keepName, setKeepName] = useState<string | null>(null);
@@ -348,7 +359,7 @@ function MultiProps({ project }: { project: Project }) {
     if (id) useSelection.getState().set([{ type: 'stand', id }]);
   };
 
-  const count = ids.length + chains.size;
+  const count = ids.length + chains.size + nodeIds.length + segmentIds.length;
   return (
     <>
       <h4>{count} Objekte ausgewählt</h4>
@@ -359,6 +370,8 @@ function MultiProps({ project }: { project: Project }) {
         })}
         {ids.length > 8 && <li>… und {ids.length - 8} weitere</li>}
         {chains.size > 0 && <li>{chains.size === 1 ? '1 Zaunzug' : `${chains.size} Zaunzüge`}</li>}
+        {nodeIds.length > 0 && <li>{nodeIds.length === 1 ? '1 Stromobjekt' : `${nodeIds.length} Stromobjekte`}</li>}
+        {segmentIds.length > 0 && <li>{segmentIds.length === 1 ? '1 Kabel' : `${segmentIds.length} Kabel`}</li>}
       </ul>
       {ids.length > 0 && check.ok && named.length > 1 && (
         <fieldset className="name-choice">
@@ -385,7 +398,7 @@ function MultiProps({ project }: { project: Project }) {
               {joinLabel}
             </button>
           ))}
-        <button type="button" onClick={() => deleteSelection(ids, [...fenceRuns])}>
+        <button type="button" onClick={() => deleteSelection(ids, [...fenceRuns], nodeIds, segmentIds)}>
           Löschen
         </button>
       </div>

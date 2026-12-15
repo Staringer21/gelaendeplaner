@@ -2,12 +2,24 @@ import { fenceGaps } from '../fences/chains';
 import { fenceCrossings } from '../fences/crossings';
 import { overlaps } from '../geometry/polygons';
 import { projectShapeIndex, shapePolygon } from '../footprints/shapes';
+import { distributorUtilization, needsAdapter, networkIndex, outletLoads, reachesSource } from '../network/graph';
 import { standIntegrity } from '../stands/grouping';
 import type { Project, Vec2 } from '../types';
 
 export type IssueLevel = 'error' | 'warning' | 'info';
 
-export type IssueCode = 'overlap' | 'stand-disconnected' | 'stand-not-right-angled' | 'stand-unnamed' | 'fence-gap' | 'fence-crossing';
+export type IssueCode =
+  | 'overlap'
+  | 'stand-disconnected'
+  | 'stand-not-right-angled'
+  | 'stand-unnamed'
+  | 'fence-gap'
+  | 'fence-crossing'
+  | 'consumer-unconnected'
+  | 'consumer-no-demand'
+  | 'outlet-overload'
+  | 'distributor-overload'
+  | 'adapter';
 
 export interface Issue {
   /** Stable key for lists. */
@@ -19,6 +31,9 @@ export interface Issue {
   standId?: string;
   /** Fence runs the issue is about. */
   fenceRunIds?: string[];
+  /** Network nodes and cables the issue is about. */
+  nodeIds?: string[];
+  segmentIds?: string[];
   /** Points to zoom to, for issues that are not about footprints. */
   points?: Vec2[];
   /** Measured value shown in the text, e.g. the gap in metres. */
@@ -32,6 +47,11 @@ const LEVEL: Record<IssueCode, IssueLevel> = {
   'stand-unnamed': 'warning',
   'fence-gap': 'info',
   'fence-crossing': 'error',
+  'consumer-unconnected': 'warning',
+  'consumer-no-demand': 'warning',
+  'outlet-overload': 'error',
+  'distributor-overload': 'error',
+  adapter: 'info',
 };
 
 const overlapCache = new WeakMap<object, [string, string][]>();
@@ -96,6 +116,51 @@ export function validateProject(project: Project): Issue[] {
       value: j.gap,
     });
   }
+  issues.push(...networkIssues(project));
   const rank: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((x, y) => rank[x.level] - rank[y.level]);
+}
+
+/** Power network rules: unconnected consumers, missing demand, overloads, adapters. */
+function networkIssues(project: Project): Issue[] {
+  const ix = networkIndex(project);
+  const issues: Issue[] = [];
+  const at = (id: string) => {
+    const p = ix.positions.get(id);
+    return p ? [p] : [];
+  };
+  const base = (code: IssueCode, key: string, nodeIds: string[], extra: Partial<Issue> = {}): Issue => ({
+    key,
+    code,
+    level: LEVEL[code],
+    footprintIds: [],
+    nodeIds,
+    points: nodeIds.flatMap(at),
+    ...extra,
+  });
+  for (const n of project.nodes) {
+    if (n.type === 'consumer') {
+      if (n.off) continue;
+      if (!reachesSource(ix, n.id)) issues.push(base('consumer-unconnected', `unconnected:${n.id}`, [n.id]));
+      if (n.medium === 'power' && !(n.demandKw && n.demandKw > 0)) issues.push(base('consumer-no-demand', `no-demand:${n.id}`, [n.id]));
+      continue;
+    }
+    if (n.medium !== 'power') continue;
+    for (const o of outletLoads(ix, n.id)) {
+      if (o.utilization !== undefined && o.utilization > 1) {
+        issues.push(
+          base('outlet-overload', `outlet-overload:${n.id}:${o.outlet.id}`, [n.id], {
+            ...(o.segment ? { segmentIds: [o.segment.id] } : {}),
+            value: o.utilization,
+          }),
+        );
+      }
+    }
+    const u = distributorUtilization(ix, n.id);
+    if (u !== undefined && u > 1) issues.push(base('distributor-overload', `distributor-overload:${n.id}`, [n.id], { value: u }));
+  }
+  for (const s of project.segments) {
+    if (needsAdapter(ix, s)) issues.push(base('adapter', `adapter:${s.id}`, [s.to.nodeId], { segmentIds: [s.id] }));
+  }
+  return issues;
 }

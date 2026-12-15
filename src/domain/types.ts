@@ -65,6 +65,8 @@ export interface FootprintCatalogEntry {
   width: number;
   depth: number;
   color: string;
+  /** Pitches only: brings an automatic CEE 16 A consumer (food truck). Schema 3. */
+  foodTruck?: boolean;
 }
 
 export interface ItemCatalogEntry {
@@ -155,29 +157,52 @@ export interface Outlet {
   rating?: CeeRating;
 }
 
-export type NetworkNode =
-  | { id: string; medium: Medium; type: 'source'; position: Vec2; name?: string; outlets: Outlet[] }
-  | {
-      id: string;
-      medium: Medium;
-      type: 'distributor';
-      position: Vec2;
-      inputRating?: CeeRating;
-      outlets: Outlet[];
-    }
-  | {
-      id: string;
-      medium: Medium;
-      type: 'consumer';
-      name: string;
-      /** Omitted when derived from an item. */
-      position?: Vec2;
-      demandKw?: number;
-      plug?: CeeRating;
-      /** Stand, stage or special structure. */
-      ownerId?: string;
-      itemId?: string;
-    };
+export interface SourceNode {
+  id: string;
+  medium: Medium;
+  type: 'source';
+  position: Vec2;
+  name?: string;
+  outlets: Outlet[];
+}
+
+export interface DistributorNode {
+  id: string;
+  medium: Medium;
+  type: 'distributor';
+  position: Vec2;
+  name?: string;
+  inputRating?: CeeRating;
+  outlets: Outlet[];
+}
+
+/** A consumer anchored to a footprint moves with it (stand consumers, food trucks). Schema 3. */
+export interface ConsumerAnchor {
+  footprintId: string;
+  /** Position in the footprint's local frame (metres). */
+  local: Vec2;
+}
+
+export interface ConsumerNode {
+  id: string;
+  medium: Medium;
+  type: 'consumer';
+  /** Empty for the automatic consumer of a food-truck pitch (its name is derived). */
+  name: string;
+  /** Free consumers only; anchored consumers derive their position. */
+  position?: Vec2;
+  /** Owner: the stand of this footprint, or the pitch itself. Replaces PLAN's `ownerId`. */
+  anchor?: ConsumerAnchor;
+  demandKw?: number;
+  plug?: CeeRating;
+  /** The automatic CEE 16 A consumer of a food-truck pitch (one per pitch). */
+  foodTruck?: boolean;
+  /** Switched off: no load, not reported as unconnected (e.g. truck with its own generator). */
+  off?: boolean;
+  itemId?: string;
+}
+
+export type NetworkNode = SourceNode | DistributorNode | ConsumerNode;
 
 export interface NetworkSegment {
   id: string;
@@ -186,10 +211,13 @@ export interface NetworkSegment {
   from: { nodeId: string; outletId: string };
   /** Consumer or distributor input. */
   to: { nodeId: string };
-  /** Own drawn part of the route. */
+  /** Own drawn part of the route, in power-flow order (without the end points). */
   vertices: Vec2[];
-  /** Parallel run along existing cables to the source. */
-  follows?: { segmentIds: string[]; joinIndex: number };
+  /**
+   * Parallel run: the cable first follows these cables (power-flow order, the first one leaves the
+   * same node) up to `at` metres along the last one, then its own vertices. Schema 3.
+   */
+  follows?: { segmentIds: string[]; at: number };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -10,6 +10,12 @@ import { Circle as CircleStyle, RegularShape } from 'ol/style';
 import type { Preview } from '../tools/types';
 import { fenceFeatures, textFeature } from './fenceLayer';
 import { SELECTION_COLOR } from './footprintLayer';
+import { cableStyle, nodeStyle } from './networkLayer';
+
+const midpointStyle = new Style({
+  zIndex: 20,
+  image: new CircleStyle({ radius: 4, fill: new Fill({ color: 'rgba(255,255,255,0.9)' }), stroke: new Stroke({ color: SELECTION_COLOR, width: 1.5 }) }),
+});
 
 const rectOk = new Style({
   fill: new Fill({ color: 'rgba(21, 101, 192, 0.25)' }),
@@ -89,6 +95,22 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
   for (const pt of preview.points) {
     const f = new Feature(new Point(pt.at));
     f.setStyle(pt.active ? activePointStyle : pointStyle);
+    features.push(f);
+  }
+  for (const c of preview.cables) {
+    if (c.points.length < 2) continue;
+    const f = new Feature(new LineString(c.points));
+    f.setStyle(cableStyle(SELECTION_COLOR, 3, { error: c.error }));
+    features.push(f);
+  }
+  for (const n of preview.nodes) {
+    const f = new Feature(new Point(n.at));
+    f.setStyle(nodeStyle(n.type, 'power', n.error ? '#e57373' : 'rgba(21, 101, 192, 0.6)', {}));
+    features.push(f);
+  }
+  for (const m of preview.midpoints) {
+    const f = new Feature(new Point(m));
+    f.setStyle(midpointStyle);
     features.push(f);
   }
   for (const t of preview.texts) features.push(textFeature(t.at, t.text));

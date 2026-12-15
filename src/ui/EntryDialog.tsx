@@ -22,6 +22,7 @@ export function EntryDialog({ entry, onClose }: { entry?: FootprintCatalogEntry;
   const [width, setWidth] = useState(entry ? formatDecimal(entry.width) : '3');
   const [depth, setDepth] = useState(entry ? formatDecimal(entry.depth) : '3');
   const [color, setColor] = useState(entry?.color ?? '#9c89b8');
+  const [foodTruck, setFoodTruck] = useState(!!entry?.foodTruck);
   const [problems, setProblems] = useState<EntryProblem[]>([]);
   /** Objects that would newly overlap; set when the user must confirm. */
   const [newOverlaps, setNewOverlaps] = useState<string[] | null>(null);
@@ -34,7 +35,14 @@ export function EntryDialog({ entry, onClose }: { entry?: FootprintCatalogEntry;
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const draft = () => ({ name: name.trim(), kind, width: parseDecimal(width), depth: parseDecimal(depth), color });
+  const draft = () => ({
+    name: name.trim(),
+    kind,
+    width: parseDecimal(width),
+    depth: parseDecimal(depth),
+    color,
+    ...(kind === 'pitch' && foodTruck ? { foodTruck: true } : {}),
+  });
 
   const save = (confirmed: boolean) => {
     const d = draft();
@@ -137,6 +145,12 @@ export function EntryDialog({ entry, onClose }: { entry?: FootprintCatalogEntry;
                 </label>
               )}
             </div>
+            {kind === 'pitch' && (
+              <label className="checkbox">
+                <input type="checkbox" checked={foodTruck} onChange={(e) => setFoodTruck(e.target.checked)} />
+                Foodtruck (bringt einen Verbraucher mit CEE 16 A mit)
+              </label>
+            )}
             {problems.length > 0 && (
               <ul className="form-errors" role="alert">
                 {problems.map((p) => (

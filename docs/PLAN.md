@@ -33,7 +33,8 @@ Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgel�
 | Stand-Bildung | Sich berührende Zelte *können* zu einem Stand verbunden werden; alle Zelte eines Stands stehen rechtwinklig zueinander. Die App schlägt das Verbinden vor. |
 | Maße | Stellplätze, Bühnen und Sonderbauten bekommen ihre Maße individuell pro Objekt |
 | Strom | Nur CEE 400 V (rot), 16 A und 32 A; Lastprüfung über die Gesamtleistung, ohne Phasenaufteilung |
-| Kabel | Abzweig über Kabelverteiler *oder* paralleles Kabel bis zur Steckdose; Gesamtlänge je Kabel, ohne Zuschlag |
+| Kabel | Abzweig über Kabelverteiler *oder* paralleles Kabel bis zum nächsten passenden freien Anschluss; Länge je Kabel exakt auf 0,5 m aufgerundet, ohne Zuschlag und ohne Lagerlängen (Festlegung Etappe 5) |
+| Stromobjekte | Anschlüsse werden frei als Anzahl 32 A / 16 A eingegeben, ohne Vorlagen. Verbraucher stehen frei auf der Karte und lassen sich einem Stand zuordnen; Foodtruck-Verbraucher starten ohne Leistung (Warnung, zählt 0 kW) (Festlegung Etappe 5) |
 | Wasser | Wie Strom, aber ohne Kupplungstypen, ohne Abwasser, ohne Lastprüfung |
 | Bauzaun | Element 3,5 m, zwischen zwei Elementen 5 cm Spiel am Fuß: Raster 3,55 m, das letzte Element eines Abschnitts 3,50 m. „Fuß“ meint den Fuß samt Gewicht (ein Begriff, eine Zahl). Aneinanderliegende Elemente teilen sich einen Fuß; Rolle am freien Ende ersetzt den Fuß; Schellen werden gezählt; kein exaktes Schließen von Lücken. Zäune sind unabhängig von Zelten, ein Zelt oder Stellplatz auf einem Zaun ist ein Fehler (Festlegung vor Etappe 4) |
 | Items | Biertisch und Bierzeltgarnitur; Verbraucher (z. B. Kühlschrank) können Items im Stand sein |
@@ -222,11 +223,13 @@ interface Outlet { id: string; rating?: CeeRating }  // rating only for power
 
 type NetworkNode =
   | { id: string; medium: Medium; type: 'source'; position: Vec2; name?: string; outlets: Outlet[] }
-  | { id: string; medium: Medium; type: 'distributor'; position: Vec2; inputRating?: CeeRating; outlets: Outlet[] }
+  | { id: string; medium: Medium; type: 'distributor'; position: Vec2; name?: string; inputRating?: CeeRating; outlets: Outlet[] }
   | { id: string; medium: Medium; type: 'consumer'; name: string;
-      position?: Vec2;                // omitted when derived from an item
+      position?: Vec2;                // free consumers; omitted when anchored
+      anchor?: { footprintId: string; local: Vec2 }; // moves with a tent/pitch; owner stand derived from it
       demandKw?: number; plug?: CeeRating;
-      ownerId?: string;               // stand, stage or special structure
+      foodTruck?: boolean;            // the consumer a food-truck pitch brings along (only switchable)
+      off?: boolean;                  // switched off: no load, no "unconnected" warning
       itemId?: string };
 
 interface NetworkSegment {
@@ -235,7 +238,9 @@ interface NetworkSegment {
   from: { nodeId: string; outletId: string };   // outlet of a source or distributor
   to: { nodeId: string };                         // consumer or distributor input
   vertices: Vec2[];                   // own drawn part of the route
-  follows?: { segmentIds: string[]; joinIndex: number }; // parallel run along existing cables to the source
+  // Parallel run: along these cables (downstream order, the first leaves the feeding node),
+  // joining the last one `at` metres along its route; the own vertices start there.
+  follows?: { segmentIds: string[]; at: number };
 }
 
 interface FenceRun {
@@ -249,6 +254,8 @@ interface FenceRun {
 }
 ```
 
+Seit Schema 3 (Etappe 5) trägt ein Katalogeintrag für Stellplätze optional `foodTruck: true`; jeder Stellplatz mit so einem Eintrag hat genau einen Foodtruck-Verbraucher (CEE 16 A, Mitte des Stellplatzes). Die Migration legt ihn für bestehende Stellplätze an.
+
 **Abgeleitete Daten** wie Polygone, Kabellängen, Lasten, Fuß- und Schellenzahlen werden nie gespeichert. Sie werden bei Bedarf berechnet und zwischengespeichert. So kann die Projektdatei nicht in einen widersprüchlichen Zustand geraten.
 
 Ein mehrteiliger Zaunzug (mit Knicken) besteht aus mehreren `FenceRun`s, die über `startJoinsFenceId`/`endJoinsFenceId` verkettet sind.
@@ -259,7 +266,7 @@ Vier Kataloge, alle nach demselben Muster: mitgelieferte Standardeinträge, die 
 
 | Katalog | Felder | Standardeinträge |
 | --- | --- | --- |
-| Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe (nur Stellplätze) | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
+| Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe und Foodtruck ja/nein (nur Stellplätze) | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
 | Items | Name, Breite × Tiefe (m), Symbol, optional Verbraucher (kW, Stecker) | Biertisch 2,20 × 0,50; Bierzeltgarnitur 2,20 × 1,50 (Tisch + 2 Bänke); Kühlschrank als Verbraucher-Beispiel |
 | Bühnen | Name, Breite × Tiefe (m), Standard-Verbraucher (kW, Stecker) | Bühne |
 | Sonderbauten | Name, Breite × Tiefe (m), Symbol, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse, Kühlanhänger, Toilettenwagen |
@@ -374,6 +381,14 @@ Jeder Anschluss speist genau ein Kabel. Endet ein neues Kabel auf einer bestehen
 | Verbraucher | Verbraucher | Nicht erlaubt |
 | beliebig | Belegter Anschluss | Nicht erlaubt; Hinweis „Anschluss belegt“ |
 | Parallel führen | Steckdose ohne passenden freien Anschluss | Nicht erlaubt; Hinweis mit Vorschlag „Verteiler setzen“ |
+
+**Umsetzung** (Festlegung Etappe 5):
+
+- „Parallel führen“ läuft von der angeklickten Leitung stromaufwärts bis zum ersten Knoten (Steckdose oder Verteiler) mit einem freien Anschluss passender Stärke, nicht zwingend bis zur Steckdose. Gibt es keinen, ist nur „Verteiler setzen“ möglich.
+- „Verteiler setzen“ teilt die Leitung am Punkt. Der neue Verteiler bekommt als Eingang die Stärke der Leitung und drei Abgänge: einen in Leitungsstärke (für den bisherigen Rest), einen passend zum neuen Stecker und einen 16 A. Abgänge sind danach frei änderbar.
+- Ein Verbraucher, der in einem Zelt oder auf einem Stellplatz gesetzt wird, hängt an dieser Fläche und wandert mit; liegt das Zelt in einem Stand, zählt der Verbraucher zum Stand. Die Zuordnung lässt sich im Eigenschafts-Panel ändern oder lösen.
+- Der Foodtruck-Verbraucher eines Stellplatzes lässt sich nicht löschen, nur ausschalten. Ein Klick auf den Stellplatz wählt erst den Stellplatz, ein weiterer Klick auf das Symbol in der Mitte den Verbraucher.
+- Verschieben von Steckdosen, Verteilern, Verbrauchern, Zelten und Ständen zieht Kabelenden mit; Stützpunkte eines ausgewählten Kabels lassen sich ziehen, an den Mittelpunkten entstehen neue.
 
 Zwischenpunkte setzt man per Klick, Abschluss per Klick auf den Zielknoten. Endet das Kabel auf einer Leitung, erscheint am Endpunkt ein kleines Menü „Verteiler“ / „Parallel“; die zuletzt gewählte Variante ist vorausgewählt. Ein parallel geführtes Kabel wird mit kleinem seitlichem Versatz neben der Leitung gezeichnet und folgt ihr automatisch, wenn sie später verschoben wird. Ein Verbraucher hängt an genau einem Kabel.
 
@@ -511,6 +526,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | Stand nicht mehr zusammenhängend | Fehler |
 | Zelte eines Stands nicht rechtwinklig zueinander | Fehler |
 | Verbraucher nicht angeschlossen | Warnung |
+| Verbraucher ohne Leistung (zählt mit 0 kW) | Warnung |
 | Anschluss / Leitung überlastet | Fehler |
 | Adapter nötig (Stecker ≠ Leitung) | Hinweis |
 | Bühne ohne Stromanschluss | Fehler |

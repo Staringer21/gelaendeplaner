@@ -46,16 +46,32 @@ export interface Preview {
   points: { at: Vec2; active?: boolean }[];
   /** Info texts next to a point, e.g. the element count while drawing a fence. */
   texts: { at: Vec2; text: string }[];
+  /** Cables being drawn or moved; `error` draws them red. */
+  cables: { points: Vec2[]; error?: boolean }[];
+  /** Network nodes being placed or moved. */
+  nodes: { at: Vec2; type: 'source' | 'distributor' | 'consumer'; error?: boolean }[];
+  /** Small handles to insert a cable vertex. */
+  midpoints: Vec2[];
 }
 
-export const emptyPreview = (): Preview => ({ rects: [], lines: [], movingIds: [], fadedFenceIds: [], points: [], texts: [] });
+export const emptyPreview = (): Preview => ({
+  rects: [],
+  lines: [],
+  movingIds: [],
+  fadedFenceIds: [],
+  points: [],
+  texts: [],
+  cables: [],
+  nodes: [],
+  midpoints: [],
+});
 
 /**
  * A map tool: a small state machine that turns pointer and key events into store commands.
  * `down` returns true if the tool takes over the gesture (the map does not pan then).
  */
 export interface Tool {
-  readonly name: 'select' | 'place' | 'fence';
+  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable';
   hint(): string;
   cursor(e: ToolPointer): string;
   down(e: ToolPointer): boolean;

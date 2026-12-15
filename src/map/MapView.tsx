@@ -10,10 +10,13 @@ import type { Vec2 } from '../domain/types';
 import { overlappingIds } from '../domain/validation';
 import { setHomeView } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
-import { selectedFenceRunIds, useSelection } from '../store/selection';
+import { selectedFenceRunIds, selectedNodeIds, selectedSegmentIds, useSelection } from '../store/selection';
+import { useCableChoice } from '../store/cableChoice';
 import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
+import { CableChoiceCard } from '../ui/CableChoiceCard';
 import { createMapLayers, type MapLayers } from './layers';
 import { renderFences } from './layers/fenceLayer';
+import { renderNetwork, selectionPath } from './layers/networkLayer';
 import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
@@ -93,6 +96,20 @@ export function MapView() {
           faded: new Set(preview.fadedFenceIds),
           labels: useLayerSettings.getState().overlays.labels,
         });
+        const nodeIds = selectedNodeIds(targets);
+        const segmentIds = selectedSegmentIds(targets);
+        const path = selectionPath(project, nodeIds, segmentIds);
+        for (const medium of ['power', 'water'] as const) {
+          renderNetwork(layers.overlays[medium].getSource()!, project, {
+            medium,
+            selectedNodes: new Set(nodeIds),
+            selectedSegments: new Set(segmentIds),
+            path,
+            faded: new Set(preview.movingIds),
+            labels: useLayerSettings.getState().overlays.labels,
+            resolution,
+          });
+        }
         renderPreview(previewLayer.getSource()!, preview, resolution);
       });
     };
@@ -124,6 +141,7 @@ export function MapView() {
       }),
       useSelection.subscribe(redraw),
       useTools.subscribe(redraw),
+      useCableChoice.subscribe(redraw),
       useLayerSettings.subscribe(() => {
         layers.overlays.stands.changed();
         redraw();
@@ -260,6 +278,7 @@ export function MapView() {
         </button>
       </div>
       <AttachSuggestionCard />
+      <CableChoiceCard />
     </div>
   );
 }
