@@ -1,0 +1,65 @@
+import { create } from 'zustand';
+import type { Project } from '../domain/types';
+import { useProjectStore } from './projectStore';
+
+/** A selected object: a whole stand, or a single footprint (also one inside a stand). */
+export type Target = { type: 'stand'; id: string } | { type: 'footprint'; id: string };
+
+export interface SelectionState {
+  targets: Target[];
+  set: (targets: Target[]) => void;
+  /** Adds the target, or removes it if it is already selected (Shift-click). */
+  toggle: (target: Target) => void;
+  clear: () => void;
+}
+
+export const sameTarget = (a: Target, b: Target) => a.type === b.type && a.id === b.id;
+
+export const useSelection = create<SelectionState>()((set, get) => ({
+  targets: [],
+  set: (targets) => set({ targets: dedupe(targets) }),
+  toggle: (target) => {
+    const has = get().targets.some((t) => sameTarget(t, target));
+    set({ targets: has ? get().targets.filter((t) => !sameTarget(t, target)) : [...get().targets, target] });
+  },
+  clear: () => set({ targets: [] }),
+}));
+
+function dedupe(targets: Target[]): Target[] {
+  return targets.filter((t, i) => targets.findIndex((x) => sameTarget(x, t)) === i);
+}
+
+/** The target a click on footprint `id` selects: its stand, unless it is loose. */
+export function targetForFootprint(project: Project, id: string): Target {
+  const standId = project.footprints.find((f) => f.id === id)?.standId;
+  return standId && project.stands.some((s) => s.id === standId) ? { type: 'stand', id: standId } : { type: 'footprint', id };
+}
+
+/** All footprint ids covered by the targets, in project order. */
+export function selectedFootprintIds(project: Project, targets: Target[]): string[] {
+  const ids = new Set<string>();
+  for (const t of targets) {
+    if (t.type === 'footprint') ids.add(t.id);
+    else for (const id of project.stands.find((s) => s.id === t.id)?.footprintIds ?? []) ids.add(id);
+  }
+  return project.footprints.filter((f) => ids.has(f.id)).map((f) => f.id);
+}
+
+/** Drops targets whose objects no longer exist (after undo, delete, merge). */
+export function pruneTargets(project: Project, targets: Target[]): Target[] {
+  const fps = new Set(project.footprints.map((f) => f.id));
+  const stands = new Set(project.stands.map((s) => s.id));
+  return targets.filter((t) => (t.type === 'stand' ? stands.has(t.id) : fps.has(t.id)));
+}
+
+// Keep the selection consistent with the project.
+useProjectStore.subscribe((state, prev) => {
+  if (!state.project) return;
+  if (state.project.id !== prev.project?.id) {
+    useSelection.getState().clear();
+    return;
+  }
+  const { targets } = useSelection.getState();
+  const pruned = pruneTargets(state.project, targets);
+  if (pruned.length !== targets.length) useSelection.setState({ targets: pruned });
+});

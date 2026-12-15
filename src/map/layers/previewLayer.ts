@@ -1,0 +1,69 @@
+import Feature from 'ol/Feature';
+import Circle from 'ol/geom/Circle';
+import LineString from 'ol/geom/LineString';
+import Polygon from 'ol/geom/Polygon';
+import VectorLayer from 'ol/layer/Vector';
+import VectorSource from 'ol/source/Vector';
+import { Fill, Stroke, Style } from 'ol/style';
+import type { Preview } from '../tools/types';
+import { SELECTION_COLOR } from './footprintLayer';
+
+const rectOk = new Style({
+  fill: new Fill({ color: 'rgba(21, 101, 192, 0.25)' }),
+  stroke: new Stroke({ color: SELECTION_COLOR, width: 2, lineDash: [6, 4] }),
+});
+const rectConflict = new Style({
+  fill: new Fill({ color: 'rgba(211, 47, 47, 0.35)' }),
+  stroke: new Stroke({ color: '#d32f2f', width: 2, lineDash: [6, 4] }),
+});
+const snapLine = new Style({ stroke: new Stroke({ color: '#e040fb', width: 3 }) });
+const box = new Style({
+  fill: new Fill({ color: 'rgba(21, 101, 192, 0.08)' }),
+  stroke: new Stroke({ color: SELECTION_COLOR, width: 1, lineDash: [4, 4] }),
+});
+const handleLine = new Style({ stroke: new Stroke({ color: SELECTION_COLOR, width: 1.5 }) });
+const handleDot = new Style({
+  fill: new Fill({ color: '#ffffff' }),
+  stroke: new Stroke({ color: SELECTION_COLOR, width: 2 }),
+});
+
+/** Layer for tool previews; drawn above the plan and not part of the layer switcher. */
+export function createPreviewLayer() {
+  return new VectorLayer({ source: new VectorSource(), zIndex: 100, updateWhileInteracting: true, updateWhileAnimating: true });
+}
+
+/** Handle radius in pixels. */
+const HANDLE_RADIUS_PX = 7;
+
+export function renderPreview(source: VectorSource, preview: Preview, resolution: number) {
+  const features: Feature[] = [];
+  for (const r of preview.rects) {
+    const f = new Feature(new Polygon([r.corners]));
+    f.setStyle(r.conflict ? rectConflict : rectOk);
+    features.push(f);
+  }
+  for (const l of preview.lines) {
+    const f = new Feature(new LineString(l));
+    f.setStyle(snapLine);
+    features.push(f);
+  }
+  if (preview.box) {
+    const [[x0, y0], [x1, y1]] = preview.box;
+    const f = new Feature(new Polygon([[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]));
+    f.setStyle(box);
+    features.push(f);
+  }
+  if (preview.handle) {
+    const { at, pivot } = preview.handle;
+    if (at !== pivot) {
+      const line = new Feature(new LineString([pivot, at]));
+      line.setStyle(handleLine);
+      features.push(line);
+      const dot = new Feature(new Circle(at, HANDLE_RADIUS_PX * resolution));
+      dot.setStyle(handleDot);
+      features.push(dot);
+    }
+  }
+  source.clear(true);
+  source.addFeatures(features);
+}

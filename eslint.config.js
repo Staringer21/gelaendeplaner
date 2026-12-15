@@ -9,6 +9,10 @@ export default tseslint.config(
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended, reactHooks.configs.flat.recommended],
     languageOptions: { ecmaVersion: 2023, globals: globals.browser },
+    rules: {
+      // Interface methods may ignore parameters; mark them with a leading underscore.
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    },
   },
   {
     // The domain layer stays pure: no map, UI, state or backend libraries.

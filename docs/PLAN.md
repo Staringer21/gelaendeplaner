@@ -263,7 +263,7 @@ Vier Kataloge, alle nach demselben Muster: mitgelieferte Standardeinträge, die 
 | Bühnen | Name, Breite × Tiefe (m), Standard-Verbraucher (kW, Stecker) | Bühne |
 | Sonderbauten | Name, Breite × Tiefe (m), Symbol, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse, Kühlanhänger, Toilettenwagen |
 
-**Individuelle Maße:** Stellplätze, Bühnen und Sonderbauten bekommen ihre Maße pro Objekt. Beim Setzen schlägt der Katalog Maße vor; im Eigenschafts-Panel lassen sie sich für genau dieses Objekt ändern, ohne neuen Katalogeintrag. So hat jeder Foodtruck seine echte Größe.
+**Individuelle Maße:** Stellplätze, Bühnen und Sonderbauten bekommen ihre Maße pro Objekt (Zelte nicht; sie behalten immer ihr Katalogmaß). Beim Setzen schlägt der Katalog Maße vor; im Eigenschafts-Panel lassen sie sich für genau dieses Objekt ändern, ohne neuen Katalogeintrag. So hat jeder Foodtruck seine echte Größe.
 
 **Eigenen Eintrag anlegen:** Im Katalog-Panel „Neu“ wählen, Name und Maße eingeben, fertig. Ändert man später die Maße eines Eintrags, der schon verwendet wird, warnt die App und zeigt, welche Objekte dadurch überlappen würden.
 
@@ -275,9 +275,10 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 
 **Platzieren und Bewegen**
 
-- Vorschau am Mauszeiger, Klick setzt das Objekt
-- Drehen: Taste `R` in 15°-Schritten, `Shift + R` frei mit der Maus, Griff am ausgewählten Objekt
-- Verschieben per Ziehen; Mehrfachauswahl mit `Shift`-Klick oder Rahmen
+- Vorschau am Mauszeiger, Klick setzt das Objekt; das Werkzeug bleibt für weitere Objekte aktiv, `Esc` beendet es
+- Drehen: Taste `R` in 15°-Schritten (`Shift + R` in die Gegenrichtung), Griff am ausgewählten Objekt dreht frei (mit `Shift` in 15°-Schritten), Winkel in Grad im Eigenschafts-Panel (Festlegung Etappe 2: freies Drehen mit `Shift + R` entfällt)
+- Verschieben per Ziehen; Mehrfachauswahl mit `Shift`-Klick oder Rahmen (`Shift` + Ziehen auf freier Fläche)
+- Auswahl: Klick auf ein Zelt eines Stands wählt den ganzen Stand, Doppelklick nur das einzelne Zelt
 - Fangen vorübergehend aus: `Alt` gedrückt halten
 - Konflikte: Überlappt die Vorschau ein anderes Objekt, wird sie rot dargestellt; Setzen ist dann trotzdem möglich, erzeugt aber eine Warnung
 
@@ -291,11 +292,12 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 
 **Stand bilden**
 
-- Zelte auswählen → „Zu Stand verbinden“. Voraussetzung: Die Auswahl bildet über Berührungen (Abstand ≤ 2 cm) einen zusammenhängenden Verbund, und alle Zelte stehen rechtwinklig zueinander (Drehungen gleich modulo 90°).
+- Ein Stand darf aus einem einzigen Zelt bestehen („Als Stand anlegen“); ein Rest aus einem Zelt bleibt nach dem Lösen ein unbenannter Stand.
+- Zelte auswählen → „Zu Stand verbinden“. Gehört ein ausgewähltes Zelt schon zu einem Stand, wird dieser ganze Stand einbezogen. Voraussetzung: Die Auswahl bildet über Berührungen (Abstand ≤ 2 cm) einen zusammenhängenden Verbund, und alle Zelte stehen rechtwinklig zueinander (Drehungen gleich modulo 90°).
 - Hinweis-Funktion: Berührt ein frisch gesetztes Zelt einen bestehenden Stand, schlägt die App vor, es hinzuzufügen (ein Klick, kein Zwang). Steht es schief, bietet der Hinweis zusätzlich an, es auf den Standwinkel zu drehen.
 - Stellplätze (`kind: 'pitch'`) und Sonderbauten lassen sich nicht verbinden; die Aktion ist für sie ausgegraut.
 - „Aus Stand lösen“ entfernt einzelne Zelte. Zerfällt ein Stand dadurch in zwei Teile, behält der größere Teil Name und Items, der kleinere wird ein unbenannter Stand.
-- Wird ein Zelt so verschoben, dass der Stand nicht mehr zusammenhängt, erscheint eine Validierungswarnung statt eines stillen Auflösens.
+- Wird ein Zelt so verschoben, dass der Stand nicht mehr zusammenhängt, erscheint ein Validierungsfehler (siehe Prüfregeln) statt eines stillen Auflösens.
 - Zwei benannte Stände zusammenführen: Die App fragt, welcher Name bleibt.
 
 **Name:** Im Eigenschafts-Panel eingeben. Der Name erscheint als Beschriftung mittig auf dem Stand. Erst mit Name ist „Stand einrichten“ (Detaileditor) aktiv.
@@ -494,6 +496,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | --- | --- |
 | Objekte überlappen | Warnung |
 | Stand nicht mehr zusammenhängend | Fehler |
+| Zelte eines Stands nicht rechtwinklig zueinander | Fehler |
 | Verbraucher nicht angeschlossen | Warnung |
 | Anschluss / Leitung überlastet | Fehler |
 | Adapter nötig (Stecker ≠ Leitung) | Hinweis |

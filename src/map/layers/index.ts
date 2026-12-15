@@ -6,6 +6,8 @@ import VectorSource from 'ol/source/Vector';
 import TileGrid from 'ol/tilegrid/TileGrid';
 import type BaseLayer from 'ol/layer/Base';
 import { MAP_CRS, MAP_EXTENT } from '../projection';
+import { useLayerSettings } from '../layerSettings';
+import { footprintStyle } from './footprintLayer';
 
 export type BaseLayerId = 'aerial' | 'osm' | 'none';
 export type OverlayId = 'stands' | 'items' | 'power' | 'water' | 'fences' | 'labels';
@@ -61,6 +63,14 @@ export function createMapLayers(): MapLayers {
   const overlays = Object.fromEntries(
     VECTOR_OVERLAYS.map((id) => [id, new VectorLayer({ properties: { id }, source: new VectorSource() })]),
   ) as Record<VectorOverlayId, VectorLayer<VectorSource>>;
+  // Tents, pitches and stands; redrawn while dragging so moved objects follow the pointer.
+  overlays.stands = new VectorLayer({
+    properties: { id: 'stands' },
+    source: new VectorSource(),
+    style: footprintStyle(() => useLayerSettings.getState().overlays.labels),
+    updateWhileInteracting: true,
+    updateWhileAnimating: true,
+  });
 
   return {
     base: { aerial, osm },

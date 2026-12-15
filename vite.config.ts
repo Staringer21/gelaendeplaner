@@ -8,8 +8,9 @@ const PAGES_BASE = '/gelaendeplaner/';
 export default defineConfig(({ command, isPreview }) => ({
   base: command === 'build' || isPreview ? PAGES_BASE : '/',
   plugins: [react()],
-  // OpenLayers + proj4 make a large but cacheable bundle; split later if load time matters.
-  build: { chunkSizeWarningLimit: 1000 },
+  // OpenLayers, proj4 and JSTS make a large but cacheable bundle (~1.1 MB, ~310 kB gzip);
+  // revisit code splitting with the offline cache in stage 10.
+  build: { chunkSizeWarningLimit: 1500 },
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',

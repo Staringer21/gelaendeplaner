@@ -1,33 +1,49 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type DragEvent } from 'react';
 import OlMap from 'ol/Map';
 import View from 'ol/View';
 import { defaults as defaultControls, ScaleLine } from 'ol/control';
+import { defaults as defaultInteractions } from 'ol/interaction/defaults';
 import 'ol/ol.css';
 import { DEFAULTS } from '../domain/config';
+import type { Vec2 } from '../domain/types';
+import { overlappingIds } from '../domain/validation';
 import { setHomeView } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
+import { useSelection } from '../store/selection';
+import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
 import { createMapLayers, type MapLayers } from './layers';
+import { FootprintRenderer } from './layers/footprintLayer';
+import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
+import { registerMap } from './mapBridge';
 import { useMapStatus } from './mapStatus';
 import { getMapProjection } from './projection';
+import { ToolInteraction } from './tools/ToolInteraction';
+import { useTools } from './tools/toolStore';
+import { ENTRY_DRAG_TYPE, type ToolPointer } from './tools/types';
 
 /** Finest zoom: 5 mm per pixel, enough to place items in a tent. */
 const MIN_RESOLUTION = 0.005;
 /** Coarsest zoom: roughly all of Baden-Württemberg on screen. */
 const MAX_RESOLUTION = 500;
 
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
 export function MapView() {
   const targetRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<OlMap | null>(null);
   const layersRef = useRef<MapLayers | null>(null);
+  const lastPointer = useRef<ToolPointer | null>(null);
   const projectId = useProjectStore((s) => s.project?.id);
 
-  // Create the map once.
+  // Create the map, its layers and the tool bridge once.
   useEffect(() => {
     const target = targetRef.current;
     if (!target) return;
     const home = useProjectStore.getState().project?.settings.homeView;
     const layers = createMapLayers();
+    const previewLayer = createPreviewLayer();
     const view = new View({
       projection: getMapProjection(),
       center: [...(home?.center ?? DEFAULTS.homeView.center)],
@@ -38,30 +54,126 @@ export function MapView() {
     });
     const map = new OlMap({
       target,
-      layers: layers.all,
+      layers: [...layers.all, previewLayer],
       view,
+      // Shift+drag selects by box instead of zooming.
+      interactions: defaultInteractions({ shiftDragZoom: false }),
       controls: defaultControls({ attributionOptions: { collapsible: true, collapsed: false } }).extend([
         new ScaleLine({ units: 'metric' }),
       ]),
     });
 
-    const updateResolution = () => useMapStatus.setState({ resolution: view.getResolution() ?? 1 });
+    const renderer = new FootprintRenderer(layers.overlays.stands.getSource()!);
+    let frame = 0;
+    const redraw = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const project = useProjectStore.getState().project;
+        if (!project) return;
+        const resolution = view.getResolution() ?? 1;
+        const { targets } = useSelection.getState();
+        const preview = useTools.getState().tool.preview(resolution);
+        renderer.sync(project, {
+          selectedFootprints: new Set(targets.filter((t) => t.type === 'footprint').map((t) => t.id)),
+          selectedStands: new Set(targets.filter((t) => t.type === 'stand').map((t) => t.id)),
+          conflicts: overlappingIds(project),
+          moving: new Set(preview.movingIds),
+          labels: useLayerSettings.getState().overlays.labels,
+        });
+        renderPreview(previewLayer.getSource()!, preview, resolution);
+      });
+    };
+
+    const setPointer = (p: ToolPointer | null) => {
+      lastPointer.current = p;
+      useMapStatus.setState({ pointer: p ? p.coordinate : null });
+      const tool = useTools.getState().tool;
+      target.style.cursor = p ? tool.cursor(p) : '';
+    };
+    map.addInteraction(new ToolInteraction(() => useTools.getState().tool, setPointer));
+
+    const updateResolution = () => {
+      useMapStatus.setState({ resolution: view.getResolution() ?? 1 });
+      redraw();
+    };
     updateResolution();
     view.on('change:resolution', updateResolution);
-    map.on('pointermove', (e) => {
-      const [x, y] = e.coordinate;
-      useMapStatus.setState({ pointer: [x!, y!] });
-    });
-    const onLeave = () => useMapStatus.setState({ pointer: null });
+    const onLeave = () => {
+      setPointer(null);
+      useTools.getState().tool.leave();
+    };
     target.addEventListener('pointerleave', onLeave);
+
+    const unsubscribers = [
+      useProjectStore.subscribe((s, prev) => {
+        if (s.project?.id !== prev.project?.id) renderer.reset();
+        redraw();
+      }),
+      useSelection.subscribe(redraw),
+      useTools.subscribe(redraw),
+      useLayerSettings.subscribe(() => {
+        layers.overlays.stands.changed();
+        redraw();
+      }),
+    ];
+    redraw();
 
     mapRef.current = map;
     layersRef.current = layers;
+    registerMap(map);
     return () => {
+      unsubscribers.forEach((u) => u());
+      cancelAnimationFrame(frame);
       target.removeEventListener('pointerleave', onLeave);
+      registerMap(null);
       map.setTarget(undefined);
       mapRef.current = null;
       layersRef.current = null;
+    };
+  }, []);
+
+  // Keyboard shortcuts for the active tool.
+  useEffect(() => {
+    const refreshAlt = (alt: boolean) => {
+      const p = lastPointer.current;
+      if (p && p.alt !== alt) {
+        lastPointer.current = { ...p, alt };
+        useTools.getState().tool.move(lastPointer.current);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || document.querySelector('[role="dialog"]')) return;
+      if (e.key === 'Alt') {
+        // Keep the browser menu from taking focus; Alt only switches snapping off.
+        e.preventDefault();
+        refreshAlt(true);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') {
+        useTools.getState().select();
+        e.preventDefault();
+        return;
+      }
+      const handled = useTools.getState().tool.key({
+        key: e.key,
+        shift: e.shiftKey,
+        ctrl: e.ctrlKey || e.metaKey,
+        alt: e.altKey,
+      });
+      if (handled) e.preventDefault();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') {
+        e.preventDefault();
+        refreshAlt(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
 
@@ -94,9 +206,30 @@ export function MapView() {
     setHomeView({ center: [center[0]!, center[1]!], resolution });
   };
 
+  // Catalog entries dragged onto the map: the place tool (activated on drag start) follows.
+  const pointerFromDrag = (e: DragEvent): ToolPointer | null => {
+    const map = mapRef.current;
+    if (!map) return null;
+    const [x, y] = map.getEventCoordinate(e.nativeEvent);
+    return { coordinate: [x!, y!] as Vec2, resolution: map.getView().getResolution() ?? 1, shift: e.shiftKey, alt: e.altKey };
+  };
+  const onDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes(ENTRY_DRAG_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const p = pointerFromDrag(e);
+    if (p) useTools.getState().tool.move(p);
+  };
+  const onDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes(ENTRY_DRAG_TYPE)) return;
+    e.preventDefault();
+    const p = pointerFromDrag(e);
+    if (p) useTools.getState().tool.click(p);
+  };
+
   return (
-    <div className="map-wrap">
-      <div ref={targetRef} className="map" data-testid="map" />
+    <div className="map-wrap" onDragOver={onDragOver} onDrop={onDrop}>
+      <div ref={targetRef} className="map" data-testid="map" tabIndex={0} />
       <div className="map-buttons">
         <button type="button" onClick={() => goHome(mapRef.current)} title="Zur Startansicht des Projekts">
           Startansicht
@@ -105,6 +238,7 @@ export function MapView() {
           Als Startansicht setzen
         </button>
       </div>
+      <AttachSuggestionCard />
     </div>
   );
 }
