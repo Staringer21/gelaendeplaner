@@ -5,7 +5,6 @@ import { renameProject } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
 import { useSessionStore, type SaveStatus, type Session } from '../store/session';
 import { AccountDialog } from './AccountDialog';
-import { CloudBar } from './CloudBar';
 import { downloadText } from './download';
 import { projectErrorText, showNotice } from './notices';
 import { ProjectsDialog } from './ProjectsDialog';
@@ -21,7 +20,7 @@ const CLOUD_SAVE_STATUS_TEXT: Record<SaveStatus, string> = {
   saved: 'In der Cloud gespeichert',
   pending: 'Ungespeicherte Änderungen …',
   saving: 'Speichert …',
-  error: 'Speichern fehlgeschlagen – neuer Versuch bei der nächsten Änderung',
+  error: 'Speichern fehlgeschlagen',
 };
 
 export function Header({ session, cloud }: { session: Session; cloud: CloudSession | null }) {
@@ -69,17 +68,19 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
           type="button"
           onClick={undo}
           disabled={!lastUndo || readOnly}
+          aria-label="Rückgängig"
           title={lastUndo ? `Rückgängig: ${lastUndo.label} (Strg+Z)` : 'Nichts rückgängig zu machen'}
         >
-          ↶ Rückgängig
+          ↶
         </button>
         <button
           type="button"
           onClick={redo}
           disabled={!nextRedo || readOnly}
+          aria-label="Wiederholen"
           title={nextRedo ? `Wiederholen: ${nextRedo.label} (Strg+Y)` : 'Nichts zu wiederholen'}
         >
-          ↷ Wiederholen
+          ↷
         </button>
       </div>
 
@@ -99,8 +100,6 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
           onChange={(e) => void loadFile(e)}
         />
       </div>
-
-      {cloud && source === 'cloud' && current && <CloudBar cloud={cloud} />}
 
       {source === 'cloud' && current ? (
         <span className={`save-status save-status--${current.saveStatus}`} data-testid="save-status">

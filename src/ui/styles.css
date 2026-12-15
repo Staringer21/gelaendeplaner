@@ -66,9 +66,10 @@ input {
 .app {
   display: grid;
   grid-template-columns: 260px 1fr 300px;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto auto 1fr auto;
   grid-template-areas:
     'header header header'
+    'cloud cloud cloud'
     'notice notice notice'
     'left main right'
     'status status status';
@@ -670,25 +671,28 @@ button.primary {
 }
 
 .cloud-bar {
+  grid-area: cloud;
+  display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  white-space: nowrap;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
 }
 
 .cloud-badge {
-  padding: 1px 8px;
-  border-radius: 10px;
   font-size: 12px;
   font-weight: 600;
   color: var(--accent);
-  background: var(--accent-soft);
 }
 
 .cloud-status {
   font-size: 12px;
-  color: var(--muted);
 }
 
 .account-button {
-  max-width: 220px;
+  max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -712,4 +716,27 @@ button.primary {
   font-size: 12px;
   font-weight: 400;
   color: var(--muted);
+}
+
+/* One header line whatever the status texts: a changing header height would move the map. */
+.header {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.header > *,
+.header-group > * {
+  flex-shrink: 0;
+}
+
+.header .project-name {
+  min-width: 0;
+  width: 200px;
+  flex-shrink: 1;
+}
+
+.header .save-status {
+  min-width: 150px;
+  text-align: right;
 }

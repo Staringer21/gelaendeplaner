@@ -46,9 +46,9 @@ export function CloudBar({ cloud }: { cloud: CloudSession }) {
   else status = 'Niemand bearbeitet';
 
   return (
-    <div className="header-group cloud-bar" data-testid="cloud-bar">
-      <span className="cloud-badge" title="Cloud-Projekt">
-        Cloud · {ROLE_TEXT[current.role]}
+    <div className="cloud-bar" data-testid="cloud-bar">
+      <span className="cloud-badge" title="Dieses Projekt liegt in der Cloud">
+        Cloud-Projekt · {ROLE_TEXT[current.role]}
       </span>
       <span className="cloud-status" data-testid="cloud-status">
         {status}

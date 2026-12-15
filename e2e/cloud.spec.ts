@@ -96,3 +96,20 @@ test('uploads a local project to the cloud', async ({ context }) => {
   await expect(status(page)).toHaveText('Niemand bearbeitet');
   await expect(page.getByRole('button', { name: 'Bearbeiten starten' })).toBeVisible();
 });
+
+test('keeps the header on one line in every state', async ({ context }) => {
+  const page = await openApp(context);
+  const header = page.locator('header');
+  const height = (await header.boundingBox())!.height;
+  const same = async () => expect((await header.boundingBox())!.height).toBe(height);
+
+  await nameInput(page).fill('Ein ziemlich langer Projektname für das Sommerfest');
+  await nameInput(page).press('Enter');
+  await same();
+  await signUp(page, 'eine.sehr.lange.adresse@beispiel-verein.example.org');
+  await page.getByRole('button', { name: 'Projekte …' }).click();
+  await page.getByRole('button', { name: 'Neues Cloud-Projekt' }).click();
+  await expect(status(page)).toHaveText('Du bearbeitest');
+  await same();
+  expect((await nameInput(page).boundingBox())!.width).toBeGreaterThan(150);
+});
