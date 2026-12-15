@@ -1,4 +1,5 @@
 import { fenceGaps } from '../fences/chains';
+import { fenceCrossings } from '../fences/crossings';
 import { overlaps } from '../geometry/polygons';
 import { projectShapeIndex, shapePolygon } from '../footprints/shapes';
 import { standIntegrity } from '../stands/grouping';
@@ -6,7 +7,7 @@ import type { Project, Vec2 } from '../types';
 
 export type IssueLevel = 'error' | 'warning' | 'info';
 
-export type IssueCode = 'overlap' | 'stand-disconnected' | 'stand-not-right-angled' | 'stand-unnamed' | 'fence-gap';
+export type IssueCode = 'overlap' | 'stand-disconnected' | 'stand-not-right-angled' | 'stand-unnamed' | 'fence-gap' | 'fence-crossing';
 
 export interface Issue {
   /** Stable key for lists. */
@@ -30,6 +31,7 @@ const LEVEL: Record<IssueCode, IssueLevel> = {
   'stand-not-right-angled': 'error',
   'stand-unnamed': 'warning',
   'fence-gap': 'info',
+  'fence-crossing': 'error',
 };
 
 const overlapCache = new WeakMap<object, [string, string][]>();
@@ -50,9 +52,9 @@ export function overlapPairs(project: Project): [string, string][] {
   return pairs;
 }
 
-/** Ids of all footprints involved in an overlap. */
+/** Ids of all footprints involved in an overlap with another footprint or a fence. */
 export function overlappingIds(project: Project): Set<string> {
-  return new Set(overlapPairs(project).flat());
+  return new Set([...overlapPairs(project).flat(), ...fenceCrossings(project).map(([fp]) => fp)]);
 }
 
 /** All rule checks, sorted by severity. */
@@ -73,6 +75,15 @@ export function validateProject(project: Project): Issue[] {
     if (!stand.name?.trim()) {
       issues.push({ key: `unnamed:${stand.id}`, code: 'stand-unnamed', level: LEVEL['stand-unnamed'], ...base });
     }
+  }
+  for (const [fp, run] of fenceCrossings(project)) {
+    issues.push({
+      key: `fence-crossing:${fp}:${run}`,
+      code: 'fence-crossing',
+      level: LEVEL['fence-crossing'],
+      footprintIds: [fp],
+      fenceRunIds: [run],
+    });
   }
   for (const j of fenceGaps(project)) {
     issues.push({

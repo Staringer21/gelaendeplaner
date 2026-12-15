@@ -41,9 +41,9 @@ test('draws a fence with a kink and counts its material', async ({ page }) => {
 
   const total = page.getByTestId('fence-total');
   await expect(row(total, 'Elemente')).toHaveText('15');
-  await expect(row(total, 'Länge')).toHaveText('52,5 m');
+  await expect(row(total, 'Länge')).toHaveText('53,15 m');
   await expect(row(total, 'Füße')).toHaveText('16');
-  await expect(row(total, 'Gewichte')).toHaveText('16');
+  await expect(total.getByText('Gewichte')).toHaveCount(0);
   await expect(row(total, 'Schellen')).toHaveText('14');
   await expect(page.getByRole('heading', { name: 'Zaunzug' })).toBeVisible();
 

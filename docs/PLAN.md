@@ -13,7 +13,7 @@ Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgel�
 - Benannte Stände optional in einem eigenen Editor mit lokalem Koordinatensystem einrichten (erstes Item: Biertisch)
 - Stromnetz nur mit CEE (16 A, 32 A): Steckdosen mit mehreren Anschlüssen, Verbraucher mit Leistung, Kabel als Baum mit Abzweigen, Lastprüfung
 - Wassernetz analog zum Stromnetz
-- Bauzäune à 3,5 m mit Live-Zählung, Füßen, Gewichten und beweglichen Zaunelementen mit Rolle
+- Bauzäune à 3,5 m (Raster 3,55 m mit Spiel am Fuß) mit Live-Zählung, Füßen und beweglichen Zaunelementen mit Rolle
 - Bühnen wie Stände, mit Pflicht-Stromanschluss
 - Sonderbauten (Eingangsschleuse, Kühlanhänger usw.) aus einem Katalog
 - Auswertungen (Listen, Lasten, Kabellängen, Zaunmaterial), Speichern als Projektdatei, Export als GeoJSON/CSV
@@ -35,11 +35,12 @@ Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgel�
 | Strom | Nur CEE 400 V (rot), 16 A und 32 A; Lastprüfung über die Gesamtleistung, ohne Phasenaufteilung |
 | Kabel | Abzweig über Kabelverteiler *oder* paralleles Kabel bis zur Steckdose; Gesamtlänge je Kabel, ohne Zuschlag |
 | Wasser | Wie Strom, aber ohne Kupplungstypen, ohne Abwasser, ohne Lastprüfung |
-| Bauzaun | Element 3,5 m; ein Gewicht pro Fuß; aneinanderliegende Elemente teilen sich einen Fuß; Rolle am freien Ende ersetzt den Fuß; Schellen werden gezählt; kein exaktes Schließen von Lücken |
+| Bauzaun | Element 3,5 m, zwischen zwei Elementen 5 cm Spiel am Fuß: Raster 3,55 m, das letzte Element eines Abschnitts 3,50 m. „Fuß“ meint den Fuß samt Gewicht (ein Begriff, eine Zahl). Aneinanderliegende Elemente teilen sich einen Fuß; Rolle am freien Ende ersetzt den Fuß; Schellen werden gezählt; kein exaktes Schließen von Lücken. Zäune sind unabhängig von Zelten, ein Zelt oder Stellplatz auf einem Zaun ist ein Fehler (Festlegung vor Etappe 4) |
 | Items | Biertisch und Bierzeltgarnitur; Verbraucher (z. B. Kühlschrank) können Items im Stand sein |
 | Koordinaten | EPSG:25832 (ETRS89 / UTM 32N), Einheit Meter |
 | Startansicht | Jedes Projekt speichert seine Startansicht (`settings.homeView`); neue Projekte starten in Stuttgart als Platzhalter |
-| Lokale Projekte | Bis Etappe 4 mehrere Projekte pro Browser in IndexedDB (Liste: neu, öffnen, löschen); „Aus Datei laden“ legt bei gleicher ID eine Kopie an |
+| Lokale Projekte | Mehrere Projekte pro Browser in IndexedDB (Liste: neu, öffnen, löschen); „Aus Datei laden“ legt bei gleicher ID eine Kopie an. Ohne Anmeldung arbeitet die App weiter rein lokal; angemeldet lässt sich jedes lokale Projekt „In die Cloud übernehmen“ (Festlegung Etappe 4) |
+| Konten | E-Mail und Passwort ohne Bestätigungs-Mail; die App verschickt keine E-Mails (Festlegung Etappe 4) |
 | Repository | Öffentliches GitHub-Repo `gelaendeplaner`, App unter `<konto>.github.io/gelaendeplaner/` |
 
 Die Lastprüfung ist eine Planungshilfe und ersetzt keine Prüfung durch eine Elektrofachkraft.
@@ -241,14 +242,14 @@ interface FenceRun {
   id: string;
   start: Vec2;
   direction: number;                  // radians
-  count: number;                      // number of 3.5 m elements
+  count: number;                      // number of elements (3.5 m, raster 3.55 m)
   startJoinsFenceId?: string;         // shares a foot with another run's end
   endJoinsFenceId?: string;
   rollers: { elementIndex: number; side: 'start' | 'end' }[];
 }
 ```
 
-**Abgeleitete Daten** wie Polygone, Kabellängen, Lasten, Fuß- und Gewichtszahlen werden nie gespeichert. Sie werden bei Bedarf berechnet und zwischengespeichert. So kann die Projektdatei nicht in einen widersprüchlichen Zustand geraten.
+**Abgeleitete Daten** wie Polygone, Kabellängen, Lasten, Fuß- und Schellenzahlen werden nie gespeichert. Sie werden bei Bedarf berechnet und zwischengespeichert. So kann die Projektdatei nicht in einen widersprüchlichen Zustand geraten.
 
 Ein mehrteiliger Zaunzug (mit Knicken) besteht aus mehreren `FenceRun`s, die über `startJoinsFenceId`/`endJoinsFenceId` verkettet sind.
 
@@ -258,7 +259,7 @@ Vier Kataloge, alle nach demselben Muster: mitgelieferte Standardeinträge, die 
 
 | Katalog | Felder | Standardeinträge |
 | --- | --- | --- |
-| Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
+| Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe (nur Stellplätze) | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
 | Items | Name, Breite × Tiefe (m), Symbol, optional Verbraucher (kW, Stecker) | Biertisch 2,20 × 0,50; Bierzeltgarnitur 2,20 × 1,50 (Tisch + 2 Bänke); Kühlschrank als Verbraucher-Beispiel |
 | Bühnen | Name, Breite × Tiefe (m), Standard-Verbraucher (kW, Stecker) | Bühne |
 | Sonderbauten | Name, Breite × Tiefe (m), Symbol, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse, Kühlanhänger, Toilettenwagen |
@@ -298,6 +299,11 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 - Hinweis-Funktion: Berührt ein frisch gesetztes Zelt einen bestehenden Stand, schlägt die App vor, es hinzuzufügen (ein Klick, kein Zwang). Steht es schief, bietet der Hinweis zusätzlich an, es auf den Standwinkel zu drehen.
 - Stellplätze (`kind: 'pitch'`) und Sonderbauten lassen sich nicht verbinden; die Aktion ist für sie ausgegraut.
 - „Aus Stand lösen“ entfernt einzelne Zelte. Zerfällt ein Stand dadurch in zwei Teile, behält der größere Teil Name und Items, der kleinere wird ein unbenannter Stand.
+
+**Farben und Sperre** (Festlegung vor Etappe 4)
+
+- Lose Zelte sind einheitlich grau. Jeder Stand hat eine Farbe für alle seine Zelte: Neue Stände bekommen automatisch die am wenigsten benutzte Farbe einer festen Palette, im Eigenschafts-Panel ist sie änderbar (Palette oder eigene Farbe). Stellplätze behalten die Farbe ihres Katalogeintrags.
+- Jeder Stand lässt sich sperren („gesperrt (nicht verschieben/drehen)“): Dann lassen sich weder der Stand noch seine einzelnen Zelte verschieben oder drehen, der Drehgriff verschwindet, `R` und das Gradfeld sind aus. Umbenennen, Farbe, Löschen und Lösen bleiben möglich. Ist ein gesperrter Stand Teil einer Mehrfachauswahl, bewegt sich die ganze Auswahl nicht. Auf der Karte trägt der Standname ein Schloss.
 - Wird ein Zelt so verschoben, dass der Stand nicht mehr zusammenhängt, erscheint ein Validierungsfehler (siehe Prüfregeln) statt eines stillen Auflösens.
 - Zwei benannte Stände zusammenführen: Die App fragt, welcher Name bleibt.
 
@@ -397,13 +403,13 @@ P_{max} = \sqrt{3} \cdot 400\,\mathrm{V} \cdot I \quad\Rightarrow\quad 16\,\math
 
 ## Bauzäune
 
-Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie live auf eine ganze Zahl von 3,5-m-Elementen ein. Füße und Gewichte werden nicht gezeichnet, aber mitgezählt. Bewegliche Elemente bekommen eine sichtbare Rolle an einem Ende.
+Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie live auf eine ganze Zahl von 3,5-m-Elementen ein. Weil zwei Elemente in einem Fuß nicht dichter zusammenrücken können, liegen sie im Raster von 3,55 m (5 cm Spiel); das letzte Element eines Abschnitts zählt 3,50 m. Ein Abschnitt mit n Elementen ist also `(n − 1) · 3,55 + 3,50` m lang. An Knicken steckt das Spiel im gemeinsamen Fuß. Füße (mit Gewicht, in der App nur „Fuß“) werden nicht gezeichnet, aber mitgezählt. Bewegliche Elemente bekommen eine sichtbare Rolle an einem Ende.
 
 **Zeichnen**
 
 1. Klick setzt den Startpunkt. Liegt er im Fangradius eines freien Zaunendes, wird dort angeschlossen (gemeinsamer Fuß) und der Zaunzug fortgesetzt. Zäune verbinden sich nur an ihren Enden, nie mitten auf einem Abschnitt (keine T-Stöße).
-2. Beim Bewegen der Maus berechnet das Werkzeug Richtung und Abstand und rundet auf ganze Elemente: `count = max(1, round(abstand / 3,5))`. Der Endpunkt liegt exakt bei `start + count · 3,5 m` in Mausrichtung.
-3. Live-Anzeige: die Elemente als Einzelsegmente, daneben „12 Elemente · 42,0 m · Maus +0,8 m“. Sobald die Maus näher an 13 als an 12 liegt, springt die Vorschau um ein Element weiter.
+2. Beim Bewegen der Maus berechnet das Werkzeug Richtung und Abstand und rundet auf ganze Elemente: `count = max(1, round((abstand + 0,05) / 3,55))`. Der Endpunkt liegt exakt bei `start + ((count − 1) · 3,55 + 3,50) m` in Mausrichtung.
+3. Live-Anzeige: die Elemente als Einzelsegmente, daneben „12 Elemente · 42,55 m · Maus +0,6 m“. Sobald die Maus näher an 13 als an 12 liegt, springt die Vorschau um ein Element weiter.
 4. Klick bestätigt den Abschnitt; der nächste Abschnitt beginnt am Endpunkt (Knick mit gemeinsamem Fuß). `Shift` rastet die Richtung auf 15°-Schritte. `Enter` oder Doppelklick beendet, `Esc` verwirft den laufenden Abschnitt.
 5. Ein Klick auf den eigenen Startpunkt schließt den Zaun zu einem Ring; ein Klick auf das freie Ende eines anderen Zauns verbindet beide zu einem Zaunzug. Die Verbindung gilt logisch (gemeinsamer Fuß), auch wenn ganze Elemente die Lücke nicht exakt schließen; die Restlücke wird rot mit Maß angezeigt und als Hinweis gelistet.
 6. Ein Zaunzug läuft intern immer vom Anfang zum Ende. Wird er an seinem Anfang fortgesetzt, dreht die App seine Richtung um; Rollen bleiben an ihren Elementen.
@@ -412,11 +418,11 @@ Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie 
 
 - Elemente: Summe aller `count`.
 - Füße: Ein Abschnitt mit n Elementen hat n + 1 Füße. Jede Verbindung zu einem anderen Abschnitt spart einen Fuß, ein geschlossener Ring hat also so viele Füße wie Elemente. Eine Rolle an einem freien Zaunende ersetzt dort den Fuß.
-- Gewichte: ein Gewicht pro Fuß.
+- Gewichte: kein eigener Posten; jeder Fuß hat sein Gewicht („Fuß“ steht für beides).
 - Schellen: eine pro Stoß zweier Elemente; an einem Stoß mit Rolle entfällt sie, weil das Element dort beweglich bleibt.
 
 ```ts
-/** Feet, weights and clamps of one fence run. Shared joints are counted once (see below). */
+/** Feet and clamps of one fence run. Shared joints are counted once (see below). */
 function fenceMaterial(run: FenceRun) {
   const hasRoller = (i: number, side: 'start' | 'end') =>
     run.rollers.some(r => r.elementIndex === i && r.side === side);
@@ -436,7 +442,7 @@ function fenceMaterial(run: FenceRun) {
     if (a && b) feet -= 1;    // both sides on wheels: no foot left at this joint
   }
   // Joints to other runs are evaluated the same way in a project-level pass.
-  return { feet, weights: feet, clamps };
+  return { feet, clamps };
 }
 ```
 
@@ -447,9 +453,11 @@ Damit jeder gemeinsame Fuß genau einmal zählt, zieht nur das Ende mit `startJo
 - Zaunabschnitt auswählen, dann das Element anklicken → „Beweglich machen“.
 - Die Rolle sitzt an dem Ende, das näher am Klickpunkt liegt; „Seite wechseln“ setzt sie ans andere Ende.
 - Darstellung: Das Element wird gestrichelt gezeichnet, die Rolle als kleiner Kreis mit Achse.
-- Auswertung: Anzahl Rollen in der Materialliste. Liegt die Rolle an einem freien Zaunende, entfallen dort Fuß und Gewicht. Liegt sie an einem Stoß mit einem Nachbarelement, behält der Nachbar seinen Fuß, und an diesem Stoß entfällt die Schelle. Hat auch der Nachbar an diesem Stoß eine Rolle, entfällt dort zusätzlich der Fuß (zweiflügeliges Tor).
+- Auswertung: Anzahl Rollen in der Materialliste. Liegt die Rolle an einem freien Zaunende, entfällt dort der Fuß. Liegt sie an einem Stoß mit einem Nachbarelement, behält der Nachbar seinen Fuß, und an diesem Stoß entfällt die Schelle. Hat auch der Nachbar an diesem Stoß eine Rolle, entfällt dort zusätzlich der Fuß (zweiflügeliges Tor).
 
 **Auswahl:** Klick auf einen Zaun wählt den ganzen Zaunzug (Material im Eigenschafts-Panel), ein weiterer Klick oder ein Doppelklick wählt das einzelne Element. `Entf` löscht den Zaunzug bzw. beim gewählten Element dessen Abschnitt.
+
+**Zelte und Zäune** (Festlegung vor Etappe 4): Zäune funktionieren unabhängig von Zelten; zwischen beiden wird nicht gefangen. Steht ein Zelt oder Stellplatz auf einem Zaun, wird die Vorschau rot, Setzen bleibt möglich, und die Prüfliste meldet einen Fehler. Berühren ist erlaubt.
 
 **Nachträgliche Änderungen** (Festlegung Etappe 3): Freie Enden ziehen ändert Richtung und Elementzahl live, das andere Ende bleibt. Knicke ziehen passt beide angrenzenden Abschnitte an; der folgende Abschnitt zielt weiter auf sein altes Ende, das sich durch das Runden um höchstens ein halbes Element verschieben kann. Der ganze Zaunzug lässt sich verschieben, mit dem Griff drehen und mit `Strg+D` duplizieren. `Shift` rastet die Richtung auch beim Ziehen auf 15°-Schritte. Abschnitt löschen trennt die Verbindungen, die Füße der Nachbarn werden neu gezählt.
 
@@ -493,7 +501,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | Items | ≤ 0,05 m/px (einstellbar) | Rechteck mit Symbol |
 | Kabel / Schläuche | immer | Strom orange, Wasser blau, Strichstärke nach Typ (32 A dicker) |
 | Kabellängen-Beschriftung | ≤ 0,2 m/px | Länge am Kabelstück |
-| Zaun | immer | Linie mit Teilstrichen an Elementgrenzen, Rolle als Kreis |
+| Zaun | immer | Linie je Element (mit 5 cm Spiel am Fuß), Rolle als Kreis |
 
 **Prüfregeln**
 
@@ -509,6 +517,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | Item außerhalb der Zeltfläche | Warnung |
 | Stand ohne Namen | Warnung |
 | Restlücke an einem Zaunstoß (Ring nicht exakt geschlossen) | Hinweis |
+| Zelt oder Stellplatz steht auf einem Zaun (Berühren ist erlaubt) | Fehler |
 
 Die Prüfung läuft nach jeder Änderung neu, aber nur für betroffene Objekte.
 
@@ -526,14 +535,14 @@ Alle Listen werden live aus dem Plan berechnet und lassen sich als CSV herunterl
 | Stromlast | Je Steckdose und Anschluss: Summe kW, Auslastung %, angeschlossene Verbraucher |
 | Kabelliste | Je Kabelstück: Typ (CEE 16/32), von → nach, Länge m; Summe je Typ; Anzahl Verteiler und Adapter |
 | Wasser | Je Zapfstelle: Verbraucher, Schlauchlängen, Abzweige |
-| Zaunmaterial | Elemente, Füße, Gewichte, Rollen, Schellen; gesamt und je Zaunzug |
+| Zaunmaterial | Elemente, Füße (mit Gewicht), Rollen, Schellen, Länge; gesamt und je Zaunzug |
 | Sonderbauten | Liste mit Typ und Position |
 
 **Speicherung**
 
-- Projekte liegen in Supabase (siehe „Benutzer, Rechte und Bearbeitungssperre“). Wer die Sperre hält, speichert automatisch einige Sekunden nach jeder Änderung.
+- Cloud-Projekte liegen in Supabase (siehe „Benutzer, Rechte und Bearbeitungssperre“). Wer die Sperre hält, speichert automatisch etwa 1,5 Sekunden nach jeder Änderung. Lokale Projekte bleiben im Browser (IndexedDB).
 - Gespeichert wird mit Versionszähler: Ein Speichern gelingt nur, wenn die Version auf dem Server noch die erwartete ist. So kann nie unbemerkt etwas überschrieben werden.
-- IndexedDB hält eine lokale Kopie, damit das iPad den Plan auch ohne Netz anzeigt und ungespeicherte Änderungen einen Verbindungsabbruch überstehen.
+- IndexedDB hält eine lokale Kopie, damit das iPad den Plan auch ohne Netz anzeigt und ungespeicherte Änderungen einen Verbindungsabbruch überstehen. (Offline-Kopie von Cloud-Projekten folgt mit der Tablet-Ansicht in Etappe 10.)
 - „Als Datei sichern“ erzeugt eine `.festplan.json` als Backup; „Aus Datei laden“ legt daraus ein Projekt an.
 - Jede Datei und jeder Datensatz trägt `schemaVersion`. Beim Laden älterer Stände laufen Migrationen Schritt für Schritt.
 - Undo/Redo-Historie bleibt nur während der Sitzung erhalten.
@@ -558,13 +567,15 @@ Jedes Projekt hat Mitglieder mit Rollen. Bearbeiten kann immer nur eine Person g
 
 **Ablauf**
 
-1. Anmeldung per E-Mail-Link (Supabase Auth, kein Passwort).
-2. Pro Veranstaltung gibt es ein eigenes Projekt. Wer ein Projekt anlegt, ist dessen Besitzer. Der Besitzer lädt per E-Mail ein und vergibt die Rolle; Rollen sind jederzeit änderbar.
+1. Anmeldung mit E-Mail und Passwort (Supabase Auth). „Confirm email“ ist abgeschaltet, ein neues Konto ist sofort nutzbar; die App verschickt keine E-Mails, weil der Standard-Mailversand von Supabase nur an Team-Mitglieder geht und auf wenige Mails pro Stunde begrenzt ist (Festlegung Etappe 4).
+2. Pro Veranstaltung gibt es ein eigenes Projekt. Wer ein Projekt anlegt oder ein lokales Projekt „In die Cloud übernimmt“, ist dessen Besitzer. Der Besitzer lädt per Adresse ein und vergibt die Rolle: Hat die Adresse schon ein Konto, ist die Person sofort Mitglied; sonst bleibt eine Einladung liegen, die beim ersten Anmelden mit dieser Adresse eingelöst wird. Den Link zur App schickt der Besitzer selbst („Link zur App kopieren“). Rollen sind jederzeit änderbar; jedes Projekt behält mindestens einen Besitzer. Wer kein Besitzer ist, kann ein Projekt verlassen.
 3. Ein Bearbeiter klickt „Bearbeiten starten“. Die App holt die Sperre über eine Datenbankfunktion, die das atomar prüft und setzt.
 4. Solange bearbeitet wird, meldet sich die App alle 30 Sekunden (Heartbeat). Bleibt die Meldung länger als 2 Minuten aus, verfällt die Sperre.
 5. Alle anderen sehen „Wird gerade von … bearbeitet“ und bleiben im Ansichtsmodus. Der Besitzer kann eine Sperre übernehmen.
 6. „Bearbeiten beenden“ speichert und gibt die Sperre frei.
+7. Wer die Sperre verliert (übernommen oder abgelaufen), fällt sofort in den Ansichtsmodus zurück; nicht gespeicherte Änderungen werden verworfen und ein Hinweis erklärt das. Speichern prüft zusätzlich die Version.
 
+**Umsetzung** (Festlegung Etappe 4): Die App schreibt nie direkt in Tabellen. Alle Änderungen laufen über Datenbankfunktionen (`security definer`), die Rolle, Sperre und Version prüfen; Row Level Security erlaubt Mitgliedern nur das Lesen. Das SQL liegt in `supabase/migrations/`, wird mit PGlite getestet und im SQL-Editor von Supabase ausgeführt; die Einrichtung beschreibt `docs/SUPABASE.md`. Ohne eingetragenes Supabase-Projekt läuft die App rein lokal. Für Tests gibt es ein Test-Backend im Browser (`VITE_BACKEND=fake`), das dieselben Regeln nachbildet. Im Ansichtsmodus sind Werkzeuge, Panels, Undo/Redo und Projektname gesperrt; Auswählen und die Prüfliste gehen weiter.
 **Datenbank**
 
 ```sql
@@ -576,6 +587,13 @@ create table projects (
   data jsonb not null,                  -- the Project document
   updated_at timestamptz default now(),
   updated_by uuid references auth.users
+);
+
+create table project_invites (          -- invitations for addresses without an account yet
+  project_id uuid references projects on delete cascade,
+  email text not null,                  -- lower case
+  role text check (role in ('owner', 'editor', 'viewer')),
+  primary key (project_id, email)
 );
 
 create table project_members (
@@ -592,7 +610,7 @@ create table edit_locks (
 );
 ```
 
-Row Level Security: Lesen dürfen alle Mitglieder. Schreiben auf `projects` darf nur, wer Besitzer oder Bearbeiter ist **und** die gültige Sperre hält. Mitglieder verwalten darf nur der Besitzer. Zuschauer abonnieren Änderungen an ihrer Projektzeile über Supabase Realtime.
+Row Level Security: Lesen dürfen alle Mitglieder. Schreiben auf `projects` darf nur, wer Besitzer oder Bearbeiter ist **und** die gültige Sperre hält (geprüft in der Funktion `save_project`). Mitglieder verwalten darf nur der Besitzer. Zuschauer abonnieren Änderungen an ihrer Projektzeile und an der Sperre über Supabase Realtime und fragen die Sperre zusätzlich alle 30 Sekunden ab.
 
 ## Tablet-Ansicht mit Live-Standort
 
@@ -619,9 +637,9 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
    - Fertig, wenn: das Festivalgelände mit allen Ständen planbar ist
 3. **Bauzäune** (3–4 Abende)
    - Zaunwerkzeug mit Live-Einrasten, Knicke, Ringe, Anschluss an bestehende Zäune
-   - Rollen, Zaunmaterial mit Füßen, Gewichten und Schellen
+   - Rollen, Zaunmaterial mit Füßen und Schellen
 4. **Konten, Rechte, Bearbeitungssperre** (4–5 Abende)
-   - Supabase-Projekt, Tabellen und Row Level Security, Anmeldung per E-Mail-Link
+   - Supabase-Projekt, Tabellen und Row Level Security, Anmeldung mit E-Mail und Passwort
    - Einladen und Rollen, Sperre mit Heartbeat, Live-Aktualisierung für Zuschauer
    - Lokale Projekte in Supabase übernehmen
 5. **Stromnetz** (6–8 Abende)
@@ -649,8 +667,8 @@ Die Fachlogik bekommt früh Unit-Tests, weil Fangen, Stand-Bildung, Netz und Zau
 
 **Tests**
 
-- Vitest für `src/domain`: Rechteck-Transformationen, Berührungs- und Überlappungstests, Stand-Zusammenhang nach Verschieben/Lösen, Kabelregeln (jede Zeile der Regeltabelle als Testfall), Lastsummen, Fuß-/Gewichtszählung inkl. Ring und Verkettung.
-- Playwright für Kernabläufe: Zelt setzen und andocken, Stand verbinden und benennen, Kabel vom Verbraucher auf eine Leitung ziehen, Zaun mit Knick zeichnen.
+- Vitest für `src/domain`: Rechteck-Transformationen, Berührungs- und Überlappungstests, Stand-Zusammenhang nach Verschieben/Lösen, Kabelregeln (jede Zeile der Regeltabelle als Testfall), Lastsummen, Fuß- und Schellenzählung inkl. Ring und Verkettung, Datenbankfunktionen (PGlite).
+- Playwright für Kernabläufe: Zelt setzen und andocken, Stand verbinden und benennen, Kabel vom Verbraucher auf eine Leitung ziehen, Zaun mit Knick zeichnen, zwei Personen mit Sperre im selben Cloud-Projekt (Test-Backend).
 - Testprojekt mit realistischer Größe (ca. 60 Stände, 40 Verbraucher, 300 Zaunelemente) für Performance-Checks.
 
 | Risiko | Auswirkung | Gegenmaßnahme |

@@ -2,6 +2,7 @@ import { current } from 'immer';
 import { findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry } from '../domain/catalog/footprints';
 import { add } from '../domain/geometry/vec';
 import { addRun, applyRunGeometry, copyRuns, deleteRuns, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
+import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
 import type { FenceSide, FootprintCatalogEntry, MapViewState, Placement, Project, Vec2 } from '../domain/types';
 import { useProjectStore, type ProjectStoreState } from './projectStore';
@@ -118,7 +119,13 @@ function copyFootprints(d: Project, source: Project, ids: string[], offset: Vec2
   for (const s of fullStands) {
     const standId = newId();
     const members = s.footprintIds.map((id) => idMap.get(id)!);
-    d.stands.push({ id: standId, kind: s.kind, footprintIds: members, referenceFootprintId: idMap.get(s.referenceFootprintId)! });
+    d.stands.push({
+      id: standId,
+      kind: s.kind,
+      footprintIds: members,
+      referenceFootprintId: idMap.get(s.referenceFootprintId)!,
+      color: nextStandColor(d.stands),
+    });
     for (const f of d.footprints) if (members.includes(f.id)) f.standId = standId;
   }
   return [...idMap.values()];
@@ -217,6 +224,24 @@ export function renameStand(standId: string, name: string): void {
     if (!s) return;
     if (trimmed) s.name = trimmed;
     else delete s.name;
+  });
+}
+
+export function setStandColor(standId: string, color: string): void {
+  if (!isColor(color)) return;
+  execute('Standfarbe ändern', (d) => {
+    const s = d.stands.find((x) => x.id === standId);
+    if (s) s.color = color.toLowerCase();
+  });
+}
+
+/** Position lock: a locked stand cannot be moved or rotated. */
+export function setStandLocked(standId: string, locked: boolean): void {
+  execute(locked ? 'Stand sperren' : 'Stand entsperren', (d) => {
+    const s = d.stands.find((x) => x.id === standId);
+    if (!s) return;
+    if (locked) s.locked = true;
+    else delete s.locked;
   });
 }
 

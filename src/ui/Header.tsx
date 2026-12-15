@@ -1,8 +1,11 @@
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { projectFileName, serializeProject } from '../io/projectFile';
+import { useCloud, type CloudSession } from '../store/cloud';
 import { renameProject } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
 import { useSessionStore, type SaveStatus, type Session } from '../store/session';
+import { AccountDialog } from './AccountDialog';
+import { CloudBar } from './CloudBar';
 import { downloadText } from './download';
 import { projectErrorText, showNotice } from './notices';
 import { ProjectsDialog } from './ProjectsDialog';
@@ -14,14 +17,26 @@ const SAVE_STATUS_TEXT: Record<SaveStatus, string> = {
   error: 'Speichern fehlgeschlagen',
 };
 
-export function Header({ session }: { session: Session }) {
+const CLOUD_SAVE_STATUS_TEXT: Record<SaveStatus, string> = {
+  saved: 'In der Cloud gespeichert',
+  pending: 'Ungespeicherte Änderungen …',
+  saving: 'Speichert …',
+  error: 'Speichern fehlgeschlagen – neuer Versuch bei der nächsten Änderung',
+};
+
+export function Header({ session, cloud }: { session: Session; cloud: CloudSession | null }) {
   const project = useProjectStore((s) => s.project);
   const lastUndo = useProjectStore((s) => s.history.past.at(-1));
   const nextRedo = useProjectStore((s) => s.history.future[0]);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
-  const saveStatus = useSessionStore((s) => s.saveStatus);
+  const readOnly = useProjectStore((s) => s.readOnly);
+  const localStatus = useSessionStore((s) => s.saveStatus);
+  const source = useSessionStore((s) => s.source);
+  const current = useCloud((s) => s.current);
+  const user = useCloud((s) => s.user);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   if (!project) return null;
@@ -44,7 +59,7 @@ export function Header({ session }: { session: Session }) {
   return (
     <header className="header">
       <span className="app-title">Geländeplaner</span>
-      <ProjectNameInput key={`${project.id}:${project.name}`} name={project.name} />
+      <ProjectNameInput key={`${project.id}:${project.name}`} name={project.name} disabled={readOnly} />
       <button type="button" onClick={() => setProjectsOpen(true)}>
         Projekte …
       </button>
@@ -53,7 +68,7 @@ export function Header({ session }: { session: Session }) {
         <button
           type="button"
           onClick={undo}
-          disabled={!lastUndo}
+          disabled={!lastUndo || readOnly}
           title={lastUndo ? `Rückgängig: ${lastUndo.label} (Strg+Z)` : 'Nichts rückgängig zu machen'}
         >
           ↶ Rückgängig
@@ -61,7 +76,7 @@ export function Header({ session }: { session: Session }) {
         <button
           type="button"
           onClick={redo}
-          disabled={!nextRedo}
+          disabled={!nextRedo || readOnly}
           title={nextRedo ? `Wiederholen: ${nextRedo.label} (Strg+Y)` : 'Nichts zu wiederholen'}
         >
           ↷ Wiederholen
@@ -85,19 +100,42 @@ export function Header({ session }: { session: Session }) {
         />
       </div>
 
-      <span className={`save-status save-status--${saveStatus}`} data-testid="save-status">
-        {SAVE_STATUS_TEXT[saveStatus]}
-      </span>
+      {cloud && source === 'cloud' && current && <CloudBar cloud={cloud} />}
+
+      {source === 'cloud' && current ? (
+        <span className={`save-status save-status--${current.saveStatus}`} data-testid="save-status">
+          {current.mode === 'edit' ? CLOUD_SAVE_STATUS_TEXT[current.saveStatus] : 'Nur ansehen'}
+        </span>
+      ) : (
+        <span className={`save-status save-status--${localStatus}`} data-testid="save-status">
+          {SAVE_STATUS_TEXT[localStatus]}
+        </span>
+      )}
+
+      {cloud && (
+        <button type="button" className="account-button" onClick={() => setAccountOpen(true)} data-testid="account-button">
+          {user ? user.email : 'Anmelden'}
+        </button>
+      )}
 
       {projectsOpen && (
-        <ProjectsDialog session={session} onClose={() => setProjectsOpen(false)} />
+        <ProjectsDialog
+          session={session}
+          cloud={cloud}
+          onClose={() => setProjectsOpen(false)}
+          onSignIn={() => {
+            setProjectsOpen(false);
+            setAccountOpen(true);
+          }}
+        />
       )}
+      {accountOpen && cloud && <AccountDialog cloud={cloud} onClose={() => setAccountOpen(false)} />}
     </header>
   );
 }
 
 /** Edits the name locally; commits one undo step on Enter or blur, Esc resets. */
-function ProjectNameInput({ name }: { name: string }) {
+function ProjectNameInput({ name, disabled }: { name: string; disabled: boolean }) {
   const [value, setValue] = useState(name);
   const commit = () => {
     if (value.trim() === '') setValue(name);
@@ -114,6 +152,7 @@ function ProjectNameInput({ name }: { name: string }) {
     <input
       className="project-name"
       aria-label="Projektname"
+      disabled={disabled}
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}

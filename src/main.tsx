@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createBackend } from './backend';
 import { createLocalProjectRepository } from './io/localProjects';
+import { createCloudSession, type CloudSession } from './store/cloud';
 import { createSession, useSessionStore } from './store/session';
 import { App } from './ui/App';
 import { showNotice } from './ui/notices';
@@ -8,13 +10,37 @@ import './ui/styles.css';
 
 const session = createSession({ repo: createLocalProjectRepository() });
 
+const backend = await createBackend().catch((e: unknown) => {
+  console.error('Cloud backend could not be loaded', e);
+  return null;
+});
+const cloud: CloudSession | null = backend
+  ? createCloudSession({ backend, session, notify: (kind, text) => showNotice({ kind, text }) })
+  : null;
+
+/** Signs in from the stored session; the app keeps working locally without the server. */
+const initCloud = async () => {
+  try {
+    await cloud?.init();
+  } catch (e) {
+    console.error('Cloud not available', e);
+    showNotice({ kind: 'error', text: 'Der Cloud-Server ist nicht erreichbar. Lokale Projekte funktionieren weiter.' });
+  }
+};
+
 // Write pending edits when the tab is hidden or closed.
-const flush = () => void session.flush();
-window.addEventListener('pagehide', flush);
+const flush = () => {
+  void session.flush();
+  void cloud?.flush();
+};
+window.addEventListener('pagehide', () => {
+  void session.flush();
+  cloud?.onPageHide();
+});
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
 
-session
-  .start()
+initCloud()
+  .then(() => session.start(cloud ? (id) => cloud.reopen(id) : undefined))
   .then(({ failedId }) => {
     if (failedId) {
       showNotice({
@@ -33,6 +59,6 @@ session
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App session={session} />
+    <App session={session} cloud={cloud} />
   </StrictMode>,
 );

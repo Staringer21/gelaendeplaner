@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { LOOSE_TENT_COLOR } from '../domain/stands/colors';
 import { footprintEntries, isBuiltinEntryId } from '../domain/catalog/footprints';
 import type { FootprintCatalogEntry } from '../domain/types';
 import { CATALOG_FILE_EXTENSION, CatalogFileError, parseCatalog, serializeCatalog } from '../io/catalogFile';
@@ -74,7 +75,7 @@ export function CatalogPanel() {
                   title="Klicken und auf der Karte setzen, oder auf die Karte ziehen"
                   aria-pressed={activeEntry === e.id}
                 >
-                  <span className="swatch" style={{ background: e.color }} />
+                  <span className="swatch" style={{ background: e.kind === 'tent' ? LOOSE_TENT_COLOR : e.color }} />
                   <span className="catalog-name">{e.name}</span>
                   <span className="muted">
                     {formatDecimal(e.width)} × {formatDecimal(e.depth)} m

@@ -8,13 +8,15 @@ interface Props {
   placeholder?: string;
   inputMode?: 'text' | 'decimal';
   className?: string;
+  disabled?: boolean;
+  title?: string;
 }
 
 /**
  * Text field that edits locally and commits once (one undo step) on Enter or blur.
  * Esc restores the stored value. Remount with a `key` when the stored value changes.
  */
-export function CommitInput({ value, onCommit, label, placeholder, inputMode = 'text', className }: Props) {
+export function CommitInput({ value, onCommit, label, placeholder, inputMode = 'text', className, disabled, title }: Props) {
   const [text, setText] = useState(value);
   const commit = () => {
     if (text === value) return;
@@ -35,6 +37,8 @@ export function CommitInput({ value, onCommit, label, placeholder, inputMode = '
       placeholder={placeholder}
       inputMode={inputMode}
       value={text}
+      disabled={disabled}
+      title={title}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
       onKeyDown={onKeyDown}

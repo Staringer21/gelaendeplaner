@@ -13,7 +13,7 @@ export function ValidationPanel() {
   if (!project) return null;
 
   const jump = (issue: Issue) => {
-    if (issue.fenceRunIds?.length) {
+    if (issue.fenceRunIds?.length && issue.footprintIds.length === 0) {
       useSelection.getState().set([{ type: 'fence', id: issue.fenceRunIds[0]! }]);
       fitPoints(issue.points ?? []);
       return;

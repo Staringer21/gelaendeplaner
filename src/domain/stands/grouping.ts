@@ -1,3 +1,4 @@
+import { nextStandColor } from './colors';
 import { TOLERANCES } from '../config';
 import { polygonDistance } from '../geometry/polygons';
 import { angleDiffMod90, isRightAngled } from '../geometry/vec';
@@ -143,7 +144,7 @@ export function applyJoin(project: Project, plan: JoinPlan, newStandId: string, 
   let stand = survivor;
   if (!stand) {
     // Reference is chosen below, once the members are known.
-    stand = { id: newStandId, kind: 'stand', footprintIds: [], referenceFootprintId: '' };
+    stand = { id: newStandId, kind: 'stand', footprintIds: [], referenceFootprintId: '', color: nextStandColor(project.stands) };
     project.stands.push(stand);
   }
   stand.footprintIds = [...plan.footprintIds];
@@ -193,7 +194,13 @@ export function applyDetach(project: Project, footprintIds: string[], newStandId
     for (const part of rest) {
       const id = newStandId();
       const partShapes = shapes.filter((s) => part.includes(s.id));
-      project.stands.push({ id, kind: stand.kind, footprintIds: part, referenceFootprintId: largest(partShapes)!.id });
+      project.stands.push({
+        id,
+        kind: stand.kind,
+        footprintIds: part,
+        referenceFootprintId: largest(partShapes)!.id,
+        color: nextStandColor(project.stands),
+      });
       for (const f of project.footprints) if (part.includes(f.id)) f.standId = id;
       created.push(id);
     }
@@ -268,4 +275,12 @@ export function alignToStand(project: Project, footprintId: string, standId: str
   const neighbours = new ShapeIndex(standShapes(project, stand));
   const radius = Math.max(1, shape.width, shape.depth) / 2;
   return snapShapes({ moving: rotated, index: neighbours, radius }).shapes[0]!.placement;
+}
+
+/** True if any of the footprints belongs to a stand with position lock. */
+export function hasLockedPosition(project: Project, footprintIds: Iterable<string>): boolean {
+  const locked = new Set(project.stands.filter((s) => s.locked).map((s) => s.id));
+  if (locked.size === 0) return false;
+  const ids = new Set(footprintIds);
+  return project.footprints.some((f) => ids.has(f.id) && !!f.standId && locked.has(f.standId));
 }

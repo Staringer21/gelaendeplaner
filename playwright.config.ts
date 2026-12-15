@@ -16,5 +16,7 @@ export default defineConfig({
     command: `npm run dev -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/`,
     reuseExistingServer: !process.env.CI,
+    // In-browser test backend instead of Supabase (src/backend/fakeBackend.ts).
+    env: { VITE_BACKEND: 'fake' },
   },
 });

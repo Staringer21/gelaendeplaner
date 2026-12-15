@@ -1,11 +1,13 @@
 import { snapRadiusMetres } from '../../domain/config';
 import { chainOf, fenceIndex } from '../../domain/fences/chains';
 import { dragFreeEnd, dragKink, transformRuns, withGeometry, type RunGeometry } from '../../domain/fences/editing';
-import { runEnd } from '../../domain/fences/geometry';
+import { runEnd, runLength } from '../../domain/fences/geometry';
+import { fencesCrossingShape } from '../../domain/fences/crossings';
 import { fenceHandles, hitFence, hitHandle, runMidpoint, type FenceHandle } from '../../domain/fences/hit';
 import { overlaps } from '../../domain/geometry/polygons';
 import { add, bbox, degToRad, distance, length, rotate, sub } from '../../domain/geometry/vec';
 import { hitFootprints, projectShapeIndex, shapePolygon, type Shape } from '../../domain/footprints/shapes';
+import { hasLockedPosition } from '../../domain/stands/grouping';
 import { centroidOf, snapRotationDelta, snapShapes, transformShapes } from '../../domain/stands/snapping';
 import type { FenceRun, Placement, Project, Vec2 } from '../../domain/types';
 import { deleteSelection, duplicateSelection, setFenceGeometry, transformSelection } from '../../store/commands';
@@ -42,6 +44,8 @@ type State =
       moved: Shape[] | null;
       fencesMoved: Map<string, RunGeometry> | null;
       lines: [Vec2, Vec2][];
+      /** The selection contains a stand with position lock: it does not move. */
+      locked: boolean;
       /** Selection after a click without drag (an element of a selected fence, or removal). */
       onClick?: Target[];
     }
@@ -67,6 +71,7 @@ type State =
 
 const project = () => useProjectStore.getState().project;
 const targets = () => useSelection.getState().targets;
+const readOnly = () => useProjectStore.getState().readOnly;
 
 function selectedShapes(p: Project): Shape[] {
   const index = projectShapeIndex(p);
@@ -148,6 +153,7 @@ export class SelectTool implements Tool {
     }
     const t = targets();
     const multi = useSelection.getState().multi;
+    if (readOnly()) return 'Nur ansehen: Klick wählt aus und zeigt die Eigenschaften';
     if (t.length === 0) {
       return multi
         ? 'Mehrfachauswahl: Klick fügt hinzu oder entfernt · Ziehen auf freier Fläche wählt per Rahmen'
@@ -157,6 +163,10 @@ export class SelectTool implements Tool {
       return 'Ziehen verschiebt · Enden und Knicke ziehen ändert den Zaun · Klick auf ein Element wählt es · Entf löscht';
     }
     if (t.length === 1 && t[0]!.type === 'fenceElement') return 'Element: Eigenschaften rechts · Entf löscht den Abschnitt';
+    const p = project();
+    if (p && hasLockedPosition(p, selectedFootprintIds(p, t))) {
+      return 'Position gesperrt: Verschieben und Drehen sind aus · Entf löscht · Strg+D dupliziert';
+    }
     return 'Ziehen verschiebt · Griff dreht · R dreht 15° · Entf löscht · Strg+D dupliziert · Doppelklick wählt ein Zelt';
   }
 
@@ -166,14 +176,17 @@ export class SelectTool implements Tool {
     if (this.state.kind === 'rotating' || this.state.kind === 'fenceHandle') return 'grabbing';
     if (this.onHandle(p, e) || this.fenceHandleAt(p, e)) return 'grab';
     if (hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution)) return 'pointer';
-    return hitFootprints(p, e.coordinate).length ? 'move' : '';
+    const hit = hitFootprints(p, e.coordinate)[0];
+    if (!hit) return '';
+    return readOnly() || hasLockedPosition(p, [hit]) ? 'pointer' : 'move';
   }
 
-  /** Rotation handle above the selection, or null without selection. */
+  /** Rotation handle above the selection, or null without selection or with a locked stand. */
   private handle(p: Project, resolution: number): { at: Vec2; pivot: Vec2 } | null {
     const shapes = selectedShapes(p);
     const runs = selectedRuns(p);
     if (shapes.length === 0 && runs.length === 0) return null;
+    if (readOnly() || hasLockedPosition(p, shapes.map((s) => s.id))) return null;
     const L = p.settings.fenceElementLength;
     const fencePoints = runs.flatMap((r) => [r.start, runEnd(r, L)]);
     const pivot = shapes.length ? centroidOf(shapes) : centre(fencePoints);
@@ -197,6 +210,7 @@ export class SelectTool implements Tool {
 
   /** Ends and kinks of the selected fence chains (also of the chain of a selected element). */
   private fenceHandles(p: Project): FenceHandle[] {
+    if (readOnly()) return [];
     const ids = new Set(selectedRuns(p, true).map((r) => r.id));
     return ids.size ? fenceHandles(p, ids) : [];
   }
@@ -287,6 +301,7 @@ export class SelectTool implements Tool {
       moved: null,
       fencesMoved: null,
       lines: [],
+      locked: readOnly() || hasLockedPosition(p, selectedFootprintIds(p, targets())),
       ...(onClick ? { onClick } : {}),
     };
     this.env.render();
@@ -298,6 +313,7 @@ export class SelectTool implements Tool {
     if (!p) return;
     const s = this.state;
     if (s.kind === 'pressed') {
+      if (s.locked) return;
       const delta = sub(e.coordinate, s.start);
       if (!s.moved && !s.fencesMoved && length(delta) < DRAG_THRESHOLD_PX * e.resolution) return;
       const raw = transformShapes(s.originals, [0, 0], 0, delta);
@@ -432,6 +448,7 @@ export class SelectTool implements Tool {
       return true;
     }
     if (ids.length === 0 && runIds.length === 0) return false;
+    if (readOnly()) return false;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
       deleteSelection(ids, runIds);
@@ -442,6 +459,7 @@ export class SelectTool implements Tool {
     const runs = selectedRuns(p);
     if (shapes.length === 0 && runs.length === 0) return false;
     if (k === 'r' && !e.ctrl) {
+      if (hasLockedPosition(p, ids)) return true;
       const L = p.settings.fenceElementLength;
       const pivot = shapes.length ? centroidOf(shapes) : centre(runs.flatMap((r) => [r.start, runEnd(r, L)]));
       const angle = e.shift ? -ROTATE_STEP : ROTATE_STEP;
@@ -490,9 +508,9 @@ export class SelectTool implements Tool {
       const ids = new Set(shapes.map((x) => x.id));
       return shapes.map((sh) => ({
         corners: sh.corners,
-        conflict: index
-          .search(sh.bbox)
-          .some((n) => !ids.has(n.id) && overlaps(shapePolygon(sh), shapePolygon(n))),
+        conflict:
+          index.search(sh.bbox).some((n) => !ids.has(n.id) && overlaps(shapePolygon(sh), shapePolygon(n))) ||
+          fencesCrossingShape(sh, p.fences, L).length > 0,
       }));
     };
     const showFences = (originals: FenceRun[], changes: Map<string, RunGeometry> | null) => {
@@ -517,9 +535,10 @@ export class SelectTool implements Tool {
       if (s.changes) {
         const counts = [...s.changes.values()].map((g) => g.count);
         const total = counts.reduce((a, b) => a + b, 0);
+        const lengths = [...s.changes.values()].reduce((a, g) => a + runLength(g.count, L), 0);
         const text =
           counts.length === 1
-            ? `${total} ${total === 1 ? 'Element' : 'Elemente'} · ${formatFixed(total * L, 1)} m`
+            ? `${total} ${total === 1 ? 'Element' : 'Elemente'} · ${formatFixed(lengths, 2)} m`
             : `${counts.join(' + ')} Elemente`;
         pv.texts = [{ at: s.pointer, text }];
       }

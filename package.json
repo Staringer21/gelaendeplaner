@@ -13,6 +13,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "idb": "^8.0.4",
     "immer": "^11.2.14",
     "jsts": "^2.12.1",
@@ -24,6 +25,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",

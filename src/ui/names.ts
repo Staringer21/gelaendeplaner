@@ -27,6 +27,10 @@ export function issueText(project: Project, issue: Issue): string {
       return `Stand ${standName(stand)}: Zelte stehen nicht rechtwinklig zueinander`;
     case 'stand-unnamed':
       return `Stand ohne Namen (${issue.footprintIds.length} ${issue.footprintIds.length === 1 ? 'Zelt' : 'Zelte'})`;
+    case 'fence-crossing': {
+      const f = fp(issue.footprintIds[0]);
+      return `${f ? footprintName(project, f) : 'Objekt'} steht auf einem Zaun`;
+    }
     case 'fence-gap':
       return `Zaun: Lücke von ${formatDecimal(issue.value ?? 0, 2)} m an einem Stoß (ganze Elemente schließen nicht exakt)`;
   }

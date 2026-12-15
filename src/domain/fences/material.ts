@@ -1,18 +1,18 @@
 import type { FenceRun, FenceSide, Project } from '../types';
+import { runLength } from './geometry';
 import { chainRuns, fenceChains, fenceIndex, type FenceChain } from './chains';
 
 export interface FenceMaterial {
   elements: number;
-  /** Metres: elements · element length. */
+  /** Metres along the fence: (n − 1) · 3.55 m + 3.50 m per run. */
   length: number;
+  /** Feet (a foot is the weighted base; "Fuß" and "Gewicht" are the same thing). */
   feet: number;
-  /** One weight per foot. */
-  weights: number;
   clamps: number;
   rollers: number;
 }
 
-export const NO_MATERIAL: FenceMaterial = { elements: 0, length: 0, feet: 0, weights: 0, clamps: 0, rollers: 0 };
+export const NO_MATERIAL: FenceMaterial = { elements: 0, length: 0, feet: 0, clamps: 0, rollers: 0 };
 
 const hasRoller = (run: FenceRun, elementIndex: number, side: FenceSide) =>
   run.rollers.some((r) => r.elementIndex === elementIndex && r.side === side);
@@ -51,7 +51,7 @@ export function runMaterial(run: FenceRun, elementLength: number, prev?: FenceRu
 
   if (!continued) feet += hasRoller(run, n - 1, 'end') ? 0 : 1;
 
-  return { elements: n, length: n * elementLength, feet, weights: feet, clamps, rollers: rollerCount(run) };
+  return { elements: n, length: runLength(n, elementLength), feet, clamps, rollers: rollerCount(run) };
 }
 
 export function sumMaterial(list: FenceMaterial[]): FenceMaterial {
@@ -60,7 +60,6 @@ export function sumMaterial(list: FenceMaterial[]): FenceMaterial {
       elements: s.elements + m.elements,
       length: s.length + m.length,
       feet: s.feet + m.feet,
-      weights: s.weights + m.weights,
       clamps: s.clamps + m.clamps,
       rollers: s.rollers + m.rollers,
     }),

@@ -72,7 +72,7 @@ describe('applyJoin', () => {
     const next = produce(p, (d) => {
       applyJoin(d, r.plan, 'S');
     });
-    expect(next.stands).toEqual([{ id: 'S', kind: 'stand', footprintIds: ['a', 'b'], referenceFootprintId: 'b' }]);
+    expect(next.stands).toEqual([{ id: 'S', kind: 'stand', footprintIds: ['a', 'b'], referenceFootprintId: 'b', color: '#e07a5f' }]);
     expect(next.footprints.map((f) => f.standId)).toEqual(['S', 'S']);
   });
 
@@ -106,8 +106,8 @@ describe('applyDetach', () => {
       applyDetach(d, ['b'], ids());
     });
     expect(next.stands).toEqual([
-      { id: 's', kind: 'stand', name: 'Markt', footprintIds: ['c', 'd'], referenceFootprintId: 'c' },
-      { id: 'new1', kind: 'stand', footprintIds: ['a'], referenceFootprintId: 'a' },
+      { id: 's', kind: 'stand', name: 'Markt', footprintIds: ['c', 'd'], referenceFootprintId: 'c', color: '#e07a5f' },
+      { id: 'new1', kind: 'stand', footprintIds: ['a'], referenceFootprintId: 'a', color: '#3d85c6' },
     ]);
     expect(next.footprints.find((f) => f.id === 'b')!.standId).toBeUndefined();
     expect(next.footprints.find((f) => f.id === 'a')!.standId).toBe('new1');

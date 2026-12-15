@@ -52,3 +52,18 @@ describe('migrateDocument', () => {
     for (let v = 1; v < SCHEMA_VERSION; v++) expect(MIGRATIONS[v]).toBeTypeOf('function');
   });
 });
+
+describe('migration 1 → 2', () => {
+  it('gives every stand a distinct palette colour and keeps valid ones', () => {
+    const doc = MIGRATIONS[1]!({
+      schemaVersion: 1,
+      stands: [{ id: 'a' }, { id: 'b', color: '#123456' }, { id: 'c', color: 'rot' }],
+    });
+    const stands = doc.stands as { id: string; color: string }[];
+    expect(doc.schemaVersion).toBe(2);
+    expect(stands[1]!.color).toBe('#123456');
+    expect(stands[0]!.color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(stands[2]!.color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(stands[2]!.color).not.toBe(stands[0]!.color);
+  });
+});

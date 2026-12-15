@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { makeShape } from '../footprints/shapes';
 import { createEmptyProject } from '../project';
+import { tent } from '../testUtils';
+import { validateProject } from '../validation';
+import { fenceCrossings, segmentCrossesShape } from './crossings';
 import type { FenceRoller, FenceRun, Project, Vec2 } from '../types';
 import { chainOf, fenceChains, fenceGaps, fenceJoints, freeEnds, nearestFreeEnd } from './chains';
 import { addRun, copyRuns, deleteRuns, dragFreeEnd, dragKink, reverseChain, setRoller } from './editing';
-import { elementBoundaries, elementCount, runEnd, runTowards } from './geometry';
+import { elementCount, elementSegments, footPoints, runEnd, runLength, runTowards } from './geometry';
 import { fenceHandles, hitFence } from './hit';
 import { chainMaterial, fenceMaterial, runMaterial } from './material';
 
@@ -54,34 +58,46 @@ describe('fence geometry', () => {
     expect(elementCount(0, L)).toBe(1);
     expect(elementCount(1, L)).toBe(1);
     expect(elementCount(42.8, L)).toBe(12);
-    expect(elementCount(43.8, L)).toBe(13); // nearer to 13 than to 12 elements
+    expect(elementCount(44.5, L)).toBe(13); // nearer to 13 elements (46,10 m) than to 12 (42,55 m)
   });
 
-  it('puts the end exactly at start + count · 3.5 m in pointer direction', () => {
+  it('takes 3.55 m per element and 3.50 m for the last one', () => {
+    expect(runLength(1, L)).toBeCloseTo(3.5, 12);
+    expect(runLength(12, L)).toBeCloseTo(42.55, 12);
+  });
+
+  it('puts the end exactly at start + run length in pointer direction', () => {
     const t = runTowards([0, 0], [30, 30], L);
     expect(t.count).toBe(12);
-    close(t.end, [42 * Math.SQRT1_2, 42 * Math.SQRT1_2]);
-    expect(t.rest).toBeCloseTo(Math.hypot(30, 30) - 42, 9);
+    close(t.end, [42.55 * Math.SQRT1_2, 42.55 * Math.SQRT1_2]);
+    expect(t.rest).toBeCloseTo(Math.hypot(30, 30) - 42.55, 9);
   });
 
   it('snaps the direction to 15° steps with Shift', () => {
     const t = runTowards([0, 0], [10, 1], L, 15 * DEG);
     expect(t.direction).toBe(0);
     expect(t.count).toBe(3);
-    close(t.end, [10.5, 0]);
+    close(t.end, [10.6, 0]);
   });
 
-  it('lists the element boundaries', () => {
-    const b = elementBoundaries(run('a', [0, 0], 90, 2), L);
-    expect(b).toHaveLength(3);
-    close(b[2]!, [0, 7]);
+  it('lists elements with 5 cm play and the feet in the middle of each joint', () => {
+    const r = run('a', [0, 0], 90, 2);
+    const seg = elementSegments(r, L);
+    close(seg[1]![0], [0, 3.55]);
+    close(seg[1]![1], [0, 7.05]);
+    const feet = footPoints(r, L);
+    expect(feet).toHaveLength(3);
+    close(feet[1]!, [0, 3.525]);
+    close(feet[2]!, [0, 7.05]);
   });
 });
 
 describe('fence material', () => {
   it('counts a single run: n + 1 feet, n − 1 clamps', () => {
-    expect(runMaterial(run('a', [0, 0], 0, 1), L)).toEqual({ elements: 1, length: 3.5, feet: 2, weights: 2, clamps: 0, rollers: 0 });
-    expect(runMaterial(run('a', [0, 0], 0, 12), L)).toMatchObject({ elements: 12, length: 42, feet: 13, weights: 13, clamps: 11 });
+    expect(runMaterial(run('a', [0, 0], 0, 1), L)).toEqual({ elements: 1, length: 3.5, feet: 2, clamps: 0, rollers: 0 });
+    const m = runMaterial(run('a', [0, 0], 0, 12), L);
+    expect(m).toMatchObject({ elements: 12, feet: 13, clamps: 11 });
+    expect(m.length).toBeCloseTo(42.55, 9);
   });
 
   it('shares the foot at a kink and clamps there', () => {
@@ -91,7 +107,7 @@ describe('fence material', () => {
       [35, 0],
       [35, 21],
     ]);
-    expect(fenceMaterial(p).total).toMatchObject({ elements: 16, feet: 17, weights: 17, clamps: 15 });
+    expect(fenceMaterial(p).total).toMatchObject({ elements: 16, feet: 17, clamps: 15 });
   });
 
   it('has as many feet and clamps as elements in a ring', () => {
@@ -115,7 +131,7 @@ describe('fence material', () => {
 
   it('drops foot and weight for a wheel at a free end', () => {
     const r = run('a', [0, 0], 0, 3, { rollers: [roller(0, 'start')] });
-    expect(runMaterial(r, L)).toMatchObject({ feet: 3, weights: 3, clamps: 2, rollers: 1 });
+    expect(runMaterial(r, L)).toMatchObject({ feet: 3, clamps: 2, rollers: 1 });
     const e = run('a', [0, 0], 0, 3, { rollers: [roller(2, 'end')] });
     expect(runMaterial(e, L)).toMatchObject({ feet: 3, clamps: 2, rollers: 1 });
   });
@@ -188,7 +204,8 @@ describe('fence material', () => {
     );
     const m = fenceMaterial(p);
     expect(m.chains.map((c) => c.material.elements)).toEqual([2, 1]);
-    expect(m.total).toMatchObject({ elements: 3, feet: 5, clamps: 1, length: 10.5 });
+    expect(m.total).toMatchObject({ elements: 3, feet: 5, clamps: 1 });
+    expect(m.total.length).toBeCloseTo(10.55, 9);
   });
 });
 
@@ -239,7 +256,7 @@ describe('fence chains', () => {
     const chain = chainOf(p, 'n')!;
     expect(chain.runIds).toEqual(['r2', 'r1', 'n']);
     const r1 = p.fences.find((r) => r.id === 'r1')!;
-    close(r1.start, [7, 0]);
+    close(r1.start, [7.05, 0]);
     close(runEnd(r1, L), [0, 0]);
     expect(fenceMaterial(p).total).toMatchObject({ elements: 6, feet: 7, clamps: 5 });
   });
@@ -327,8 +344,8 @@ describe('fence editing', () => {
     const r = run('a', [0, 0], 0, 2, { rollers: [roller(1, 'end')] });
     const g = dragFreeEnd(r, 'start', [-7, 0], L);
     expect(g.count).toBe(4);
-    close(runEnd(g, L), [7, 0]);
-    close(g.start, [-7, 0]);
+    close(runEnd(g, L), [7.05, 0]);
+    close(g.start, [-7.1, 0]);
     expect(g.rollers).toEqual([roller(3, 'end')]);
   });
 
@@ -368,5 +385,23 @@ describe('fence editing', () => {
       [7, 0],
     ]);
     expect(chainMaterial(p, fenceChains(p)[0]!)).toMatchObject({ elements: 2, feet: 3, clamps: 1 });
+  });
+});
+
+describe('tents on fences', () => {
+  it('flags tents a fence runs through, but not tents touching it', () => {
+    const p = projectWithFences(run('f', [-10, 1.5], 0, 6));
+    p.footprints = [tent(0, 0, { id: 'on' }), tent(0, 3, { id: 'touch' }), tent(0, 10, { id: 'far' })];
+    // Along y = 1.5 the fence only touches the shared edge of "on" and "touch".
+    expect(fenceCrossings(p)).toEqual([]);
+    p.fences = [run('g', [-10, 0.5], 0, 6)];
+    expect(fenceCrossings(p)).toEqual([['on', 'g']]);
+    expect(validateProject(p).map((i) => [i.code, i.level])).toEqual([['fence-crossing', 'error']]);
+  });
+
+  it('detects a rotated tent crossed diagonally', () => {
+    const s = makeShape('t', { center: [0, 0], rotation: 45 * DEG }, 3, 3);
+    expect(segmentCrossesShape([-5, -5], [5, 5], s)).toBe(true);
+    expect(segmentCrossesShape([-5, 3], [5, 3], s)).toBe(false);
   });
 });

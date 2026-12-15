@@ -631,3 +631,85 @@ button.primary {
   flex: 1;
   min-width: 0;
 }
+
+/* Stage 4 changes: stand colours */
+.color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 0.3);
+  border-radius: 3px;
+}
+
+.color-swatch.is-active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.color-picker input[type='color'] {
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  border: none;
+}
+
+/* Stage 4: cloud */
+.read-only-guard {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cloud-bar {
+  align-items: center;
+}
+
+.cloud-badge {
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cloud-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.account-button {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog h3 {
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+
+.project-list li {
+  grid-template-columns: 1fr repeat(4, auto);
+}
+
+.members-list li {
+  grid-template-columns: 1fr auto auto;
+}
+
+.project-list-meta {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}

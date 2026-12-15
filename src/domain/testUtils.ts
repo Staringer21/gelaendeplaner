@@ -22,7 +22,7 @@ export function tent(
 }
 
 export function stand(id: string, footprintIds: string[], name?: string): Stand {
-  return { id, kind: 'stand', footprintIds, referenceFootprintId: footprintIds[0]!, ...(name ? { name } : {}) };
+  return { id, kind: 'stand', footprintIds, referenceFootprintId: footprintIds[0]!, color: '#e07a5f', ...(name ? { name } : {}) };
 }
 
 /** Project with the given footprints and stands; footprint standIds are set from the stands. */

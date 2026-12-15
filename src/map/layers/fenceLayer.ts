@@ -4,7 +4,7 @@ import MultiPoint from 'ol/geom/MultiPoint';
 import Point from 'ol/geom/Point';
 import type VectorSource from 'ol/source/Vector';
 import { Circle as CircleStyle, Fill, RegularShape, Stroke, Style, Text } from 'ol/style';
-import { elementBoundaries } from '../../domain/fences/geometry';
+import { elementSegments, footPoints } from '../../domain/fences/geometry';
 import type { FenceJoint } from '../../domain/fences/chains';
 import type { FenceRun, Vec2 } from '../../domain/types';
 import { formatDecimal } from '../../ui/names';
@@ -101,21 +101,21 @@ export function fenceFeatures(runs: readonly FenceRun[], elementLength: number, 
     const selected = !!opts.selected?.has(run.id);
     const faded = !!opts.faded?.has(run.id);
     const color = opts.color ?? (selected ? SELECTION_COLOR : FENCE_COLOR);
-    const points = elementBoundaries(run, elementLength);
+    const segments = elementSegments(run, elementLength);
     const movable = new Map(run.rollers.map((r) => [r.elementIndex, r.side]));
     for (let i = 0; i < run.count; i++) {
-      const f = new Feature(new LineString([points[i]!, points[i + 1]!]));
+      const f = new Feature(new LineString(segments[i]!));
       const highlighted = opts.element?.runId === run.id && opts.element.index === i;
       f.setStyle(lineStyles(color, movable.has(i), faded, highlighted));
       features.push(f);
     }
     if (faded) continue;
-    const ticks = new Feature(new MultiPoint(points));
+    const ticks = new Feature(new MultiPoint(footPoints(run, elementLength)));
     ticks.setStyle(tickStyle(color, run.direction));
     features.push(ticks);
     for (const [i, side] of movable) {
       if (i >= run.count) continue;
-      const at = side === 'start' ? points[i]! : points[i + 1]!;
+      const at = side === 'start' ? segments[i]![0] : segments[i]![1];
       const w = new Feature(new Point(at));
       w.setStyle(wheelStyle(color, run.direction));
       features.push(w);

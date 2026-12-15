@@ -12,6 +12,12 @@ export const TOLERANCES = {
   angleSnapDeg: 8,
 } as const;
 
+/**
+ * Play between two fence elements at a shared foot (metres). An element is 3.50 m long and takes
+ * 3.55 m of the raster; the last element of a run takes its bare 3.50 m (stage 4 decision).
+ */
+export const FENCE_JOINT_PLAY = 0.05;
+
 /** Default project settings. */
 export const DEFAULTS = {
   fenceElementLength: 3.5,

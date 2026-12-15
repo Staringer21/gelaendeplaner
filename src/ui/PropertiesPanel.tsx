@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { entryOf, footprintSize, hasIndividualSize, SIZE_LIMITS } from '../domain/catalog/footprints';
 import { chainOf, chainRuns, fenceGaps, type FenceChain } from '../domain/fences/chains';
+import { runLength } from '../domain/fences/geometry';
 import { chainMaterial } from '../domain/fences/material';
 import { projectShapeIndex, type Shape } from '../domain/footprints/shapes';
 import { degToRad, normalizeAngle, radToDeg } from '../domain/geometry/vec';
 import { SCHEMA_VERSION } from '../domain/project';
+import { STAND_PALETTE } from '../domain/stands/colors';
 import { checkJoin, standArea, standShapes, type JoinProblem } from '../domain/stands/grouping';
 import { centroidOf, transformShapes } from '../domain/stands/snapping';
 import type { FenceSide, Footprint, Placement, Project, Stand } from '../domain/types';
@@ -16,6 +18,8 @@ import {
   joinStand,
   renameStand,
   setFenceRoller,
+  setStandColor,
+  setStandLocked,
   setFootprintLabel,
   setFootprintSize,
   setPlacements,
@@ -44,7 +48,7 @@ function rotateTo(shapes: Shape[], reference: Shape, targetDeg: number): Map<str
   return new Map(transformShapes(shapes, pivot, delta, [0, 0]).map((s) => [s.id, s.placement]));
 }
 
-function RotationInput({ shapes, reference }: { shapes: Shape[]; reference: Shape }) {
+function RotationInput({ shapes, reference, locked }: { shapes: Shape[]; reference: Shape; locked?: boolean }) {
   const value = rotationText(reference.placement.rotation);
   return (
     <CommitInput
@@ -52,6 +56,8 @@ function RotationInput({ shapes, reference }: { shapes: Shape[]; reference: Shap
       label="Drehung in Grad"
       inputMode="decimal"
       value={value}
+      disabled={locked}
+      title={locked ? 'Position des Stands ist gesperrt' : undefined}
       onCommit={(t) => {
         const deg = parseDecimal(t);
         if (!Number.isFinite(deg)) return false;
@@ -156,7 +162,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
         </dd>
         <dt>Drehung (°)</dt>
         <dd>
-          <RotationInput shapes={[shape]} reference={shape} />
+          <RotationInput shapes={[shape]} reference={shape} locked={!!stand?.locked} />
         </dd>
         <dt>Mittelpunkt</dt>
         <dd data-testid="props-center">{formatCoordinate(fp.placement.center)}</dd>
@@ -220,6 +226,17 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             onCommit={(t) => renameStand(stand.id, t)}
           />
         </dd>
+        <dt>Farbe</dt>
+        <dd>
+          <StandColorPicker stand={stand} />
+        </dd>
+        <dt>Position</dt>
+        <dd>
+          <label className="checkbox">
+            <input type="checkbox" checked={!!stand.locked} onChange={(e) => setStandLocked(stand.id, e.target.checked)} />
+            gesperrt (nicht verschieben/drehen)
+          </label>
+        </dd>
         <dt>Zelte</dt>
         <dd>
           {[...counts].map(([name, n]) => (
@@ -234,7 +251,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
           <>
             <dt>Drehung (°)</dt>
             <dd>
-              <RotationInput shapes={shapes} reference={reference} />
+              <RotationInput shapes={shapes} reference={reference} locked={!!stand.locked} />
             </dd>
           </>
         )}
@@ -252,6 +269,31 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
         </button>
       </div>
     </>
+  );
+}
+
+/** Palette swatches plus a free colour field. */
+function StandColorPicker({ stand }: { stand: Stand }) {
+  return (
+    <div className="color-picker" role="group" aria-label="Standfarbe">
+      {STAND_PALETTE.map((c) => (
+        <button
+          key={c}
+          type="button"
+          className={`color-swatch${stand.color.toLowerCase() === c ? ' is-active' : ''}`}
+          style={{ background: c }}
+          aria-label={`Farbe ${c}`}
+          aria-pressed={stand.color.toLowerCase() === c}
+          onClick={() => setStandColor(stand.id, c)}
+        />
+      ))}
+      <input
+        type="color"
+        aria-label="Eigene Standfarbe"
+        value={stand.color}
+        onChange={(e) => setStandColor(stand.id, e.target.value)}
+      />
+    </div>
   );
 }
 
@@ -411,7 +453,7 @@ function FenceElementProps({ project, target }: { project: Project; target: Extr
         </dd>
         <dt>Abschnitt</dt>
         <dd>
-          {runIndex + 1} von {runs.length} ({run.count} × {formatFixed(L, 1)} m)
+          {runIndex + 1} von {runs.length} ({run.count} {run.count === 1 ? 'Element' : 'Elemente'}, {formatFixed(runLength(run.count, L), 2)} m)
         </dd>
         <dt>Beweglich</dt>
         <dd data-testid="fence-element-roller">{roller ? `ja, Rolle am ${SIDE_TEXT[roller.side]}` : 'nein'}</dd>

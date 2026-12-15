@@ -4,13 +4,12 @@ import { useTools } from '../map/tools/toolStore';
 import { useProjectStore } from '../store/projectStore';
 import { formatDecimal, formatFixed } from './names';
 
-/** Material list of fences: elements, length, feet, weights, clamps, wheels. */
+/** Material list of fences: elements, length, feet, clamps, wheels. */
 export function MaterialTable({ material, testId }: { material: FenceMaterial; testId?: string }) {
   const rows: [string, string][] = [
     ['Elemente', String(material.elements)],
-    ['Länge', `${formatFixed(material.length, 1)} m`],
+    ['Länge', `${formatFixed(material.length, 2)} m`],
     ['Füße', String(material.feet)],
-    ['Gewichte', String(material.weights)],
     ['Schellen', String(material.clamps)],
     ['Rollen', String(material.rollers)],
   ];

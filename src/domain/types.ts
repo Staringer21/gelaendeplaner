@@ -1,7 +1,7 @@
 /**
  * Project data model (see docs/PLAN.md, "Datenmodell").
  *
- * Only source data lives here. Polygons, lengths, loads, feet/weights/clamps are derived on demand.
+ * Only source data lives here. Polygons, lengths, loads, feet/clamps are derived on demand.
  * Any change to these types needs a new schema version and a migration in src/io/migrations.ts.
  */
 
@@ -127,6 +127,10 @@ export interface Stand {
   footprintIds: string[];
   /** Defines the stand's local frame. */
   referenceFootprintId: string;
+  /** Fill colour of all its tents (#rrggbb). Added in schema 2. */
+  color: string;
+  /** Position lock: the stand cannot be moved or rotated. Added in schema 2. */
+  locked?: boolean;
 }
 
 export interface ItemInstance {

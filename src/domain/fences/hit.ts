@@ -1,7 +1,7 @@
 import { distance } from '../geometry/vec';
 import type { FenceRun, FenceSide, Project, Vec2 } from '../types';
 import { fenceJoints, freeEnds } from './chains';
-import { closestOnSegment, runEnd } from './geometry';
+import { closestOnSegment, elementPitch, runEnd, runLength } from './geometry';
 
 export interface FenceHit {
   runId: string;
@@ -18,9 +18,11 @@ export function hitFence(project: Pick<Project, 'fences' | 'settings'>, point: V
   for (const run of project.fences) {
     const c = closestOnSegment(point, run.start, runEnd(run, L));
     if (c.dist > tolerance || (best && c.dist >= best.dist)) continue;
-    const along = c.t * run.count;
-    const elementIndex = Math.min(run.count - 1, Math.floor(along));
-    best = { runId: run.id, elementIndex, side: along - elementIndex < 0.5 ? 'start' : 'end', dist: c.dist };
+    const along = c.t * runLength(run.count, L);
+    const pitch = elementPitch(L);
+    const elementIndex = Math.min(run.count - 1, Math.floor(along / pitch));
+    const within = along - elementIndex * pitch;
+    best = { runId: run.id, elementIndex, side: within < L / 2 ? 'start' : 'end', dist: c.dist };
   }
   return best;
 }

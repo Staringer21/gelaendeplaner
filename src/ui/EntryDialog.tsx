@@ -130,10 +130,12 @@ export function EntryDialog({ entry, onClose }: { entry?: FootprintCatalogEntry;
                 Tiefe (m)
                 <input inputMode="decimal" value={depth} onChange={(e) => setDepth(e.target.value)} />
               </label>
-              <label>
-                Farbe
-                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-              </label>
+              {kind === 'pitch' && (
+                <label>
+                  Farbe
+                  <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+                </label>
+              )}
             </div>
             {problems.length > 0 && (
               <ul className="form-errors" role="alert">

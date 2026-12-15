@@ -61,7 +61,7 @@ describe('footprint commands', () => {
     const b = placeFootprint('builtin:tent-3x3', at(3))!;
     const s = joinStand([a, b])!;
     renameStand(s, '  Waffeln ');
-    expect(p().stands).toEqual([{ id: s, kind: 'stand', footprintIds: [a, b], referenceFootprintId: a, name: 'Waffeln' }]);
+    expect(p().stands).toEqual([{ id: s, kind: 'stand', footprintIds: [a, b], referenceFootprintId: a, name: 'Waffeln', color: '#e07a5f' }]);
     detachFromStand([b]);
     expect(p().stands[0]!.footprintIds).toEqual([a]);
     expect(p().footprints[1]!.standId).toBeUndefined();

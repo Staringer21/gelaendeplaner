@@ -7,6 +7,7 @@ import { Fill, Stroke, Style, Text } from 'ol/style';
 import type { FeatureLike } from 'ol/Feature';
 import { entryOf } from '../../domain/catalog/footprints';
 import { projectShapeIndex } from '../../domain/footprints/shapes';
+import { LOOSE_TENT_COLOR } from '../../domain/stands/colors';
 import { standShapes } from '../../domain/stands/grouping';
 import { unionOutline } from '../../domain/stands/outline';
 import { centroidOf } from '../../domain/stands/snapping';
@@ -122,6 +123,7 @@ export class FootprintRenderer {
 
   sync(project: Project, state: RenderState) {
     const index = projectShapeIndex(project);
+    const standsById = new Map(project.stands.map((s) => [s.id, s]));
     const seen = new Set<string>();
 
     for (const fp of project.footprints) {
@@ -141,7 +143,8 @@ export class FootprintRenderer {
         item.key = key;
       }
       const f = item.feature;
-      setIfChanged(f, 'color', entry.color);
+      const stand = fp.standId ? standsById.get(fp.standId) : undefined;
+      setIfChanged(f, 'color', fp.kind === 'tent' ? (stand?.color ?? LOOSE_TENT_COLOR) : entry.color);
       // Only pitches show a label (operator); tents have none (stage 3).
       setIfChanged(f, 'label', fp.kind === 'pitch' ? fp.label : undefined);
       setIfChanged(f, 'conflict', state.conflicts.has(fp.id));
@@ -177,7 +180,7 @@ export class FootprintRenderer {
         }
       }
       setIfChanged(item!.outline, 'selected', state.selectedStands.has(stand.id));
-      setIfChanged(item!.label, 'name', stand.name ?? '');
+      setIfChanged(item!.label, 'name', stand.locked ? `🔒 ${stand.name ?? ''}`.trim() : (stand.name ?? ''));
     }
     for (const [id, item] of this.stands) {
       if (seenStands.has(id)) continue;

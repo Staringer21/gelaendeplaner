@@ -4,6 +4,7 @@ import { overlaps } from '../../domain/geometry/polygons';
 import { degToRad } from '../../domain/geometry/vec';
 import { makeShape, projectShapeIndex, shapePolygon, type Shape } from '../../domain/footprints/shapes';
 import { snapShapes } from '../../domain/stands/snapping';
+import { fencesCrossingShape } from '../../domain/fences/crossings';
 import type { Vec2 } from '../../domain/types';
 import { placeFootprint } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
@@ -58,7 +59,9 @@ export class PlaceTool implements Tool {
       ? { shapes: [raw], lines: [] as [Vec2, Vec2][] }
       : snapShapes({ moving: [raw], index, radius: snapRadiusMetres(e.resolution), allowRotation: true });
     const shape = result.shapes[0]!;
-    const conflict = index.search(shape.bbox).some((n) => overlaps(shapePolygon(shape), shapePolygon(n)));
+    const conflict =
+      index.search(shape.bbox).some((n) => overlaps(shapePolygon(shape), shapePolygon(n))) ||
+      fencesCrossingShape(shape, p.fences, p.settings.fenceElementLength).length > 0;
     this.current = { shape, lines: result.lines, conflict };
   }
 

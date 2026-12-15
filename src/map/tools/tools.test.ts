@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createEmptyProject } from '../../domain/project';
 import { DEG } from '../../domain/testUtils';
 import type { Vec2 } from '../../domain/types';
-import { joinStand, placeFootprint, renameStand } from '../../store/commands';
+import { joinStand, placeFootprint, renameStand, setStandLocked } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import { useSelection } from '../../store/selection';
 import { useAttachSuggestion } from '../../store/suggestion';
@@ -173,6 +173,24 @@ describe('SelectTool', () => {
     expect(useSelection.getState().targets).toEqual([{ type: 'stand', id: s }]);
   });
 
+  it('neither moves nor rotates a stand with position lock', () => {
+    const { s } = standOfTwo();
+    setStandLocked(s, true);
+    const tool = new SelectTool(env);
+    click(tool, ptr(0, 0));
+    expect(tool.preview(RES).handle).toBeUndefined();
+    const rev = useProjectStore.getState().revision;
+    tool.down(ptr(0, 0));
+    tool.drag(ptr(10, 0));
+    tool.up(ptr(10, 0));
+    tool.key(key('r'));
+    expect(useProjectStore.getState().revision).toBe(rev);
+    expect(centers()).toEqual([
+      [0, 0],
+      [3, 0],
+    ]);
+  });
+
   it('rotates with the handle around the centre', () => {
     placeFootprint('builtin:tent-6x3', { center: [0, 0], rotation: 0 });
     const tool = new SelectTool(env);
@@ -208,8 +226,8 @@ describe('FenceTool', () => {
     const tool = new FenceTool(env);
     const before = useProjectStore.getState().history.past.length;
     click(tool, ptr(0, 0));
-    tool.move(ptr(42.8, 0.1));
-    expect(tool.preview().texts[0]!.text).toBe('12 Elemente · 42,0 m · Maus +0,8 m');
+    tool.move(ptr(43.15, 0));
+    expect(tool.preview().texts[0]!.text).toBe('12 Elemente · 42,55 m · Maus +0,6 m');
     click(tool, ptr(42.8, 0.1));
     click(tool, ptr(42, 10.6));
     tool.key(key('Enter'));
@@ -311,7 +329,7 @@ describe('SelectTool with fences', () => {
     tool.drag(ptr(10.5, 0));
     tool.up(ptr(10.5, 0));
     expect(p().fences[0]!.count).toBe(3);
-    expect(p().fences[1]!.start[0]).toBeCloseTo(10.5, 9);
+    expect(p().fences[1]!.start[0]).toBeCloseTo(10.6, 9);
   });
 
   it('moves a whole chain and deletes it', () => {

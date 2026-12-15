@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION } from '../domain/project';
+import { isColor, nextStandColor } from '../domain/stands/colors';
 
 export type RawDocument = Record<string, unknown>;
 
@@ -9,7 +10,16 @@ export type Migration = (doc: RawDocument) => RawDocument;
  * Migration chain. Add an entry for every schema change, keyed by the version it upgrades from:
  *   1: (doc) => ({ ...doc, schemaVersion: 2, newField: ... }),
  */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  // Schema 2 (stage 4 changes): stands get a colour (tents are grey unless in a stand) and an
+  // optional position lock.
+  1: (doc) => {
+    const stands: { color: string }[] = [];
+    const raw = Array.isArray(doc.stands) ? (doc.stands as RawDocument[]) : [];
+    for (const s of raw) stands.push({ ...s, color: isColor(s.color) ? s.color : nextStandColor(stands) } as { color: string });
+    return { ...doc, schemaVersion: 2, stands };
+  },
+};
 
 export type MigrationErrorReason = 'missing-version' | 'newer-version' | 'missing-migration';
 

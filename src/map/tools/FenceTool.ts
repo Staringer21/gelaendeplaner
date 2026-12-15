@@ -1,6 +1,6 @@
 import { snapRadiusMetres } from '../../domain/config';
 import { chainOf, fenceIndex, freeEnds, nearestFreeEnd, type FenceEndRef, type FreeEnd } from '../../domain/fences/chains';
-import { runTowards, type RunTowards } from '../../domain/fences/geometry';
+import { runLength, runTowards, type RunTowards } from '../../domain/fences/geometry';
 import { degToRad, distance } from '../../domain/geometry/vec';
 import type { Vec2 } from '../../domain/types';
 import { addFenceRun } from '../../store/commands';
@@ -181,7 +181,7 @@ export class FenceTool implements Tool {
         runs: [{ id: 'preview', start: s.kind === 'drawing' ? s.start : [0, 0], direction: r.run.direction, count: r.run.count, rollers: [] }],
         elementLength: L,
       };
-      const parts = [elementsText(r.run.count), `${formatFixed(r.run.count * L, 1)} m`];
+      const parts = [elementsText(r.run.count), `${formatFixed(runLength(r.run.count, L), 2)} m`];
       parts.push(r.target ? 'schließt an' : `Maus ${signed(r.run.rest)} m`);
       pv.texts = [{ at: e.coordinate, text: parts.join(' · ') }];
     }

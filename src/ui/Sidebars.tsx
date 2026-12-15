@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useProjectStore } from '../store/projectStore';
 import { CatalogPanel } from './CatalogPanel';
 import { FencePanel } from './FencePanel';
 import { LayerSwitcher } from './LayerSwitcher';
@@ -22,6 +23,7 @@ type TabId = (typeof TABS)[number][0];
 
 export function LeftSidebar() {
   const [tab, setTab] = useState<TabId>('footprints');
+  const readOnly = useProjectStore((s) => s.readOnly);
   return (
     <aside className="sidebar sidebar--left">
       <section className="panel" aria-label="Kataloge und Werkzeuge">
@@ -44,7 +46,9 @@ export function LeftSidebar() {
             </button>
           ))}
         </div>
-        {tab === 'footprints' ? <CatalogPanel /> : <FencePanel />}
+        <fieldset className="read-only-guard" disabled={readOnly}>
+          {tab === 'footprints' ? <CatalogPanel /> : <FencePanel />}
+        </fieldset>
       </section>
       <LayerSwitcher />
     </aside>
@@ -52,9 +56,12 @@ export function LeftSidebar() {
 }
 
 export function RightSidebar() {
+  const readOnly = useProjectStore((s) => s.readOnly);
   return (
     <aside className="sidebar sidebar--right">
-      <PropertiesPanel />
+      <fieldset className="read-only-guard" disabled={readOnly}>
+        <PropertiesPanel />
+      </fieldset>
       <ValidationPanel />
     </aside>
   );

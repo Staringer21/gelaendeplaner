@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useProjectStore } from '../../store/projectStore';
 import { useAttachSuggestion } from '../../store/suggestion';
 import { FenceTool } from './FenceTool';
 import { PlaceTool } from './PlaceTool';
@@ -39,3 +40,10 @@ export const useTools = create<ToolState>()((set, get) => ({
     set((s) => ({ tool: new FenceTool(env), placeEntryId: null, version: s.version + 1 }));
   },
 }));
+
+// Read-only (viewing a cloud project): only selecting; redraw handles and hints on change.
+useProjectStore.subscribe((state, prev) => {
+  if (state.readOnly === prev.readOnly) return;
+  if (state.readOnly && !(useTools.getState().tool instanceof SelectTool)) useTools.getState().select();
+  else env.render();
+});

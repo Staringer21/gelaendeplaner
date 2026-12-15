@@ -17,9 +17,10 @@ npm run build      # Produktions-Build nach dist/
 
 Jeder Push auf `main` baut, testet und veröffentlicht die App über GitHub Actions auf GitHub Pages.
 Einmalig im Repository unter *Settings → Pages → Build and deployment → Source* „GitHub Actions“ wählen.
+Für die Cloud die Repository-Variablen `SUPABASE_URL` und `SUPABASE_KEY` setzen (siehe [docs/SUPABASE.md](docs/SUPABASE.md)).
 
 ## Daten und Lizenzen
 
 - Luftbild: © LGL-BW, [Datenlizenz Deutschland – Namensnennung – Version 2.0](https://www.govdata.de/dl-de/by-2-0), www.lgl-bw.de
 - Ersatzkarte: © OpenStreetMap-Mitwirkende
-- Projekte liegen bis Etappe 4 nur im Browser (IndexedDB). Sicherung über „Als Datei sichern“ (`.festplan.json`).
+- Projekte liegen im Browser (IndexedDB) oder, nach Anmeldung, in Supabase (Einrichtung: [docs/SUPABASE.md](docs/SUPABASE.md)). Sicherung über „Als Datei sichern“ (`.festplan.json`).

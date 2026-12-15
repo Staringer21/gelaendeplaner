@@ -2,7 +2,7 @@ import { DEFAULTS } from './config';
 import type { Project } from './types';
 
 /** Current schema version of the project document. Bump together with a migration. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** A new, empty project. The caller supplies the id so this stays pure and testable. */
 export function createEmptyProject(id: string, name: string): Project {

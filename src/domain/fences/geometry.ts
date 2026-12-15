@@ -1,27 +1,49 @@
+import { FENCE_JOINT_PLAY } from '../config';
 import { add, distance, dot, length, rotate, scale, sub } from '../geometry/vec';
 import type { FenceRun, FenceSide, Vec2 } from '../types';
 
 /** Unit vector of an angle. */
 export const unit = (angle: number): Vec2 => [Math.cos(angle), Math.sin(angle)];
 
-/** End point of a run: start + count · element length in its direction. */
+/** Raster of one element: its length plus the play at the foot (3.55 m). */
+export const elementPitch = (elementLength: number) => elementLength + FENCE_JOINT_PLAY;
+
+/** Length of a run of `count` elements: (count − 1) · 3.55 m + 3.50 m. */
+export const runLength = (count: number, elementLength: number) =>
+  count * elementLength + Math.max(0, count - 1) * FENCE_JOINT_PLAY;
+
+/** End point of a run: start + run length in its direction. */
 export function runEnd(run: Pick<FenceRun, 'start' | 'direction' | 'count'>, elementLength: number): Vec2 {
-  return add(run.start, scale(unit(run.direction), run.count * elementLength));
+  return add(run.start, scale(unit(run.direction), runLength(run.count, elementLength)));
 }
 
 /** Point of one end of a run. */
 export const runPoint = (run: FenceRun, side: FenceSide, elementLength: number): Vec2 =>
   side === 'start' ? run.start : runEnd(run, elementLength);
 
-/** The count + 1 element boundaries (foot positions) of a run, from start to end. */
-export function elementBoundaries(run: Pick<FenceRun, 'start' | 'direction' | 'count'>, elementLength: number): Vec2[] {
-  const step = scale(unit(run.direction), elementLength);
-  return Array.from({ length: run.count + 1 }, (_, i) => add(run.start, scale(step, i)));
+/** Start and end point of every element of a run. */
+export function elementSegments(run: Pick<FenceRun, 'start' | 'direction' | 'count'>, elementLength: number): [Vec2, Vec2][] {
+  const u = unit(run.direction);
+  const pitch = elementPitch(elementLength);
+  return Array.from({ length: run.count }, (_, i) => {
+    const a = add(run.start, scale(u, i * pitch));
+    return [a, add(a, scale(u, elementLength))];
+  });
 }
 
-/** Number of elements for a distance: max(1, round(d / L)). */
+/** Foot positions of a run: both ends and the middle of every joint between its elements. */
+export function footPoints(run: Pick<FenceRun, 'start' | 'direction' | 'count'>, elementLength: number): Vec2[] {
+  const u = unit(run.direction);
+  const pitch = elementPitch(elementLength);
+  const inner = Array.from({ length: Math.max(0, run.count - 1) }, (_, i) =>
+    add(run.start, scale(u, (i + 1) * pitch - FENCE_JOINT_PLAY / 2)),
+  );
+  return [run.start, ...inner, runEnd(run, elementLength)];
+}
+
+/** Number of elements for a distance: max(1, round((d + play) / 3.55)). */
 export function elementCount(dist: number, elementLength: number): number {
-  return Math.max(1, Math.round(dist / elementLength));
+  return Math.max(1, Math.round((dist + FENCE_JOINT_PLAY) / elementPitch(elementLength)));
 }
 
 /** Rounds an angle to the nearest multiple of `step`. */
@@ -37,7 +59,7 @@ export interface RunTowards {
 
 /**
  * A run from `start` towards `target`, rounded to whole elements. With `angleStep` the direction
- * snaps to multiples of it (Shift: 15°). The end lies exactly at start + count · L.
+ * snaps to multiples of it (Shift: 15°). The end lies exactly at start + run length.
  */
 export function runTowards(start: Vec2, target: Vec2, elementLength: number, angleStep?: number): RunTowards {
   const v = sub(target, start);
@@ -46,8 +68,9 @@ export function runTowards(start: Vec2, target: Vec2, elementLength: number, ang
   // Along a snapped direction only the projected distance counts.
   const dist = angleStep ? Math.max(0, dot(v, unit(direction))) : length(v);
   const count = elementCount(dist, elementLength);
-  const end = add(start, scale(unit(direction), count * elementLength));
-  return { direction, count, end, rest: dist - count * elementLength };
+  const len = runLength(count, elementLength);
+  const end = add(start, scale(unit(direction), len));
+  return { direction, count, end, rest: dist - len };
 }
 
 /** Closest point on segment ab to p, and the parameter t ∈ [0, 1]. */

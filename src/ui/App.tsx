@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { MapView } from '../map/MapView';
+import type { CloudSession } from '../store/cloud';
 import { useProjectStore } from '../store/projectStore';
 import { useSessionStore, type Session } from '../store/session';
 import { Header } from './Header';
@@ -7,7 +8,7 @@ import { clearNotice, useNotice } from './notices';
 import { LeftSidebar, RightSidebar } from './Sidebars';
 import { StatusBar } from './StatusBar';
 
-export function App({ session }: { session: Session }) {
+export function App({ session, cloud }: { session: Session; cloud: CloudSession | null }) {
   const ready = useSessionStore((s) => s.ready);
   const fatalError = useSessionStore((s) => s.fatalError);
   useUndoShortcuts();
@@ -17,7 +18,7 @@ export function App({ session }: { session: Session }) {
 
   return (
     <div className="app">
-      <Header session={session} />
+      <Header session={session} cloud={cloud} />
       <NoticeBar />
       <LeftSidebar />
       <main className="main">
