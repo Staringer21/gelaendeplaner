@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyProject, SCHEMA_VERSION } from '../domain/project';
-import { ProjectFileError, parseProjectFile, projectFileName, serializeProject } from './projectFile';
+import { fileSlug, ProjectFileError, parseProjectFile, projectFileName, serializeProject } from './projectFile';
 
 const project = () => createEmptyProject('3f1c2a4e-0000-4000-8000-000000000001', 'Sommerfest 2027');
 
@@ -63,5 +63,9 @@ describe('projectFileName', () => {
     const p = project();
     p.name = '  ';
     expect(projectFileName(p)).toBe('projekt.festplan.json');
+  });
+
+  it('drops accents', () => {
+    expect(fileSlug('Crêpes & Café')).toBe('crepes-cafe');
   });
 });

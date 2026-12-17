@@ -1,31 +1,10 @@
-import { entryOf } from '../domain/catalog/footprints';
 import { itemEntryOf } from '../domain/items/catalog';
-import type { Footprint, Medium, NetworkNode, Project, Stand } from '../domain/types';
+import type { Medium, Project } from '../domain/types';
+import { footprintName, nodeName, standKindName, standName } from '../domain/names';
 import type { CableError } from '../domain/network/cables';
 import type { Issue } from '../domain/validation';
 
-export const standName = (s: Stand | undefined) => (s?.name?.trim() ? `„${s.name}“` : 'ohne Namen');
-
-export const KIND_LABEL: Record<Footprint['kind'], string> = {
-  tent: 'Zelt',
-  pitch: 'Stellplatz',
-  stage: 'Bühnenfläche',
-  special: 'Sonderbau',
-};
-
-/** "Stand" or "Bühne". */
-export const standKindName = (s: Pick<Stand, 'kind'> | undefined) => (s?.kind === 'stage' ? 'Bühne' : 'Stand');
-
-/** Pitches and special structures carry a free label (operator, designation). */
-export const hasFootprintLabel = (kind: Footprint['kind']) => kind === 'pitch' || kind === 'special';
-
-/** "Zelt 3 × 3", "Stellplatz Foodtruck „Burger Bros“", plus the stand if any. */
-export function footprintName(project: Project, fp: Footprint, withStand = true): string {
-  const base = entryOf(project, fp).name + (hasFootprintLabel(fp.kind) && fp.label ? ` „${fp.label}“` : '');
-  if (!withStand || !fp.standId) return base;
-  const stand = project.stands.find((s) => s.id === fp.standId);
-  return `${base} (${standKindName(stand)} ${standName(stand)})`;
-}
+export { footprintName, hasFootprintLabel, KIND_LABEL, nodeName, standKindName, standName } from '../domain/names';
 
 /** German text for a validation issue. */
 export function issueText(project: Project, issue: Issue): string {
@@ -95,23 +74,6 @@ const node = (project: Project, id: string | undefined) => {
 };
 
 export const formatPercent = (v: number) => `${Math.round(v * 100)} %`;
-
-/** "Steckdose 1", "Verteiler 2", "Foodtruck „Burger Bros“", or the given name. */
-export function nodeName(project: Project, n: NetworkNode): string {
-  if (n.type !== 'consumer' && n.name?.trim()) return n.name;
-  if (n.type === 'consumer') {
-    if (n.name.trim()) return n.name;
-    if (n.foodTruck) {
-      const pitch = project.footprints.find((f) => f.id === n.anchor?.footprintId);
-      return pitch?.label ? `Foodtruck „${pitch.label}“` : 'Foodtruck';
-    }
-    return 'Verbraucher';
-  }
-  const same = project.nodes.filter((x) => x.type === n.type && x.medium === n.medium);
-  const index = same.findIndex((x) => x.id === n.id) + 1;
-  const base = n.type === 'source' ? (n.medium === 'power' ? 'Steckdose' : 'Zapfstelle') : n.medium === 'power' ? 'Verteiler' : 'Wasserverteiler';
-  return `${base} ${index}`;
-}
 
 export const LEVEL_TEXT = { error: 'Fehler', warning: 'Warnung', info: 'Hinweis' } as const;
 

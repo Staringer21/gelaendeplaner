@@ -12,7 +12,7 @@ export default defineConfig(({ command, isPreview }) => ({
   // revisit code splitting with the offline cache in stage 10.
   build: { chunkSizeWarningLimit: 1500 },
   test: {
-    include: ['src/**/*.test.ts', 'supabase/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'supabase/**/*.test.ts', 'tools/**/*.test.ts'],
     environment: 'node',
   },
 }));

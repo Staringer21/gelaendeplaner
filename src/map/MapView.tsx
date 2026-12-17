@@ -14,7 +14,10 @@ import { selectedFenceRunIds, selectedNodeIds, selectedSegmentIds, useSelection 
 import { useCableChoice } from '../store/cableChoice';
 import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
 import { CableChoiceCard } from '../ui/CableChoiceCard';
-import { createMapLayers, type MapLayers } from './layers';
+import { fileSlug } from '../io/projectFile';
+import { downloadBlob } from '../ui/download';
+import { showNotice } from '../ui/notices';
+import { baseAttributionText, createMapLayers, type MapLayers } from './layers';
 import { renderFences } from './layers/fenceLayer';
 import { renderItems } from './layers/itemLayer';
 import { renderNetwork, selectionPath } from './layers/networkLayer';
@@ -23,6 +26,7 @@ import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
 import { useDisplaySettings } from './displaySettings';
 import { registerMap, takeLastView } from './mapBridge';
+import { renderMapImage } from './mapImage';
 import { useMapStatus } from './mapStatus';
 import { getMapProjection } from './projection';
 import { ToolInteraction } from './tools/ToolInteraction';
@@ -252,6 +256,23 @@ export function MapView() {
     setHomeView({ center: [center[0]!, center[1]!], resolution });
   };
 
+  const saveImage = async () => {
+    const map = mapRef.current;
+    const project = useProjectStore.getState().project;
+    if (!map || !project) return;
+    try {
+      const blob = await renderMapImage(map, {
+        title: project.name,
+        date: new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        attribution: baseAttributionText(useLayerSettings.getState().base),
+      });
+      downloadBlob(`${fileSlug(project.name)}-karte.png`, blob);
+    } catch (err) {
+      console.error(err);
+      showNotice({ kind: 'error', text: 'Das Kartenbild konnte nicht erstellt werden.' });
+    }
+  };
+
   // Catalog entries dragged onto the map: the place tool (activated on drag start) follows.
   const pointerFromDrag = (e: DragEvent): ToolPointer | null => {
     const map = mapRef.current;
@@ -291,6 +312,9 @@ export function MapView() {
           title="Jeder Klick fügt zur Auswahl hinzu oder entfernt; Ziehen auf freier Fläche wählt per Rahmen (auch Strg/Umschalt+Klick)"
         >
           Mehrfachauswahl
+        </button>
+        <button type="button" onClick={() => void saveImage()} title="Sichtbaren Kartenausschnitt als PNG-Bild speichern">
+          Ausschnitt als Bild
         </button>
       </div>
       <AttachSuggestionCard />

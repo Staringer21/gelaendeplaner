@@ -951,3 +951,95 @@ button.primary {
 .view-stand {
   padding: 0 10px 8px;
 }
+
+/* Stage 9: reports */
+.reports-main {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.reports {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 200px 1fr;
+}
+
+.reports-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  overflow-y: auto;
+}
+
+.reports-nav .tab {
+  text-align: left;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.reports-body {
+  overflow: auto;
+  padding: 12px 18px 24px;
+}
+
+.reports-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.reports-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.report-table {
+  margin-bottom: 18px;
+}
+
+.report-table table {
+  border-collapse: collapse;
+  background: var(--panel);
+  font-size: 13px;
+  min-width: 420px;
+}
+
+.report-table th,
+.report-table td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.report-table th {
+  position: sticky;
+  top: -12px;
+  background: #eef0ec;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.report-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.report-table tr.total td {
+  font-weight: 600;
+  border-top: 2px solid var(--text);
+  background: #f7f8f5;
+}
+
+.report-table tbody tr:not(.total):hover td {
+  background: var(--accent-soft);
+}

@@ -569,6 +569,12 @@ Alle Listen werden live aus dem Plan berechnet und lassen sich als CSV herunterl
 
 **Auswertungen**
 
+- Eigene Ansicht über den Knopf „Auswertungen“ in der Kopfzeile (Adresse `#/auswertungen`): links die Listen als Reiter, rechts die Tabellen. Je Liste „CSV herunterladen“, oben „Alle Listen (ZIP)“, „Export für QGIS (ZIP)“ und „Zurück zur Karte“. Jede Zeile mit Bezug zum Plan hat „Karte“: zurück zur Karte, Objekt ausgewählt und herangezoomt.
+- Die Listen rechnet `src/domain/reports` (reine Funktionen, eine Tabelle je Abschnitt); Ansicht und CSV zeigen dieselben Zahlen.
+- CSV für Excel (deutsch): Semikolon, Dezimalkomma, UTF-8 mit BOM, CRLF. Hat eine Liste mehrere Tabellen, steht jede mit Überschrift und Leerzeile darunter in derselben Datei. Zellen, die mit `=`, `+`, `-` oder `@` beginnen, bekommen ein `'` vorangestellt (keine Formeln aus Namen).
+- Dateinamen: `<projekt>-<liste>.csv` mit `standliste`, `zeltliste`, `itemliste`, `stromlast`, `kabelliste`, `wasser`, `zaunmaterial`, `sonderbauten`; der Projektname klein, Umlaute umschrieben.
+- Festlegungen: Die Standliste enthält Stände und Bühnen (Bühnen ohne Items) und darunter die Stellplätze mit Betreiber. Die Zeltliste zählt nur Zelte (keine Bühnenflächen), lose Zelte eigens. Freiräume zählen in der Itemliste nicht. Leistung zählt nur eingeschaltete Verbraucher. Hinweis bei Strom und Kabeln: Planungshilfe, ersetzt keine Prüfung durch eine Elektrofachkraft.
+
 | Auswertung | Inhalt |
 | --- | --- |
 | Standliste | Name, Art, Zelte (Typ × Anzahl), Fläche m², Verbraucher, Gesamtleistung |
@@ -591,11 +597,12 @@ Alle Listen werden live aus dem Plan berechnet und lassen sich als CSV herunterl
 
 **Export nach QGIS**
 
-- Je Ebene eine GeoJSON-Datei in EPSG:25832 (Stände/Zelte, Items, Knoten, Kabel, Schläuche, Zäune), alle Attribute flach als Eigenschaften, gepackt als ZIP.
-- Dazu eine QGIS-Projektvorlage (`.qgz`) mit fertigen Stilen und Beschriftungen, die die GeoJSON-Dateien relativ einbindet. Darin: ein Drucklayout für den Gesamtplan und ein Atlas über die Stände.
+- „Export für QGIS (ZIP)“ enthält je Ebene eine GeoJSON-Datei in EPSG:25832 (Koordinaten auf Millimeter gerundet, Attribute flach und deutsch benannt), dazu `festplan.qgz`, alle Listen unter `csv/` und eine `LIESMICH.txt`.
+- Ebenen: `planbereich` (Rechteck um alles, 10 m Rand; steuert den Ausschnitt des Gesamtplans), `flaechen` (Zelte, Stellplätze, Bühnenflächen, Sonderbauten), `staende` (Umriss je Stand und Bühne mit Kennzahlen), `items`, `zaun_elemente`, `zaun_fuesse`, `strom_kabel`, `strom_knoten`, `wasser_schlaeuche`, `wasser_knoten`.
+- Die QGIS-Vorlage (`src/io/export/festplan.qgs`) wird mit PyQGIS aus einem Beispielprojekt gebaut (`tools/qgis`, siehe `docs/QGIS.md`) und bindet die GeoJSON-Dateien relativ ein. Die App setzt nur den Projekttitel ein. Darin: Stile wie in der App, Beschriftungen mit Maßstabsgrenzen, Luftbild LGL als WMS (OSM als Alternative), Layout „Gesamtplan“ (A3 quer) und Atlas „Atlas Stände“ (A4 quer, eine Seite je benanntem Stand und je Bühne, runder Maßstab ab 1 : 100, Übersichtskarte, Kennzahlen). Beide mit Titel, Datum, Maßstabsleiste, Nordpfeil und Quellenvermerk; der Gesamtplan zusätzlich mit Legende.
 - Später: direkter GeoPackage-Export über sql.js.
 
-**Schneller Ausdruck aus der App:** Kartenausschnitt als PNG oder einfaches PDF (nicht maßstäblich), für Helferbriefings.
+**Schneller Ausdruck aus der App:** „Ausschnitt als Bild“ auf der Karte speichert den sichtbaren Ausschnitt als PNG (nicht maßstäblich), mit Fußzeile: Projektname, Datum, „Norden oben“, Maßstabsleiste und Quellenvermerk des Hintergrunds. Für Helferbriefings.
 
 ## Benutzer, Rechte und Bearbeitungssperre
 
@@ -698,6 +705,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
    - Vorab: Einstellungen-Reiter für Maßstabsschwellen, Lagesperre für Zäune, Luftbild im Stand-Editor
 9. **Auswertungen und Export** (3–4 Abende)
    - Alle Listen als CSV, GeoJSON-ZIP, QGIS-Projektvorlage mit Layout und Atlas
+   - Festgelegt: eigene Ansicht „Auswertungen“, CSV für Excel (deutsch), Gesamtplan A3 quer und Atlas A4 quer mit Luftbild, PNG-Ausschnitt aus der Karte
 10. **Tablet-Ansicht mit Live-Standort** (3–4 Abende)
     - Vor-Ort-Oberfläche, Suche, Standort mit Genauigkeitskreis, Installation als Web-App, Offline-Ansicht
 

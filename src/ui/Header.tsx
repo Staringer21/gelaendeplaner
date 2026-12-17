@@ -3,6 +3,7 @@ import { projectFileName, serializeProject } from '../io/projectFile';
 import { useCloud, type CloudSession } from '../store/cloud';
 import { renameProject } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
+import { closeReports, openReports, useRoute } from '../store/route';
 import { useSessionStore, type SaveStatus, type Session } from '../store/session';
 import { AccountDialog } from './AccountDialog';
 import { downloadText } from './download';
@@ -37,6 +38,7 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const reportsOpen = useRoute((s) => s.reports);
 
   if (!project) return null;
 
@@ -99,6 +101,17 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
           data-testid="file-input"
           onChange={(e) => void loadFile(e)}
         />
+      </div>
+
+      <div className="header-group">
+        <button
+          type="button"
+          aria-pressed={reportsOpen}
+          onClick={() => (reportsOpen ? closeReports() : openReports())}
+          title="Listen, CSV und Export für QGIS"
+        >
+          Auswertungen
+        </button>
       </div>
 
       {source === 'cloud' && current ? (

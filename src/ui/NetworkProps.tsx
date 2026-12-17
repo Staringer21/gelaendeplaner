@@ -27,7 +27,8 @@ import {
 } from '../store/commands';
 import { useSelection } from '../store/selection';
 import { CommitInput } from './CommitInput';
-import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standKindName, standName } from './names';
+import { ownerName } from '../domain/names';
+import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standName } from './names';
 import { showNotice } from './notices';
 
 export const RATINGS: CeeRating[] = [16, 32];
@@ -218,14 +219,6 @@ export function PlugSelect({ node }: { node: ConsumerNode }) {
   );
 }
 
-/** "Stand „Crêpes“", "Bühne „Hauptbühne“" or the name of a pitch / special structure. */
-export function ownerText(project: Project, ownerId: string | undefined): string {
-  const stand = project.stands.find((s) => s.id === ownerId);
-  if (stand) return `${standKindName(stand)} ${standName(stand)}`;
-  const fp = project.footprints.find((f) => f.id === ownerId);
-  return fp ? footprintName(project, fp) : 'nichts';
-}
-
 /**
  * Owners a consumer can belong to: all named stands and stages, and the pitches, special
  * structures and loose stage areas under it (or its current owner).
@@ -312,7 +305,7 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
         ) : node.fromCatalog ? (
           <>
             <dt>Gehört zu</dt>
-            <dd data-testid="consumer-owner">{ownerText(project, consumerOwnerId(project, node))}</dd>
+            <dd data-testid="consumer-owner">{ownerName(project, consumerOwnerId(project, node)) ?? 'nichts'}</dd>
           </>
         ) : (
           <>

@@ -22,9 +22,15 @@ export const LGL_DOP_WMS = {
   layer: 'IMAGES_DOP_20_RGB',
 } as const;
 
-const lglAttribution = () =>
-  `Luftbild: © LGL-BW (${new Date().getFullYear()}) Datenlizenz Deutschland – Namensnennung – Version 2.0, ` +
-  '<a href="https://www.lgl-bw.de" target="_blank" rel="noopener">www.lgl-bw.de</a>';
+const LGL_SOURCE = () => `Luftbild: © LGL-BW (${new Date().getFullYear()}) Datenlizenz Deutschland – Namensnennung – Version 2.0, `;
+const lglAttribution = () => LGL_SOURCE() + '<a href="https://www.lgl-bw.de" target="_blank" rel="noopener">www.lgl-bw.de</a>';
+
+/** Source note of a background map as plain text, e.g. for a saved map image. */
+export function baseAttributionText(base: BaseLayerId): string | null {
+  if (base === 'aerial') return LGL_SOURCE() + 'www.lgl-bw.de';
+  if (base === 'osm') return 'Karte: © OpenStreetMap-Mitwirkende (ODbL)';
+  return null;
+}
 
 /**
  * Tile grid for the orthophoto: 512 px tiles down to ~0.11 m/px. The source has 0.2 m/px, so finer

@@ -25,17 +25,24 @@ export function serializeProject(project: Project): string {
 }
 
 /** File name for the backup, derived from the project name. */
-export function projectFileName(project: Project): string {
-  const slug = project.name
+/** File-name friendly form of a project name: "Straßenfest Überlingen" → "strassenfest-ueberlingen". */
+export function fileSlug(name: string): string {
+  const slug = name
     .trim()
     .toLowerCase()
     .replace(/ä/g, 'ae')
     .replace(/ö/g, 'oe')
     .replace(/ü/g, 'ue')
     .replace(/ß/g, 'ss')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '') // "crêpes" → "crepes"
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `${slug || 'projekt'}${PROJECT_FILE_EXTENSION}`;
+  return slug || 'projekt';
+}
+
+export function projectFileName(project: Project): string {
+  return `${fileSlug(project.name)}${PROJECT_FILE_EXTENSION}`;
 }
 
 /** Parses a backup file or stored document: migrates it to the current schema and checks its shape. */

@@ -1,5 +1,5 @@
-import type { FenceRun, FenceSide, Project } from '../types';
-import { runLength } from './geometry';
+import type { FenceRun, FenceSide, Project, Vec2 } from '../types';
+import { footPoints, runLength } from './geometry';
 import { chainRuns, fenceChains, fenceIndex, type FenceChain } from './chains';
 
 export interface FenceMaterial {
@@ -88,4 +88,30 @@ export interface ProjectFenceMaterial {
 export function fenceMaterial(project: Pick<Project, 'fences' | 'settings'>): ProjectFenceMaterial {
   const chains = fenceChains(project).map((chain) => ({ chain, material: chainMaterial(project, chain) }));
   return { total: sumMaterial(chains.map((c) => c.material)), chains };
+}
+
+/**
+ * Positions of all feet, counted exactly like `runMaterial`: a shared joint once, no foot where
+ * wheels replace it. Used for the GeoJSON export.
+ */
+export function footPositions(project: Pick<Project, 'fences' | 'settings'>): Vec2[] {
+  const { byId, prev, next } = fenceIndex(project);
+  const L = project.settings.fenceElementLength;
+  const out: Vec2[] = [];
+  for (const run of project.fences) {
+    const points = footPoints(run, L);
+    const p = prev.get(run.id);
+    const before = p ? byId.get(p) : undefined;
+    const startFoot = before
+      ? joint(hasRoller(before, before.count - 1, 'end'), hasRoller(run, 0, 'start')).feet
+      : hasRoller(run, 0, 'start')
+        ? 0
+        : 1;
+    if (startFoot) out.push(points[0]!);
+    for (let i = 0; i < run.count - 1; i++) {
+      if (joint(hasRoller(run, i, 'end'), hasRoller(run, i + 1, 'start')).feet) out.push(points[i + 1]!);
+    }
+    if (!next.has(run.id) && !hasRoller(run, run.count - 1, 'end')) out.push(points.at(-1)!);
+  }
+  return out;
 }
