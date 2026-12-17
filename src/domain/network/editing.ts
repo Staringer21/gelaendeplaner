@@ -106,7 +106,7 @@ const isOwnerPitch = (f: Footprint) => f.kind === 'pitch' && !f.standId;
  */
 export function assignConsumer(d: Project, nodeId: string, ownerId: string | null): void {
   const n = d.nodes.find((x) => x.id === nodeId);
-  if (n?.type !== 'consumer' || n.foodTruck) return;
+  if (n?.type !== 'consumer' || n.foodTruck || n.itemId) return;
   const pos = nodePosition(d, n);
   if (!pos) return;
   if (!ownerId) {
@@ -179,17 +179,34 @@ export function deleteNetwork(d: Project, nodeIds: string[], segmentIds: string[
   const nodes = new Set(nodeIds);
   const segs = new Set(segmentIds);
   // Food-truck consumers belong to their pitch: they can be switched off, not deleted.
-  d.nodes = d.nodes.filter((n) => !nodes.has(n.id) || (n.type === 'consumer' && !!n.foodTruck));
+  // Item consumers belong to their item and go only with it.
+  d.nodes = d.nodes.filter((n) => !nodes.has(n.id) || (n.type === 'consumer' && (!!n.foodTruck || !!n.itemId)));
   d.segments = d.segments.filter((s) => !segs.has(s.id));
 }
 
-/** Copies the consumers anchored to copied footprints (e.g. a duplicated food-truck pitch). */
-export function copyAnchoredConsumers(d: Project, source: Project, footprintIdMap: ReadonlyMap<string, string>, newId: () => string): void {
+/**
+ * Copies the consumers anchored to copied footprints (e.g. a duplicated food-truck pitch);
+ * consumers of items follow their copied item (`itemIdMap`).
+ */
+export function copyAnchoredConsumers(
+  d: Project,
+  source: Project,
+  footprintIdMap: ReadonlyMap<string, string>,
+  newId: () => string,
+  itemIdMap: ReadonlyMap<string, string> = new Map(),
+): void {
   for (const n of source.nodes) {
     if (n.type !== 'consumer' || !n.anchor) continue;
     const copyFp = footprintIdMap.get(n.anchor.footprintId);
     if (!copyFp) continue;
-    d.nodes.push({ ...structuredClone(n), id: newId(), anchor: { footprintId: copyFp, local: [n.anchor.local[0], n.anchor.local[1]] } });
+    const itemId = n.itemId && itemIdMap.get(n.itemId);
+    if (n.itemId && !itemId) continue;
+    d.nodes.push({
+      ...structuredClone(n),
+      id: newId(),
+      anchor: { footprintId: copyFp, local: [n.anchor.local[0], n.anchor.local[1]] },
+      ...(itemId ? { itemId } : {}),
+    });
   }
 }
 

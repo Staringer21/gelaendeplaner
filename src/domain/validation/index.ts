@@ -4,6 +4,9 @@ import { overlaps } from '../geometry/polygons';
 import { projectShapeIndex, shapePolygon } from '../footprints/shapes';
 import { distributorUtilization, needsAdapter, networkIndex, outletLoads, reachesSource } from '../network/graph';
 import { standIntegrity } from '../stands/grouping';
+import { ITEMS } from '../config';
+import { fromStand, standFrame, standItems, tentBoxes, type Box } from '../items/frame';
+import { boxOverlap } from '../items/snapping';
 import type { Project, Vec2 } from '../types';
 
 export type IssueLevel = 'error' | 'warning' | 'info';
@@ -19,7 +22,9 @@ export type IssueCode =
   | 'consumer-no-demand'
   | 'outlet-overload'
   | 'distributor-overload'
-  | 'adapter';
+  | 'adapter'
+  | 'item-outside'
+  | 'item-overlap';
 
 export interface Issue {
   /** Stable key for lists. */
@@ -34,6 +39,8 @@ export interface Issue {
   /** Network nodes and cables the issue is about. */
   nodeIds?: string[];
   segmentIds?: string[];
+  /** Items in the stand editor the issue is about (`standId` names the stand). */
+  itemIds?: string[];
   /** Points to zoom to, for issues that are not about footprints. */
   points?: Vec2[];
   /** Measured value shown in the text, e.g. the gap in metres. */
@@ -52,6 +59,8 @@ const LEVEL: Record<IssueCode, IssueLevel> = {
   'outlet-overload': 'error',
   'distributor-overload': 'error',
   adapter: 'info',
+  'item-outside': 'warning',
+  'item-overlap': 'warning',
 };
 
 const overlapCache = new WeakMap<object, [string, string][]>();
@@ -117,6 +126,7 @@ export function validateProject(project: Project): Issue[] {
     });
   }
   issues.push(...networkIssues(project));
+  issues.push(...itemIssues(project));
   const rank: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((x, y) => rank[x.level] - rank[y.level]);
 }
@@ -161,6 +171,47 @@ function networkIssues(project: Project): Issue[] {
   }
   for (const s of project.segments) {
     if (needsAdapter(ix, s)) issues.push(base('adapter', `adapter:${s.id}`, [s.to.nodeId], { segmentIds: [s.id] }));
+  }
+  return issues;
+}
+
+const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+
+/** Items sticking out of their stand's tents and overlapping items (free areas count as items). */
+export function itemIssues(project: Project): Issue[] {
+  const issues: Issue[] = [];
+  if (project.items.length === 0) return issues;
+  for (const stand of project.stands) {
+    const frame = standFrame(project, stand.id);
+    if (!frame) continue;
+    const items = standItems(project, frame);
+    if (items.length === 0) continue;
+    const tents = tentBoxes(project, frame).map((t) => t.box);
+    const base = (code: IssueCode, key: string, ids: string[]): Issue => ({
+      key,
+      code,
+      level: LEVEL[code],
+      footprintIds: [],
+      standId: stand.id,
+      itemIds: ids,
+      points: items.filter((i) => ids.includes(i.item.id)).map((i) => fromStand(frame, i.center)),
+    });
+    for (const it of items) {
+      const t = ITEMS.outsideTolerance;
+      const inner: Box = [it.box[0] + t, it.box[1] + t, it.box[2] - t, it.box[3] - t];
+      const covered = tents.reduce((sum, b) => sum + boxOverlap(inner, b), 0);
+      if (covered < area(inner) - 1e-6) issues.push(base('item-outside', `item-outside:${it.item.id}`, [it.item.id]));
+    }
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i]!;
+        const b = items[j]!;
+        if (a.clearance && b.clearance) continue;
+        if (boxOverlap(a.box, b.box) > ITEMS.overlapArea) {
+          issues.push(base('item-overlap', `item-overlap:${a.item.id}:${b.item.id}`, [a.item.id, b.item.id]));
+        }
+      }
+    }
   }
   return issues;
 }

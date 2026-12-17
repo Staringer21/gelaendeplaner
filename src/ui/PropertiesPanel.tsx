@@ -27,6 +27,8 @@ import {
 import { useProjectStore } from '../store/projectStore';
 import { selectedFenceRunIds, selectedFootprintIds, selectedNodeIds, selectedSegmentIds, useSelection, type Target } from '../store/selection';
 import { MaterialTable } from './FencePanel';
+import { openStandEditor } from '../store/route';
+import { standFrame, standItems } from '../domain/items/frame';
 import { FoodTruckPower, NodeProps, OwnerNetworkRows, SegmentProps } from './NetworkProps';
 import { CommitInput } from './CommitInput';
 import { formatCoordinate, formatResolution } from './format';
@@ -257,6 +259,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
         <dt>Fläche</dt>
         <dd>{formatDecimal(standArea(shapes), 1)} m²</dd>
         <OwnerNetworkRows project={project} ownerId={stand.id} />
+        <StandItemsRow project={project} standId={stand.id} />
         {reference && (
           <>
             <dt>Drehung (°)</dt>
@@ -268,7 +271,12 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
       </dl>
       <p className="hint">Doppelklick auf ein Zelt wählt nur dieses Zelt.</p>
       <div className="props-actions">
-        <button type="button" disabled title="Folgt in Etappe 7">
+        <button
+          type="button"
+          disabled={!stand.name?.trim()}
+          title={stand.name?.trim() ? 'Items wie Biertische im Stand setzen' : 'Erst einen Namen vergeben'}
+          onClick={() => openStandEditor(stand.id)}
+        >
           Stand einrichten
         </button>
         <button type="button" onClick={() => dissolveStand(stand.id)}>
@@ -278,6 +286,18 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
           Löschen
         </button>
       </div>
+    </>
+  );
+}
+
+function StandItemsRow({ project, standId }: { project: Project; standId: string }) {
+  const frame = standFrame(project, standId);
+  const n = frame ? standItems(project, frame).length : 0;
+  if (n === 0) return null;
+  return (
+    <>
+      <dt>Items</dt>
+      <dd data-testid="stand-item-count">{n}</dd>
     </>
   );
 }

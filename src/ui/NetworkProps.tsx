@@ -57,7 +57,7 @@ function NodeLink({ project, id }: { project: Project; id: string }) {
 }
 
 /** Way to the source: "Verbraucher ← Verteiler 1 ← Steckdose 2". */
-function FeedPath({ project, nodeId }: { project: Project; nodeId: string }) {
+export function FeedPath({ project, nodeId }: { project: Project; nodeId: string }) {
   const ix = networkIndex(project);
   const path = upstream(ix, nodeId);
   if (path.length === 0) return <span className="issue-text">nicht angeschlossen</span>;
@@ -188,7 +188,7 @@ export function NodeProps({ project, node }: { project: Project; node: NetworkNo
   );
 }
 
-function DemandInput({ node }: { node: ConsumerNode }) {
+export function DemandInput({ node }: { node: ConsumerNode }) {
   return (
     <CommitInput
       key={String(node.demandKw ?? '')}
@@ -206,7 +206,7 @@ function DemandInput({ node }: { node: ConsumerNode }) {
   );
 }
 
-function PlugSelect({ node }: { node: ConsumerNode }) {
+export function PlugSelect({ node }: { node: ConsumerNode }) {
   return (
     <select aria-label="Stecker" value={node.plug ?? 16} onChange={(e) => setConsumer(node.id, { plug: Number(e.target.value) as CeeRating })}>
       {RATINGS.map((r) => (
@@ -258,7 +258,7 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
       <h4 data-testid="props-title">{nodeName(project, node)}</h4>
       <dl className="props">
         <dt>Art</dt>
-        <dd>{node.foodTruck ? 'Foodtruck-Anschluss' : power ? 'Verbraucher' : 'Wasser-Verbraucher'}</dd>
+        <dd>{node.foodTruck ? 'Foodtruck-Anschluss' : node.itemId ? 'Item im Stand' : power ? 'Verbraucher' : 'Wasser-Verbraucher'}</dd>
         {!node.foodTruck && (
           <>
             <dt>Name</dt>
@@ -286,6 +286,11 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
               <OffToggle node={node} />
             </dd>
           </>
+        ) : node.itemId ? (
+          <>
+            <dt>Stand</dt>
+            <dd>{standName(project.stands.find((s) => s.id === consumerOwnerId(project, node)))}</dd>
+          </>
         ) : (
           <>
             <dt>Gehört zu</dt>
@@ -297,7 +302,8 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
         <dt>Angeschlossen an</dt>
         <dd>{node.off ? <span className="muted">ausgeschaltet</span> : <FeedPath project={project} nodeId={node.id} />}</dd>
       </dl>
-      {!node.foodTruck && (
+      {node.itemId && <p className="hint">Verschoben und gelöscht wird das Item im Stand-Editor.</p>}
+      {!node.foodTruck && !node.itemId && (
         <div className="props-actions">
           <button type="button" onClick={() => deleteSelection([], [], [node.id], [])}>
             Löschen

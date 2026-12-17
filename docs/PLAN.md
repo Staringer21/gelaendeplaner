@@ -213,8 +213,10 @@ interface ItemInstance {
   footprintId: string;                // the tent the item stands in
   local: Vec2;                        // centre in tent-local metres
   quarterTurns: 0 | 1 | 2 | 3;        // only right angles to the tent
-  consumerNodeId?: string;            // set when the item is a power consumer
+  size?: { width: number; depth: number }; // free areas only (schema 4)
 }
+// A consumer item has exactly one power consumer with `itemId`; it is anchored at the item
+// (anchor = item's tent + local), so its map position follows item and tent.
 
 type Medium = 'power' | 'water';
 type CeeRating = 16 | 32;             // always CEE 400 V
@@ -267,7 +269,7 @@ Vier Kataloge, alle nach demselben Muster: mitgelieferte Standardeinträge, die 
 | Katalog | Felder | Standardeinträge |
 | --- | --- | --- |
 | Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe und Foodtruck ja/nein (nur Stellplätze) | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
-| Items | Name, Breite × Tiefe (m), Symbol, optional Verbraucher (kW, Stecker) | Biertisch 2,20 × 0,50; Bierzeltgarnitur 2,20 × 1,50 (Tisch + 2 Bänke); Kühlschrank als Verbraucher-Beispiel |
+| Items | Name, Breite × Tiefe (m), Symbol, optional Verbraucher (kW, Stecker) | Biertisch 2,20 × 0,50; Bierzeltgarnitur 2,20 × 1,50 (Tisch + 2 Bänke); Kühlschrank 0,60 × 0,60 (0,5 kW, CEE 16 A); Freiraum 1 × 3 (Größe pro Objekt) |
 | Bühnen | Name, Breite × Tiefe (m), Standard-Verbraucher (kW, Stecker) | Bühne |
 | Sonderbauten | Name, Breite × Tiefe (m), Symbol, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse, Kühlanhänger, Toilettenwagen |
 
@@ -334,8 +336,11 @@ Ein benannter Stand öffnet sich per „Stand einrichten“ in einer eigenen Ans
 - Drehen nur in 90°-Schritten (`R`), immer relativ zum Zelt, in dem das Item steht.
 - Fangen an Zeltwände, an Kanten anderer Items und ans 10-cm-Raster.
 - Zuordnung: Das Item gehört zu dem Zelt, in dem sein Mittelpunkt liegt. Ein Biertisch über einer Zeltgrenze gehört also zum Zelt mit dem größeren Anteil.
-- Duplizieren mit `Strg + D`; Reihe erzeugen: Item auswählen → „Reihe…“ → Anzahl und Abstand eingeben (praktisch für Biertischreihen).
-- Items außerhalb der Zeltfläche erzeugen eine Warnung.
+- Duplizieren mit `Strg + D`: die Kopie liegt direkt darunter (anliegend). Pfeiltasten verschieben um 10 cm, mit Umschalt um 1 m. Eine Funktion „Reihe…“ gibt es nicht; Items werden frei gesetzt (Festlegung Etappe 7).
+- **Freiraum:** eigenes Item, dessen Breite und Tiefe pro Objekt einstellbar ist, z. B. für Gänge. Steht ein Item im Freiraum, gibt es eine Warnung; Freiräume dürfen sich gegenseitig überlappen (Festlegung Etappe 7).
+- Items außerhalb der Zeltfläche und sich überlappende Items erzeugen eine Warnung (rot im Editor, in der Prüfliste; ein Klick dort öffnet den Editor mit den Items).
+- Eigene Item-Einträge (Name, Maße, optional Verbraucher mit kW und Stecker) legt man im Editor an.
+- Auf der Hauptkarte werden Items nur angezeigt, bearbeitet werden sie ausschließlich im Stand-Editor. Ein Item-Verbraucher wird auf der Karte angeschlossen, lässt sich dort aber weder verschieben noch löschen. Im Ansichtsmodus lässt sich der Editor über „Stand ansehen“ öffnen, ohne zu bearbeiten (Festlegung Etappe 7).
 
 **Verbraucher als Item:** Items mit Verbraucher-Angaben im Katalog (z. B. Kühlschrank) legen beim Setzen automatisch einen Strom-Verbraucher an. Dessen Position auf der Hauptkarte ergibt sich aus dem Item; verschiebt man das Item oder das Zelt, wandert der Kabelendpunkt mit. Angeschlossen wird auf der Hauptkarte wie bei jedem anderen Verbraucher.
 
@@ -355,7 +360,7 @@ function tentToWorld(tent: Placement, local: Vec2): Vec2 {
 const itemWorldRotation = (tent: Placement, q: 0 | 1 | 2 | 3) => tent.rotation + (q * Math.PI) / 2;
 ```
 
-**Auf der Hauptkarte** erscheinen Items erst ab einem einstellbaren Maßstab (Standard: Auflösung ≤ 0,05 m/px, am Bildschirm etwa 1:200). Darüber zeigt der Stand nur Umriss und Name.
+**Auf der Hauptkarte** erscheinen Items erst ab einem einstellbaren Maßstab (Standard: Auflösung ≤ 0,05 m/px, am Bildschirm etwa 1:200; einstellbar im Ebenen-Panel unter „Items ab“). Darüber zeigt der Stand nur Umriss und Name.
 
 ## Strom- und Wassernetz
 
@@ -539,6 +544,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | Adapter nötig (Stecker ≠ Leitung) | Hinweis |
 | Bühne ohne Stromanschluss | Fehler |
 | Item außerhalb der Zeltfläche | Warnung |
+| Items überlappen / Item steht im Freiraum | Warnung |
 | Stand ohne Namen | Warnung |
 | Restlücke an einem Zaunstoß (Ring nicht exakt geschlossen) | Hinweis |
 | Zelt oder Stellplatz steht auf einem Zaun (Berühren ist erlaubt) | Fehler |
@@ -672,7 +678,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
    - Verteiler setzen oder parallel führen, Wegehervorhebung, Lastprüfung, Kabelliste
 6. **Wassernetz** (1–2 Abende), nutzt die Netzlogik aus Etappe 5
 7. **Stand-Detaileditor** (5–6 Abende)
-   - Lokale Ansicht, Biertisch und Bierzeltgarnitur, rechtwinkliges Setzen, Fangen, Reihen-Funktion
+   - Lokale Ansicht, Biertisch und Bierzeltgarnitur, rechtwinkliges Setzen, Fangen, Freiraum (statt Reihen-Funktion)
    - Verbraucher-Items mit Anschluss an das Stromnetz
    - Maßstabsabhängige Anzeige der Items auf der Hauptkarte
 8. **Bühnen und Sonderbauten** (2–3 Abende)

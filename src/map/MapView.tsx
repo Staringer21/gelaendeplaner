@@ -16,11 +16,12 @@ import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
 import { CableChoiceCard } from '../ui/CableChoiceCard';
 import { createMapLayers, type MapLayers } from './layers';
 import { renderFences } from './layers/fenceLayer';
+import { renderItems } from './layers/itemLayer';
 import { renderNetwork, selectionPath } from './layers/networkLayer';
 import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
-import { registerMap } from './mapBridge';
+import { registerMap, takeLastView } from './mapBridge';
 import { useMapStatus } from './mapStatus';
 import { getMapProjection } from './projection';
 import { ToolInteraction } from './tools/ToolInteraction';
@@ -40,6 +41,7 @@ export function MapView() {
   const mapRef = useRef<OlMap | null>(null);
   const layersRef = useRef<MapLayers | null>(null);
   const lastPointer = useRef<ToolPointer | null>(null);
+  const restoredRef = useRef(false);
   const projectId = useProjectStore((s) => s.project?.id);
   const multi = useSelection((s) => s.multi);
 
@@ -47,7 +49,9 @@ export function MapView() {
   useEffect(() => {
     const target = targetRef.current;
     if (!target) return;
-    const home = useProjectStore.getState().project?.settings.homeView;
+    const restored = takeLastView(useProjectStore.getState().project?.id);
+    restoredRef.current = !!restored;
+    const home = restored ?? useProjectStore.getState().project?.settings.homeView;
     const layers = createMapLayers();
     const previewLayer = createPreviewLayer();
     const view = new View({
@@ -110,6 +114,7 @@ export function MapView() {
             resolution,
           });
         }
+        renderItems(layers.overlays.items.getSource()!, project, resolution);
         renderPreview(previewLayer.getSource()!, preview, resolution);
       });
     };
@@ -156,7 +161,7 @@ export function MapView() {
       unsubscribers.forEach((u) => u());
       cancelAnimationFrame(frame);
       target.removeEventListener('pointerleave', onLeave);
-      registerMap(null);
+      registerMap(null, useProjectStore.getState().project?.id);
       map.setTarget(undefined);
       mapRef.current = null;
       layersRef.current = null;
@@ -207,9 +212,14 @@ export function MapView() {
     };
   }, []);
 
-  // Jump to the home view whenever another project is opened.
+  // Jump to the home view whenever another project is opened (not when coming back from the
+  // stand editor: then the map keeps its last view).
   useEffect(() => {
     if (!projectId) return;
+    if (restoredRef.current) {
+      restoredRef.current = false;
+      return;
+    }
     goHome(mapRef.current);
   }, [projectId]);
 

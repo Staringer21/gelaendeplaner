@@ -1,0 +1,275 @@
+import { useEffect, useMemo, useState } from 'react';
+import { itemEntries, itemEntryOf, isClearance } from '../domain/items/catalog';
+import { isBuiltinEntryId } from '../domain/catalog/footprints';
+import { standFrame, standItems } from '../domain/items/frame';
+import { itemIssues } from '../domain/validation';
+import type { ConsumerNode, ItemCatalogEntry, Project } from '../domain/types';
+import { deleteItems, rotateItems, setItemSize } from '../store/commands';
+import { useProjectStore } from '../store/projectStore';
+import { closeStandEditor } from '../store/route';
+import { CommitInput } from '../ui/CommitInput';
+import { DemandInput, FeedPath, PlugSelect } from '../ui/NetworkProps';
+import { LEVEL_TEXT, formatDecimal, issueText, parseDecimal, standName } from '../ui/names';
+import { useEditor } from './editorStore';
+import { ItemEntryDialog } from './ItemEntryDialog';
+import { duplicateBelow } from './ItemTool';
+import { StandEditorMap } from './StandEditorMap';
+
+/**
+ * Stand editor (PLAN, "Stand-Detaileditor"): the stand straightened in its own metre system,
+ * item catalog on the left, properties and checks of the stand on the right.
+ */
+export function StandEditor({ standId }: { standId: string }) {
+  const project = useProjectStore((s) => s.project)!;
+  const stand = project.stands.find((s) => s.id === standId);
+
+  // A fresh editor starts without selection or item in hand.
+  useEffect(() => {
+    useEditor.getState().reset();
+    return () => useEditor.getState().reset();
+  }, [standId]);
+
+  if (!stand || !stand.name?.trim() || !standFrame(project, standId)) {
+    return (
+      <main className="main editor-missing">
+        <p>Diesen Stand gibt es nicht (mehr), oder er hat noch keinen Namen. Nur benannte Stände lassen sich einrichten.</p>
+        <button type="button" onClick={closeStandEditor}>
+          Zurück zur Karte
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <>
+      <aside className="sidebar sidebar--left">
+        <ItemCatalog />
+      </aside>
+      <main className="main editor-main">
+        <div className="editor-bar">
+          <h2 data-testid="editor-title">Stand {standName(stand)} einrichten</h2>
+          <button type="button" className="primary" onClick={closeStandEditor}>
+            Zurück zur Karte
+          </button>
+        </div>
+        <StandEditorMap standId={standId} />
+      </main>
+      <aside className="sidebar sidebar--right">
+        <EditorProps project={project} standId={standId} />
+        <EditorChecks project={project} standId={standId} />
+      </aside>
+    </>
+  );
+}
+
+function ItemCatalog() {
+  const project = useProjectStore((s) => s.project)!;
+  const readOnly = useProjectStore((s) => s.readOnly);
+  const placing = useEditor((s) => s.placing);
+  const [editing, setEditing] = useState<ItemCatalogEntry | 'new' | null>(null);
+  const entries = itemEntries(project);
+
+  return (
+    <section className="panel" aria-label="Item-Katalog">
+      <h3>Items</h3>
+      <fieldset className="read-only-guard" disabled={readOnly}>
+        <ul className="catalog-list">
+          {entries.map((e) => {
+            const on = placing?.entryId === e.id;
+            return (
+              <li key={e.id}>
+                <button
+                  type="button"
+                  className={`catalog-entry${on ? ' is-active' : ''}`}
+                  aria-pressed={on}
+                  onClick={() => useEditor.getState().place(on ? null : e.id)}
+                  title="Wählen und in die Zelte setzen; R dreht"
+                >
+                  <span className={`swatch swatch--item-${e.symbol}`} />
+                  <span className="catalog-name">{e.name}</span>
+                  <span className="muted">
+                    {formatDecimal(e.width)} × {formatDecimal(e.depth)} m{e.consumer ? ` · ${formatDecimal(e.consumer.demandKw)} kW` : ''}
+                  </span>
+                </button>
+                {!isBuiltinEntryId(e.id) && (
+                  <button type="button" className="icon" onClick={() => setEditing(e)} aria-label={`${e.name} bearbeiten`}>
+                    ✎
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" onClick={() => setEditing('new')}>
+          Neu …
+        </button>
+      </fieldset>
+      <p className="hint">
+        Items stehen rechtwinklig zum Zelt und fangen an Zeltwänden, an anderen Items und am 10-cm-Raster. Ein Freiraum hält z. B.
+        einen Gang frei; seine Größe ist pro Objekt einstellbar.
+      </p>
+      {editing && <ItemEntryDialog entry={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+    </section>
+  );
+}
+
+function SizeInputs({ project, id }: { project: Project; id: string }) {
+  const item = project.items.find((i) => i.id === id);
+  if (!item) return null;
+  const entry = itemEntryOf(project, item);
+  const size = item.size ?? { width: entry.width, depth: entry.depth };
+  const commit = (which: 'width' | 'depth') => (t: string) => {
+    const v = parseDecimal(t);
+    if (!(v >= 0.1 && v <= 200)) return false;
+    setItemSize(id, { ...size, [which]: v });
+  };
+  return (
+    <>
+      <dt>Breite (m)</dt>
+      <dd>
+        <CommitInput key={`w${size.width}`} label="Breite des Freiraums" inputMode="decimal" value={formatDecimal(size.width)} onCommit={commit('width')} />
+      </dd>
+      <dt>Tiefe (m)</dt>
+      <dd>
+        <CommitInput key={`d${size.depth}`} label="Tiefe des Freiraums" inputMode="decimal" value={formatDecimal(size.depth)} onCommit={commit('depth')} />
+      </dd>
+    </>
+  );
+}
+
+function EditorProps({ project, standId }: { project: Project; standId: string }) {
+  const selected = useEditor((s) => s.selected);
+  const readOnly = useProjectStore((s) => s.readOnly);
+  const frame = standFrame(project, standId)!;
+  const items = standItems(project, frame);
+  const chosen = items.filter((i) => selected.includes(i.item.id));
+
+  const actions = (ids: string[]) => (
+    <div className="props-actions">
+      <button type="button" onClick={() => rotateItems(standId, ids)} title="Taste R">
+        Drehen
+      </button>
+      <button type="button" onClick={() => duplicateBelow(standId, ids)} title="Strg+D">
+        Duplizieren
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          deleteItems(ids);
+          useEditor.getState().select([]);
+        }}
+        title="Entf"
+      >
+        Löschen
+      </button>
+    </div>
+  );
+
+  let body;
+  if (chosen.length === 1) {
+    const it = chosen[0]!;
+    const entry = itemEntryOf(project, it.item);
+    const tent = project.footprints.find((f) => f.id === it.item.footprintId);
+    const tentIndex = tent ? project.footprints.filter((f) => f.standId === standId).indexOf(tent) + 1 : 0;
+    const consumer = project.nodes.find((n): n is ConsumerNode => n.type === 'consumer' && n.itemId === it.item.id);
+    body = (
+      <>
+        <h4 data-testid="props-title">{entry.name}</h4>
+        <dl className="props">
+          <dt>Zelt</dt>
+          <dd>{tentIndex ? `Zelt ${tentIndex}` : '–'}</dd>
+          {isClearance(entry) ? (
+            <SizeInputs project={project} id={it.item.id} />
+          ) : (
+            <>
+              <dt>Maße</dt>
+              <dd>
+                {formatDecimal(it.width)} × {formatDecimal(it.depth)} m
+              </dd>
+            </>
+          )}
+          {consumer && (
+            <>
+              <dt>Leistung (kW)</dt>
+              <dd>
+                <DemandInput node={consumer} />
+              </dd>
+              <dt>Stecker</dt>
+              <dd>
+                <PlugSelect node={consumer} />
+              </dd>
+              <dt>Angeschlossen an</dt>
+              <dd>
+                <FeedPath project={project} nodeId={consumer.id} />
+              </dd>
+            </>
+          )}
+        </dl>
+        {consumer && <p className="hint">Angeschlossen wird auf der Karte, im Reiter „Strom“.</p>}
+        {actions([it.item.id])}
+      </>
+    );
+  } else if (chosen.length > 1) {
+    body = (
+      <>
+        <h4 data-testid="props-title">{chosen.length} Items</h4>
+        {actions(chosen.map((i) => i.item.id))}
+      </>
+    );
+  } else {
+    const counts = new Map<string, number>();
+    for (const i of items) {
+      const name = itemEntryOf(project, i.item).name;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    body = (
+      <>
+        <h4>Items im Stand</h4>
+        {counts.size === 0 ? (
+          <p className="muted">Noch keine Items. Links eins wählen und in ein Zelt setzen.</p>
+        ) : (
+          <dl className="props" data-testid="stand-items">
+            {[...counts].map(([name, n]) => (
+              <div key={name} className="material-row">
+                <dt>{name}</dt>
+                <dd>{n} ×</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <section className="panel" aria-label="Eigenschaften">
+      <h3>Eigenschaften</h3>
+      <fieldset className="read-only-guard" disabled={readOnly}>
+        {body}
+      </fieldset>
+    </section>
+  );
+}
+
+function EditorChecks({ project, standId }: { project: Project; standId: string }) {
+  const issues = useMemo(() => itemIssues(project).filter((i) => i.standId === standId), [project, standId]);
+  return (
+    <section className="panel" aria-label="Prüfliste">
+      <h3>Prüfliste{issues.length ? ` (${issues.length})` : ''}</h3>
+      {issues.length === 0 ? (
+        <p className="muted">Keine Probleme im Stand.</p>
+      ) : (
+        <ul className="issues">
+          {issues.map((issue) => (
+            <li key={issue.key}>
+              <button type="button" className={`issue issue--${issue.level}`} onClick={() => useEditor.getState().select(issue.itemIds ?? [])}>
+                <span className="issue-level">{LEVEL_TEXT[issue.level]}</span>
+                <span>{issueText(project, issue)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

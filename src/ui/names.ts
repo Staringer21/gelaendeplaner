@@ -1,4 +1,5 @@
 import { entryOf } from '../domain/catalog/footprints';
+import { itemEntryOf } from '../domain/items/catalog';
 import type { Footprint, Medium, NetworkNode, Project, Stand } from '../domain/types';
 import type { CableError } from '../domain/network/cables';
 import type { Issue } from '../domain/validation';
@@ -44,7 +45,27 @@ export function issueText(project: Project, issue: Issue): string {
       return `${node(project, issue.nodeIds?.[0])}: Eingang überlastet (${formatPercent(issue.value ?? 0)})`;
     case 'adapter':
       return `${node(project, issue.nodeIds?.[0])}: Adapter nötig (Stecker passt nicht zum Anschluss)`;
+    case 'item-outside':
+      return `${standOf(project, issue.standId)}: ${item(project, issue.itemIds?.[0])} steht außerhalb der Zelte`;
+    case 'item-overlap': {
+      const [a, b] = (issue.itemIds ?? []).map((id) => project.items.find((i) => i.id === id));
+      const clear = [a, b].find((i) => i && itemEntryOf(project, i).clearance);
+      const other = clear === a ? b : a;
+      const stand = standOf(project, issue.standId);
+      if (clear && other) return `${stand}: ${itemEntryOf(project, other).name} steht im ${itemEntryOf(project, clear).name}`;
+      return `${stand}: Überlappung ${item(project, issue.itemIds?.[0])} und ${item(project, issue.itemIds?.[1])}`;
+    }
   }
+}
+
+function item(project: Project, id: string | undefined): string {
+  const i = id ? project.items.find((x) => x.id === id) : undefined;
+  return i ? itemEntryOf(project, i).name : 'Item';
+}
+
+function standOf(project: Project, id: string | undefined): string {
+  const s = id ? project.stands.find((x) => x.id === id) : undefined;
+  return s ? `Stand ${standName(s)}` : 'Stand';
 }
 
 const node = (project: Project, id: string | undefined) => {

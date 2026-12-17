@@ -3,6 +3,8 @@ import { useProjectStore } from '../store/projectStore';
 import { CatalogPanel } from './CatalogPanel';
 import { FencePanel } from './FencePanel';
 import { LayerSwitcher } from './LayerSwitcher';
+import { openStandEditor } from '../store/route';
+import { useSelection } from '../store/selection';
 import { PowerPanel, PowerReport, WaterPanel, WaterReport } from './NetworkPanel';
 import { PropertiesPanel } from './PropertiesPanel';
 import { ValidationPanel } from './ValidationPanel';
@@ -73,7 +75,24 @@ export function RightSidebar() {
       <fieldset className="read-only-guard" disabled={readOnly}>
         <PropertiesPanel />
       </fieldset>
+      {readOnly && <ViewStandButton />}
       <ValidationPanel />
     </aside>
+  );
+}
+
+/** In view mode the properties are locked; looking into a stand stays possible. */
+function ViewStandButton() {
+  const project = useProjectStore((s) => s.project);
+  const targets = useSelection((s) => s.targets);
+  const t = targets.length === 1 && targets[0]!.type === 'stand' ? targets[0]! : null;
+  const stand = t && project?.stands.find((s) => s.id === t.id);
+  if (!stand?.name?.trim()) return null;
+  return (
+    <div className="props-actions view-stand">
+      <button type="button" onClick={() => openStandEditor(stand.id)}>
+        Stand ansehen
+      </button>
+    </div>
   );
 }

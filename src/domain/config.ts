@@ -31,6 +31,16 @@ export const NETWORK = {
 } as const;
 
 /** Default project settings. */
+/** Stand editor (stage 7). */
+export const ITEMS = {
+  /** Grid the items snap to when no wall or item edge is near (metres). */
+  grid: 0.1,
+  /** Overlaps smaller than this (m²) are ignored (touching items). */
+  overlapArea: 0.0005,
+  /** Items may stick out of the tents by this much without a warning (metres). */
+  outsideTolerance: 0.02,
+} as const;
+
 export const DEFAULTS = {
   fenceElementLength: 3.5,
   itemMinZoomResolution: 0.05,

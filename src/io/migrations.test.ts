@@ -87,3 +87,10 @@ describe('migration 2 → 3', () => {
     ]);
   });
 });
+
+describe('migration 3 → 4', () => {
+  it('drops the unused item link to its consumer', () => {
+    const doc = MIGRATIONS[3]!({ schemaVersion: 3, items: [{ id: 'i1', catalogId: 'x', consumerNodeId: 'n1' }] });
+    expect(doc).toEqual({ schemaVersion: 4, items: [{ id: 'i1', catalogId: 'x' }] });
+  });
+});

@@ -64,7 +64,7 @@ test('saves a backup file and loads it again', async ({ page, browser }) => {
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('strassenfest-backup.festplan.json');
   const file = await readFile((await download.path())!, 'utf8');
-  expect(JSON.parse(file)).toMatchObject({ schemaVersion: 3, name: 'Straßenfest Backup', crs: 'EPSG:25832' });
+  expect(JSON.parse(file)).toMatchObject({ schemaVersion: 4, name: 'Straßenfest Backup', crs: 'EPSG:25832' });
 
   // Same browser: the file becomes a copy next to the original.
   await page.getByTestId('file-input').setInputFiles({

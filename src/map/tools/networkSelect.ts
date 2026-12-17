@@ -16,6 +16,9 @@ export function networkOriginals(p: Project, targets: Target[]): NetworkOriginal
   const ix = networkIndex(p);
   const nodes = new Map<string, Vec2>();
   for (const id of selectedNodeIds(targets)) {
+    // Consumers of items move with their item only (stand editor).
+    const n = ix.nodes.get(id);
+    if (n?.type === 'consumer' && n.itemId) continue;
     const at = ix.positions.get(id);
     if (at) nodes.set(id, at);
   }

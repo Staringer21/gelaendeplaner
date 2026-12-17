@@ -34,6 +34,20 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     }
     return { ...doc, schemaVersion: 3, nodes };
   },
+  // Schema 4 (stage 7): item consumers link to their item via `node.itemId` only, so the unused
+  // `item.consumerNodeId` goes; free areas may carry a per-object `size`. Nothing else changes.
+  3: (doc) => {
+    const items = Array.isArray(doc.items) ? (doc.items as RawDocument[]) : [];
+    return {
+      ...doc,
+      schemaVersion: 4,
+      items: items.map((i) => {
+        const { consumerNodeId: _drop, ...rest } = i;
+        void _drop;
+        return rest;
+      }),
+    };
+  },
 };
 
 export type MigrationErrorReason = 'missing-version' | 'newer-version' | 'missing-migration';

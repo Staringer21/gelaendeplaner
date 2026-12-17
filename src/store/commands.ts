@@ -13,6 +13,9 @@ import {
   ownerAt,
 } from '../domain/network/editing';
 import { buildNetworkIndex } from '../domain/network/graph';
+import { copyItems, normalizeItems } from '../domain/items/editing';
+import { findItemEntry, itemsUsingEntry, type ItemEntryDraft } from '../domain/items/catalog';
+import { itemPlacementIn, mod4, standFrame, standItems, type Turns } from '../domain/items/frame';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
 import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, Placement, Project, Vec2 } from '../domain/types';
@@ -28,6 +31,7 @@ const execute = (label: string, recipe: (draft: Project) => void): void => {
   const before = useProjectStore.getState().project;
   useProjectStore.getState().execute(label, (d) => {
     recipe(d);
+    normalizeItems(d, newId);
     if (before) normalizeNetwork(d, before, newId);
   });
 };
@@ -175,7 +179,8 @@ function copyFootprints(d: Project, source: Project, ids: string[], offset: Vec2
     });
     for (const f of d.footprints) if (members.includes(f.id)) f.standId = standId;
   }
-  copyAnchoredConsumers(d, source, idMap, newId);
+  const itemMap = copyItems(d, source, idMap, newId);
+  copyAnchoredConsumers(d, source, idMap, newId, itemMap);
   return [...idMap.values()];
 }
 
@@ -567,4 +572,138 @@ export function detachParallel(segmentId: string): void {
     const s = d.segments.find((x) => x.id === segmentId);
     if (s) materialize(s, route);
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Items (stand editor). Positions are stand-local: see domain/items/frame.ts.
+
+export interface ItemMove {
+  id: string;
+  center: Vec2;
+  turns: Turns;
+}
+
+/** Places an item in a stand. Returns its id, or null for an unknown stand or entry. */
+export function addItem(standId: string, entryId: string, center: Vec2, turns: Turns): string | null {
+  const p = project();
+  const frame = p && standFrame(p, standId);
+  if (!p || !frame || !findItemEntry(p, entryId)) return null;
+  const at = itemPlacementIn(p, frame, center, turns);
+  if (!at) return null;
+  const id = newId();
+  execute('Item setzen', (d) => {
+    d.items.push({ id, catalogId: entryId, ...at });
+  });
+  return id;
+}
+
+/** Moves and/or turns items; each belongs afterwards to the tent its centre lies in. */
+export function moveItems(standId: string, moves: readonly ItemMove[], label = 'Items verschieben'): void {
+  const p = project();
+  const frame = p && standFrame(p, standId);
+  if (!p || !frame || moves.length === 0) return;
+  const placed = new Map(moves.map((m) => [m.id, itemPlacementIn(p, frame, m.center, m.turns)]));
+  execute(label, (d) => {
+    for (const item of d.items) {
+      const at = placed.get(item.id);
+      if (!at) continue;
+      item.footprintId = at.footprintId;
+      item.local = at.local;
+      item.quarterTurns = at.quarterTurns;
+    }
+  });
+}
+
+/** Turns items by 90° about their own centres. */
+export function rotateItems(standId: string, ids: readonly string[]): void {
+  const p = project();
+  const frame = p && standFrame(p, standId);
+  if (!p || !frame) return;
+  const wanted = new Set(ids);
+  const moves = standItems(p, frame)
+    .filter((i) => wanted.has(i.item.id))
+    .map((i) => ({ id: i.item.id, center: i.center, turns: mod4(i.turns + 1) }));
+  moveItems(standId, moves, 'Items drehen');
+}
+
+export function deleteItems(ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  const wanted = new Set(ids);
+  execute(ids.length === 1 ? 'Item löschen' : 'Items löschen', (d) => {
+    d.items = d.items.filter((i) => !wanted.has(i.id));
+  });
+}
+
+/** Copies items, shifted by `offset` (stand-local), with their consumers. Returns the new ids. */
+export function duplicateItems(standId: string, ids: readonly string[], offset: Vec2): string[] {
+  const p = project();
+  const frame = p && standFrame(p, standId);
+  if (!p || !frame) return [];
+  const wanted = new Set(ids);
+  const copies = standItems(p, frame)
+    .filter((i) => wanted.has(i.item.id))
+    .map((i) => ({ source: i.item, id: newId(), at: itemPlacementIn(p, frame, add(i.center, offset), i.turns) }));
+  if (copies.length === 0) return [];
+  execute('Items duplizieren', (d) => {
+    for (const c of copies) {
+      if (!c.at) continue;
+      d.items.push({ ...structuredClone(c.source), id: c.id, ...c.at });
+      const consumer = p.nodes.find((n) => n.type === 'consumer' && n.itemId === c.source.id);
+      if (consumer?.type === 'consumer') {
+        d.nodes.push({ ...structuredClone(consumer), id: newId(), itemId: c.id, anchor: { footprintId: c.at.footprintId, local: c.at.local } });
+      }
+    }
+  });
+  return copies.map((c) => c.id);
+}
+
+/** Per-object size of a free area; `null` returns to the catalog size. */
+export function setItemSize(id: string, size: { width: number; depth: number } | null): void {
+  execute('Maße ändern', (d) => {
+    const item = d.items.find((i) => i.id === id);
+    if (!item) return;
+    if (size) item.size = { width: size.width, depth: size.depth };
+    else delete item.size;
+  });
+}
+
+export function setItemMinZoom(resolution: number): void {
+  execute('Item-Anzeige ändern', (d) => {
+    d.settings.itemMinZoomResolution = resolution;
+  });
+}
+
+const itemEntryFrom = (e: ItemEntryDraft) => ({
+  name: e.name.trim(),
+  width: e.width,
+  depth: e.depth,
+  symbol: 'box',
+  ...(e.consumer ? { consumer: { demandKw: e.consumer.demandKw, plug: e.consumer.plug } } : {}),
+});
+
+export function addItemEntry(entry: ItemEntryDraft): string {
+  const id = newId();
+  execute('Katalogeintrag anlegen', (d) => {
+    d.catalogs.items.push({ id, ...itemEntryFrom(entry) });
+  });
+  return id;
+}
+
+/** Updates an own item entry; items of it get or lose their consumer accordingly. */
+export function updateItemEntry(id: string, entry: ItemEntryDraft): void {
+  if (isBuiltinEntryId(id)) return;
+  execute('Katalogeintrag ändern', (d) => {
+    const i = d.catalogs.items.findIndex((x) => x.id === id);
+    if (i >= 0) d.catalogs.items[i] = { id, ...itemEntryFrom(entry) };
+  });
+}
+
+/** Deletes an own item entry that no item uses. Returns false otherwise. */
+export function deleteItemEntry(id: string): boolean {
+  const p = project();
+  if (!p || isBuiltinEntryId(id) || itemsUsingEntry(p, id).length > 0) return false;
+  execute('Katalogeintrag löschen', (d) => {
+    d.catalogs.items = d.catalogs.items.filter((e) => e.id !== id);
+  });
+  return true;
 }

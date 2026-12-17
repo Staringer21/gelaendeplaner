@@ -1,0 +1,219 @@
+import { useEffect, useRef } from 'react';
+import Feature from 'ol/Feature';
+import OlMap from 'ol/Map';
+import View from 'ol/View';
+import LineString from 'ol/geom/LineString';
+import Point from 'ol/geom/Point';
+import Polygon from 'ol/geom/Polygon';
+import VectorLayer from 'ol/layer/Vector';
+import VectorSource from 'ol/source/Vector';
+import { defaults as defaultControls, ScaleLine } from 'ol/control';
+import { defaults as defaultInteractions } from 'ol/interaction/defaults';
+import { Projection } from 'ol/proj';
+import { Fill, Stroke, Style, Text } from 'ol/style';
+import 'ol/ol.css';
+import { ITEMS } from '../domain/config';
+import { itemEntryOf } from '../domain/items/catalog';
+import { standFrame, standItems, tentBoxes, type Box } from '../domain/items/frame';
+import { itemIssues } from '../domain/validation';
+import type { Project, Vec2 } from '../domain/types';
+import { itemFeatures } from '../map/layers/itemLayer';
+import { createPreviewLayer, renderPreview } from '../map/layers/previewLayer';
+import { useMapStatus } from '../map/mapStatus';
+import { ToolInteraction } from '../map/tools/ToolInteraction';
+import { useProjectStore } from '../store/projectStore';
+import { formatDecimal } from '../ui/names';
+import { useEditor } from './editorStore';
+import { ItemTool } from './ItemTool';
+
+/** Stand-local metres; no geographic meaning, so no background map. */
+const LOCAL = new Projection({ code: 'STAND-LOCAL', units: 'm', extent: [-2000, -2000, 2000, 2000] });
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
+const gridFine = new Style({ stroke: new Stroke({ color: 'rgba(0, 0, 0, 0.06)', width: 1 }) });
+const gridMetre = new Style({ stroke: new Stroke({ color: 'rgba(0, 0, 0, 0.16)', width: 1 }) });
+const tentStyle = new Style({
+  fill: new Fill({ color: 'rgba(255, 255, 255, 0.9)' }),
+  stroke: new Stroke({ color: '#37474f', width: 2 }),
+});
+const dimLine = new Style({ stroke: new Stroke({ color: '#78909c', width: 1 }) });
+
+const dimText = (text: string, rotation = 0) =>
+  new Style({
+    text: new Text({
+      text,
+      rotation,
+      font: '12px system-ui, sans-serif',
+      fill: new Fill({ color: '#37474f' }),
+      stroke: new Stroke({ color: '#ffffff', width: 3 }),
+    }),
+  });
+
+/** 10 cm grid where it is at least 6 px wide, metre lines where they are. */
+function gridFeatures(extent: number[], resolution: number): Feature[] {
+  const out: Feature[] = [];
+  for (const [step, style] of [
+    [ITEMS.grid, gridFine],
+    [1, gridMetre],
+  ] as const) {
+    if (step / resolution < 6) continue;
+    const [x0, y0, x1, y1] = extent as [number, number, number, number];
+    const n = (x1 - x0) / step + (y1 - y0) / step;
+    if (n > 1500) continue;
+    for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) {
+      const f = new Feature(new LineString([[x, y0], [x, y1]]));
+      f.setStyle(style);
+      out.push(f);
+    }
+    for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
+      const f = new Feature(new LineString([[x0, y], [x1, y]]));
+      f.setStyle(style);
+      out.push(f);
+    }
+  }
+  return out;
+}
+
+/**
+ * Tents with their side lengths as dimension chains outside the stand: widths below it,
+ * depths left of it (one chain segment per distinct tent side).
+ */
+function tentFeatures(boxes: Box[], resolution: number): Feature[] {
+  const out: Feature[] = [];
+  if (boxes.length === 0) return out;
+  const gap = 18 * resolution;
+  const minX = Math.min(...boxes.map((b) => b[0]));
+  const minY = Math.min(...boxes.map((b) => b[1]));
+  const seen = new Set<string>();
+  const dimension = (from: Vec2, to: Vec2, length: number, rotation: number) => {
+    const key = `${from.map((v) => v.toFixed(3))}|${to.map((v) => v.toFixed(3))}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const l = new Feature(new LineString([from, to]));
+    l.setStyle(dimLine);
+    out.push(l);
+    const t = new Feature(new Point([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]));
+    t.setStyle(dimText(`${formatDecimal(length, 2)} m`, rotation));
+    out.push(t);
+  };
+  for (const b of boxes) {
+    const f = new Feature(new Polygon([[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]]]]));
+    f.setStyle(tentStyle);
+    out.push(f);
+    dimension([b[0], minY - gap], [b[2], minY - gap], b[2] - b[0], 0);
+    dimension([minX - gap, b[1]], [minX - gap, b[3]], b[3] - b[1], -Math.PI / 2);
+  }
+  return out;
+}
+
+/** Stand-local bounding box of the stand's tents. */
+function standBox(project: Project, standId: string): Box | null {
+  const frame = standFrame(project, standId);
+  const boxes = frame ? tentBoxes(project, frame).map((t) => t.box) : [];
+  if (boxes.length === 0) return null;
+  return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+}
+
+export function StandEditorMap({ standId }: { standId: string }) {
+  const targetRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const target = targetRef.current;
+    if (!target) return;
+    const tool = new ItemTool(standId);
+    useEditor.setState({ hint: () => tool.hint() });
+    const grid = new VectorLayer({ source: new VectorSource(), updateWhileInteracting: true, updateWhileAnimating: true });
+    const tents = new VectorLayer({ source: new VectorSource(), updateWhileInteracting: true, updateWhileAnimating: true });
+    const items = new VectorLayer({ source: new VectorSource(), updateWhileInteracting: true, updateWhileAnimating: true });
+    const preview = createPreviewLayer();
+    const view = new View({ projection: LOCAL, center: [0, 0], resolution: 0.02, minResolution: 0.002, maxResolution: 0.5, constrainResolution: false });
+    const map = new OlMap({
+      target,
+      layers: [grid, tents, items, preview],
+      view,
+      interactions: defaultInteractions({ shiftDragZoom: false }),
+      controls: defaultControls({ attribution: false }).extend([new ScaleLine({ units: 'metric' })]),
+    });
+    const start = useProjectStore.getState().project;
+    const box = start && standBox(start, standId);
+    if (box) view.fit([box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1], { padding: [40, 40, 40, 40] });
+
+    let frameId = 0;
+    const redraw = () => {
+      if (frameId) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = 0;
+        const project = useProjectStore.getState().project;
+        const frame = project && standFrame(project, standId);
+        const resolution = view.getResolution() ?? 0.02;
+        const extent = view.calculateExtent(map.getSize());
+        grid.getSource()!.clear(true);
+        tents.getSource()!.clear(true);
+        items.getSource()!.clear(true);
+        preview.getSource()!.clear(true);
+        if (!project || !frame) return;
+        grid.getSource()!.addFeatures(gridFeatures(extent, resolution));
+        tents.getSource()!.addFeatures(tentFeatures(tentBoxes(project, frame).map((t) => t.box), resolution));
+        const { selected } = useEditor.getState();
+        const pv = tool.preview();
+        const moving = new Set(pv.movingIds);
+        const conflicted = new Set(itemIssues(project).filter((i) => i.standId === standId).flatMap((i) => i.itemIds ?? []));
+        const features: Feature[] = [];
+        for (const it of standItems(project, frame)) {
+          features.push(
+            ...itemFeatures(itemEntryOf(project, it.item), { center: it.center, rotation: (it.turns * Math.PI) / 2 }, it.width, it.depth, {
+              id: it.item.id,
+              selected: selected.includes(it.item.id),
+              conflict: conflicted.has(it.item.id),
+              faded: moving.has(it.item.id),
+              label: it.width / resolution > 50,
+            }),
+          );
+        }
+        items.getSource()!.addFeatures(features);
+        renderPreview(preview.getSource()!, pv, resolution);
+      });
+    };
+
+    map.addInteraction(
+      new ToolInteraction(
+        () => tool,
+        (p) => {
+          target.style.cursor = p ? tool.cursor(p) : '';
+        },
+      ),
+    );
+    const onResolution = () => {
+      useMapStatus.setState({ resolution: view.getResolution() ?? 1, pointer: null });
+      redraw();
+    };
+    onResolution();
+    view.on('change:resolution', onResolution);
+    view.on('change:center', redraw);
+    map.on('change:size', redraw);
+    const onLeave = () => {
+      target.style.cursor = '';
+      tool.leave();
+    };
+    target.addEventListener('pointerleave', onLeave);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || document.querySelector('[role="dialog"]')) return;
+      if (tool.key({ key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey })) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    const unsubscribers = [useProjectStore.subscribe(redraw), useEditor.subscribe(redraw)];
+    redraw();
+    return () => {
+      unsubscribers.forEach((u) => u());
+      window.removeEventListener('keydown', onKey);
+      target.removeEventListener('pointerleave', onLeave);
+      cancelAnimationFrame(frameId);
+      map.setTarget(undefined);
+    };
+  }, [standId]);
+
+  return <div ref={targetRef} className="map editor-map" data-testid="editor-map" tabIndex={0} />;
+}

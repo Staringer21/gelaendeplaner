@@ -4,6 +4,8 @@ import type { CloudSession } from '../store/cloud';
 import { useProjectStore } from '../store/projectStore';
 import { useSessionStore, type Session } from '../store/session';
 import { CloudBar } from './CloudBar';
+import { StandEditor } from '../editor/StandEditor';
+import { useRoute } from '../store/route';
 import { Header } from './Header';
 import { clearNotice, useNotice } from './notices';
 import { LeftSidebar, RightSidebar } from './Sidebars';
@@ -12,6 +14,7 @@ import { StatusBar } from './StatusBar';
 export function App({ session, cloud }: { session: Session; cloud: CloudSession | null }) {
   const ready = useSessionStore((s) => s.ready);
   const fatalError = useSessionStore((s) => s.fatalError);
+  const standId = useRoute((s) => s.standId);
   useUndoShortcuts();
 
   if (fatalError) return <div className="loading" role="alert">{fatalError}</div>;
@@ -22,11 +25,17 @@ export function App({ session, cloud }: { session: Session; cloud: CloudSession 
       <Header session={session} cloud={cloud} />
       {cloud && <CloudBar cloud={cloud} />}
       <NoticeBar />
-      <LeftSidebar />
-      <main className="main">
-        <MapView />
-      </main>
-      <RightSidebar />
+      {standId ? (
+        <StandEditor standId={standId} />
+      ) : (
+        <>
+          <LeftSidebar />
+          <main className="main">
+            <MapView />
+          </main>
+          <RightSidebar />
+        </>
+      )}
       <StatusBar />
     </div>
   );

@@ -76,6 +76,8 @@ export interface ItemCatalogEntry {
   depth: number;
   symbol: string;
   consumer?: { demandKw: number; plug: CeeRating };
+  /** A free area (e.g. an aisle) that items must keep clear; sized per object. Schema 4. */
+  clearance?: boolean;
 }
 
 export interface StageCatalogEntry {
@@ -144,8 +146,8 @@ export interface ItemInstance {
   local: Vec2;
   /** Only right angles to the tent. */
   quarterTurns: 0 | 1 | 2 | 3;
-  /** Set when the item is a power consumer. */
-  consumerNodeId?: string;
+  /** Per-object size, only for free areas (`clearance` entries). Schema 4. */
+  size?: { width: number; depth: number };
 }
 
 // ---------------------------------------------------------------------------------------------
