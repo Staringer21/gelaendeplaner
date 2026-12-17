@@ -49,7 +49,7 @@ test.describe('on a tablet', () => {
     await openApp(page);
     await buildStand(page);
 
-    await page.getByRole('button', { name: 'Vor-Ort-Ansicht' }).click();
+    await page.getByRole('button', { name: 'Vor Ort', exact: true }).click();
     await expect(page.getByTestId('location-status')).toHaveText('Standort ± 6 m');
     await expect(page.getByRole('button', { name: 'Mein Standort' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Mir folgen' })).toHaveAttribute('aria-pressed', 'true');
@@ -82,7 +82,7 @@ test.describe('on a tablet', () => {
 
   test('offers the aerial image for offline use', async ({ page }) => {
     await openApp(page);
-    await page.getByRole('button', { name: 'Vor-Ort-Ansicht' }).click();
+    await page.getByRole('button', { name: 'Vor Ort', exact: true }).click();
     await page.getByRole('button', { name: 'Luftbild offline …' }).click();
     const dialog = page.getByRole('dialog', { name: 'Luftbild offline' });
     await expect(dialog).toContainText(/\d+ Kacheln, etwa \d+ MB/);
@@ -95,7 +95,7 @@ test.describe('on a tablet', () => {
 test('desktop without touch has no on-site button', async ({ page }) => {
   await openApp(page);
   await expect(page.getByRole('button', { name: 'Startansicht', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Vor-Ort-Ansicht' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Vor Ort', exact: true })).toHaveCount(0);
 });
 
 test.describe('without permission', () => {
@@ -104,7 +104,7 @@ test.describe('without permission', () => {
   test('explains a refused location', async ({ page, context }) => {
     await context.clearPermissions();
     await openApp(page);
-    await page.getByRole('button', { name: 'Vor-Ort-Ansicht' }).click();
+    await page.getByRole('button', { name: 'Vor Ort', exact: true }).click();
     await expect(page.getByTestId('location-status')).toHaveText(/Standort nicht freigegeben/);
     await expect(page.getByRole('button', { name: 'Mir folgen' })).toBeDisabled();
   });

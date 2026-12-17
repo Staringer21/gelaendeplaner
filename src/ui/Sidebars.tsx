@@ -1,84 +1,111 @@
+import { X } from 'lucide-react';
 import { useState } from 'react';
+import { SCHEMA_VERSION } from '../domain/project';
 import { useProjectStore } from '../store/projectStore';
-import { CatalogPanel } from './CatalogPanel';
-import { FencePanel } from './FencePanel';
-import { LayerSwitcher } from './LayerSwitcher';
 import { openStandEditor } from '../store/route';
-import { useSelection } from '../store/selection';
+import { useSelection, type Target } from '../store/selection';
+import { CatalogPanel, LibraryHead } from './CatalogPanel';
+import { FencePanel } from './FencePanel';
+import { formatCoordinate, formatResolution } from './format';
+import { LayerSwitcher } from './LayerSwitcher';
+import { ICON, LIBRARY_TABS, useLibrary } from './libraryStore';
 import { PowerPanel, PowerReport, WaterPanel, WaterReport } from './NetworkPanel';
 import { PropertiesPanel } from './PropertiesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { ValidationPanel } from './ValidationPanel';
 
-const TABS = [
-  ['footprints', 'Zelte & Stellplätze'],
-  ['stages', 'Bühnen'],
-  ['specials', 'Sonderbauten'],
-  ['fence', 'Zaun'],
-  ['power', 'Strom'],
-  ['water', 'Wasser'],
-  ['settings', 'Einstellungen'],
-] as const;
-
-type TabId = (typeof TABS)[number][0];
-
+/** Library on the left: the panel of the category picked in the rail, layers at the bottom. */
 export function LeftSidebar() {
-  const [tab, setTab] = useState<TabId>('footprints');
+  const tab = useLibrary((s) => s.tab);
+  const open = useLibrary((s) => s.open);
   const readOnly = useProjectStore((s) => s.readOnly);
+  const def = LIBRARY_TABS.find((t) => t.id === tab)!;
+  const head = <LibraryHead title={def.title} />;
   return (
-    <aside className="sidebar sidebar--left">
-      <section className="panel" aria-label="Kataloge und Werkzeuge">
-        <div className="tabs" role="tablist">
-          {TABS.map(([id, name]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={`tab${tab === id ? ' is-active' : ''}`}
-              onClick={() => setTab(id)}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
+    <section id="library-panel" role="tabpanel" className={`panel panel--left library${open ? ' is-open' : ''}`} aria-label={def.title}>
+      <div className="library__scroll">
+        <button type="button" className="btn btn--ghost btn--icon library__close" aria-label="Bibliothek schließen" onClick={() => useLibrary.getState().setOpen(false)}>
+          <X {...ICON} />
+        </button>
         {tab === 'settings' ? (
-          <SettingsPanel />
+          <>
+            {head}
+            <SettingsPanel />
+          </>
         ) : (
           <fieldset className="read-only-guard" disabled={readOnly}>
             {tab === 'footprints' ? (
-              <CatalogPanel kinds={['tent', 'pitch']} />
+              <CatalogPanel kinds={['tent', 'pitch']} title={def.title} />
             ) : tab === 'stages' ? (
-              <CatalogPanel kinds={['stage']} />
+              <CatalogPanel kinds={['stage']} title={def.title} />
             ) : tab === 'specials' ? (
-              <CatalogPanel kinds={['special']} />
-            ) : tab === 'fence' ? (
-              <FencePanel />
-            ) : tab === 'power' ? (
-              <PowerPanel />
+              <CatalogPanel kinds={['special']} title={def.title} />
             ) : (
-              <WaterPanel />
+              <>
+                {head}
+                {tab === 'fence' ? <FencePanel /> : tab === 'power' ? <PowerPanel /> : <WaterPanel />}
+              </>
             )}
           </fieldset>
         )}
         {tab === 'power' && <PowerReport />}
         {tab === 'water' && <WaterReport />}
-      </section>
-      <LayerSwitcher />
+      </div>
+      <div className="library__layers">
+        <LayerSwitcher />
+      </div>
+    </section>
+  );
+}
+
+/** Inspector on the right: the selected object, the check list, project facts at the bottom. */
+export function RightSidebar() {
+  const readOnly = useProjectStore((s) => s.readOnly);
+  const targets = useSelection((s) => s.targets);
+  // Medium screens: the inspector is a drawer that opens on selection and can be closed.
+  // Closing hides it for this selection; the next selection opens it again.
+  const [dismissedFor, setDismissedFor] = useState<readonly Target[] | null>(null);
+  const open = targets.length > 0 && dismissedFor !== targets;
+  return (
+    <aside className={`panel panel--right inspector${open ? ' is-open' : ''}`} aria-label="Eigenschaften und Prüfliste">
+      <div className="inspector__scroll">
+        <button type="button" className="btn btn--ghost btn--icon inspector__close" aria-label="Eigenschaften schließen" onClick={() => setDismissedFor(targets)}>
+          <X {...ICON} />
+        </button>
+        <fieldset className="read-only-guard" disabled={readOnly}>
+          <PropertiesPanel />
+        </fieldset>
+        {readOnly && <ViewStandButton />}
+        <ValidationPanel />
+      </div>
+      <ProjectMeta />
     </aside>
   );
 }
 
-export function RightSidebar() {
-  const readOnly = useProjectStore((s) => s.readOnly);
+/** Facts about the project, always at the bottom of the inspector. */
+function ProjectMeta() {
+  const project = useProjectStore((s) => s.project);
+  if (!project) return null;
+  const home = project.settings.homeView;
+  const stands = project.stands.length;
   return (
-    <aside className="sidebar sidebar--right">
-      <fieldset className="read-only-guard" disabled={readOnly}>
-        <PropertiesPanel />
-      </fieldset>
-      {readOnly && <ViewStandButton />}
-      <ValidationPanel />
-    </aside>
+    <dl className="meta">
+      <dt>Koordinaten</dt>
+      <dd title={project.crs}>ETRS89 / UTM 32N</dd>
+      <dt>Startansicht</dt>
+      <dd data-testid="props-home" className="num">
+        {formatCoordinate(home.center)}
+        <br />
+        {formatResolution(home.resolution)}
+      </dd>
+      <dt>Objekte</dt>
+      <dd>
+        {project.footprints.length} Flächen · {stands} {stands === 1 ? 'Stand' : 'Stände'} · {project.fences.length} Zaunabschnitte
+      </dd>
+      <dt>Format</dt>
+      <dd>Version {SCHEMA_VERSION}</dd>
+    </dl>
   );
 }
 

@@ -4,6 +4,7 @@ import { useCableChoice } from '../../store/cableChoice';
 import { useAttachSuggestion } from '../../store/suggestion';
 import { CableTool } from './CableTool';
 import { FenceTool } from './FenceTool';
+import { MeasureTool } from './MeasureTool';
 import { NodeTool, type NodeDraft } from './NodeTool';
 import { PlaceTool } from './PlaceTool';
 import { SelectTool } from './SelectTool';
@@ -22,6 +23,8 @@ export interface ToolState {
   /** Node tool for one kind; `read` gives the panel's current values at each click. */
   node: (kind: NodeDraft['type'], read: () => NodeDraft, medium?: Medium) => void;
   cable: (medium?: Medium) => void;
+  /** "Messen": measure distances; works in view mode too. */
+  measure: () => void;
 }
 
 const env: ToolEnv = {
@@ -54,12 +57,17 @@ export const useTools = create<ToolState>()((set, get) => ({
     get().tool.cancel();
     set((s) => ({ tool: new CableTool(env, medium), placeEntryId: null, version: s.version + 1 }));
   },
+  measure: () => {
+    get().tool.cancel();
+    set((s) => ({ tool: new MeasureTool(env), placeEntryId: null, version: s.version + 1 }));
+  },
 }));
 
-// Read-only (viewing a cloud project): only selecting; redraw handles and hints on change.
+// Read-only (viewing a cloud project): only selecting and measuring; redraw handles and hints on change.
 useProjectStore.subscribe((state, prev) => {
   if (state.readOnly === prev.readOnly) return;
-  if (state.readOnly && !(useTools.getState().tool instanceof SelectTool)) useTools.getState().select();
+  const tool = useTools.getState().tool;
+  if (state.readOnly && !(tool instanceof SelectTool) && !(tool instanceof MeasureTool)) useTools.getState().select();
   else env.render();
 });
 

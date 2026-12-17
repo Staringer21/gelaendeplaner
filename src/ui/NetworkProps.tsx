@@ -27,6 +27,7 @@ import {
 } from '../store/commands';
 import { useSelection } from '../store/selection';
 import { CommitInput } from './CommitInput';
+import { InspectorHead } from './Inspector';
 import { ownerName } from '../domain/names';
 import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standName } from './names';
 import { showNotice } from './notices';
@@ -130,7 +131,7 @@ export function NodeProps({ project, node }: { project: Project; node: NetworkNo
   const u = distributorUtilization(ix, node.id);
   return (
     <>
-      <h4 data-testid="props-title">{nodeName(project, node)}</h4>
+      <InspectorHead title={nodeName(project, node)} />
       <dl className="props">
         <dt>Art</dt>
         <dd>
@@ -266,7 +267,7 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
   const power = node.medium === 'power';
   return (
     <>
-      <h4 data-testid="props-title">{nodeName(project, node)}</h4>
+      <InspectorHead title={nodeName(project, node)} />
       <dl className="props">
         <dt>Art</dt>
         <dd>{node.foodTruck ? 'Foodtruck-Anschluss' : node.itemId ? 'Item im Stand' : power ? 'Verbraucher' : 'Wasser-Verbraucher'}</dd>
@@ -382,7 +383,7 @@ export function SegmentProps({ project, seg }: { project: Project; seg: NetworkS
   const length = cableLength(polylineLength(route));
   return (
     <>
-      <h4 data-testid="props-title">{seg.medium === 'power' ? `Kabel${rating ? ` CEE ${rating} A` : ''}` : 'Schlauch'}</h4>
+      <InspectorHead title={seg.medium === 'power' ? `Kabel${rating ? ` CEE ${rating} A` : ''}` : 'Schlauch'} />
       <dl className="props">
         <dt>Von</dt>
         <dd>

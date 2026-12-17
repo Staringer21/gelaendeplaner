@@ -6,15 +6,18 @@ import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
 import { Fill, RegularShape, Stroke, Style, Circle as CircleStyle } from 'ol/style';
 import { setFollowing, useLocation, type LocationState } from '../../field/geolocation';
+import { mapTheme, withAlpha } from '../theme';
 
-const BLUE = '#1a73e8';
+const LOC = mapTheme().location;
+// The white ring keeps the dot visible on dark and aerial backgrounds alike.
+const RING = mapTheme().label;
 
 const accuracyStyle = new Style({
-  fill: new Fill({ color: 'rgba(26, 115, 232, 0.12)' }),
-  stroke: new Stroke({ color: 'rgba(26, 115, 232, 0.5)', width: 1 }),
+  fill: new Fill({ color: withAlpha(LOC, 0.14) }),
+  stroke: new Stroke({ color: withAlpha(LOC, 0.6), width: 1 }),
 });
 const dotStyle = new Style({
-  image: new CircleStyle({ radius: 8, fill: new Fill({ color: BLUE }), stroke: new Stroke({ color: '#fff', width: 3 }) }),
+  image: new CircleStyle({ radius: 8, fill: new Fill({ color: LOC }), stroke: new Stroke({ color: RING, width: 3 }) }),
   zIndex: 2,
 });
 const headingStyle = (degrees: number) =>
@@ -22,8 +25,8 @@ const headingStyle = (degrees: number) =>
     image: new RegularShape({
       points: 3,
       radius: 7,
-      fill: new Fill({ color: BLUE }),
-      stroke: new Stroke({ color: '#fff', width: 1.5 }),
+      fill: new Fill({ color: LOC }),
+      stroke: new Stroke({ color: RING, width: 1.5 }),
       rotation: (degrees * Math.PI) / 180,
       displacement: [Math.sin((degrees * Math.PI) / 180) * 15, Math.cos((degrees * Math.PI) / 180) * 15],
     }),

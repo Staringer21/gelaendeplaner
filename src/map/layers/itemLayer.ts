@@ -9,15 +9,19 @@ import { itemWorldPlacement } from '../../domain/items/frame';
 import { rectCorners, localToWorld } from '../../domain/geometry/rect';
 import type { ItemCatalogEntry, Placement, Project, Vec2 } from '../../domain/types';
 import { visibleAt } from '../displaySettings';
-import { SELECTION_COLOR } from './footprintLayer';
+import { mapTheme, withAlpha } from '../theme';
 
-const FILL: Record<string, string> = {
-  table: '#d7b58b',
-  set: '#c49a6c',
-  fridge: '#9fc5e8',
-  clearance: 'rgba(76, 175, 80, 0.12)',
-  box: '#cfd8dc',
-};
+/** Item colour per symbol (design tokens --map-item-*). */
+function itemColor(symbol: string): string {
+  const t = mapTheme();
+  return symbol === 'table' || symbol === 'set'
+    ? t.itemTable
+    : symbol === 'fridge'
+      ? t.itemFridge
+      : symbol === 'clearance'
+        ? t.itemClearance
+        : t.itemBox;
+}
 
 const cache = new Map<string, Style>();
 const cached = (key: string, make: () => Style) => {
@@ -35,20 +39,22 @@ export interface ItemDrawState {
 function bodyStyle(symbol: string, o: ItemDrawState): Style {
   const key = `${symbol}|${!!o.selected}|${!!o.conflict}|${!!o.faded}`;
   return cached(key, () => {
+    const t = mapTheme();
     const clearance = symbol === 'clearance';
-    const color = o.conflict ? '#d32f2f' : o.selected ? SELECTION_COLOR : clearance ? '#2e7d32' : '#5d4037';
+    const base = itemColor(symbol);
+    const color = o.conflict ? t.danger : o.selected ? t.selected : base;
     return new Style({
       zIndex: clearance ? 1 : 2,
-      fill: new Fill({ color: o.faded ? 'rgba(200,200,200,0.3)' : (FILL[symbol] ?? FILL.box!) }),
-      stroke: new Stroke({ color, width: o.selected || o.conflict ? 2.5 : clearance ? 1.5 : 1, ...(clearance ? { lineDash: [6, 4] } : {}) }),
+      fill: new Fill({ color: withAlpha(o.faded ? t.muted : o.selected ? t.selected : base, o.faded ? 0.15 : clearance ? 0.1 : 0.35) }),
+      stroke: new Stroke({ color, width: o.selected || o.conflict ? 2 : 1.5, ...(clearance ? { lineDash: [6, 4] } : {}) }),
     });
   });
 }
 
-const detailStyle = new Style({ zIndex: 3, stroke: new Stroke({ color: 'rgba(93, 64, 55, 0.7)', width: 1 }) });
+const detailStyle = new Style({ zIndex: 3, stroke: new Stroke({ color: withAlpha(mapTheme().itemTable, 0.8), width: 1 }) });
 const plugStyle = new Style({
   zIndex: 4,
-  image: new CircleStyle({ radius: 4, fill: new Fill({ color: '#f57c00' }), stroke: new Stroke({ color: '#ffffff', width: 1 }) }),
+  image: new CircleStyle({ radius: 4, fill: new Fill({ color: mapTheme().strom }), stroke: new Stroke({ color: mapTheme().halo, width: 1 }) }),
 });
 
 /** Features of one item: body, inner details (benches of a set), consumer dot, name. */
@@ -85,9 +91,9 @@ export function itemFeatures(
         zIndex: 5,
         text: new Text({
           text: entry.name,
-          font: '11px system-ui, sans-serif',
-          fill: new Fill({ color: '#3e2723' }),
-          stroke: new Stroke({ color: 'rgba(255,255,255,0.85)', width: 3 }),
+          font: mapTheme().fontSmall,
+          fill: new Fill({ color: mapTheme().label }),
+          stroke: new Stroke({ color: mapTheme().halo, width: 3 }),
           overflow: false,
         }),
       }),

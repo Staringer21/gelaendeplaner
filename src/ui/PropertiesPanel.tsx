@@ -6,7 +6,6 @@ import { runLength } from '../domain/fences/geometry';
 import { chainMaterial } from '../domain/fences/material';
 import { projectShapeIndex, type Shape } from '../domain/footprints/shapes';
 import { degToRad, normalizeAngle, radToDeg } from '../domain/geometry/vec';
-import { SCHEMA_VERSION } from '../domain/project';
 import { STAND_PALETTE } from '../domain/stands/colors';
 import { checkJoin, standArea, standShapes, type JoinProblem } from '../domain/stands/grouping';
 import { centroidOf, transformShapes } from '../domain/stands/snapping';
@@ -33,7 +32,8 @@ import { openStandEditor } from '../store/route';
 import { standFrame, standItems } from '../domain/items/frame';
 import { FoodTruckPower, NodeProps, OwnerNetworkRows, SegmentProps } from './NetworkProps';
 import { CommitInput } from './CommitInput';
-import { formatCoordinate, formatResolution } from './format';
+import { formatCoordinate } from './format';
+import { InspectorHead, Metric, MetricGrid, MetricInput } from './Inspector';
 import { formatDecimal, formatFixed, footprintName, hasFootprintLabel, KIND_LABEL, parseDecimal, standName } from './names';
 
 const JOIN_PROBLEM_TEXT: Record<JoinProblem, string> = {
@@ -57,10 +57,10 @@ function rotateTo(shapes: Shape[], reference: Shape, targetDeg: number): Map<str
 function RotationInput({ shapes, reference, locked }: { shapes: Shape[]; reference: Shape; locked?: boolean }) {
   const value = rotationText(reference.placement.rotation);
   return (
-    <CommitInput
-      key={value}
-      label="Drehung in Grad"
-      inputMode="decimal"
+    <MetricInput
+      label="Drehung"
+      inputLabel="Drehung in Grad"
+      unit="°"
       value={value}
       disabled={locked}
       title={locked ? 'Position des Stands ist gesperrt' : undefined}
@@ -101,35 +101,16 @@ export function PropertiesPanel() {
   } else body = <MultiProps project={project} />;
 
   return (
-    <section className="panel" aria-label="Eigenschaften">
-      <h3>Eigenschaften</h3>
+    <section className="inspector-section" aria-label="Eigenschaften">
       {body}
     </section>
   );
 }
 
 function ProjectProps({ project }: { project: Project }) {
-  const home = project.settings.homeView;
   return (
     <>
-      <dl className="props">
-        <dt>Projekt</dt>
-        <dd data-testid="props-name">{project.name}</dd>
-        <dt>Koordinatensystem</dt>
-        <dd>ETRS89 / UTM 32N ({project.crs})</dd>
-        <dt>Startansicht</dt>
-        <dd data-testid="props-home">
-          {formatCoordinate(home.center)}
-          <br />
-          {formatResolution(home.resolution)}
-        </dd>
-        <dt>Objekte</dt>
-        <dd>
-          {project.footprints.length} Flächen (Zelte, Stellplätze, Bühnen, Sonderbauten), {project.stands.length} Stände und Bühnen, {project.fences.length} Zaunabschnitte
-        </dd>
-        <dt>Datenformat</dt>
-        <dd>Version {SCHEMA_VERSION}</dd>
-      </dl>
+      <InspectorHead label="Projekt" title={project.name} testId="props-name" />
       <p className="hint">Ein Objekt auf der Karte anklicken, um seine Eigenschaften zu sehen.</p>
     </>
   );
@@ -149,34 +130,34 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
     setFootprintSize(fp.id, { ...size, [which]: v });
   };
 
+  const label = hasFootprintLabel(fp.kind) && fp.label?.trim() ? ` · ${fp.label.trim()}` : '';
   return (
     <>
-      <h4 data-testid="props-title">{entry.name}</h4>
+      <InspectorHead
+        title={entry.name}
+        type={`${KIND_LABEL[fp.kind]} ${formatDecimal(size.width)} × ${formatDecimal(size.depth)} m · ${formatDecimal(size.width * size.depth, 1)} m²${label}`}
+      />
+      <MetricGrid>
+        {individual ? (
+          <>
+            <MetricInput label="Breite" inputLabel="Breite in Metern" unit="m" value={formatDecimal(size.width)} onCommit={commitSize('width')} />
+            <MetricInput label="Tiefe" inputLabel="Tiefe in Metern" unit="m" value={formatDecimal(size.depth)} onCommit={commitSize('depth')} />
+          </>
+        ) : (
+          <>
+            <Metric label="Breite">{formatFixed(size.width, 2)} m</Metric>
+            <Metric label="Tiefe">{formatFixed(size.depth, 2)} m</Metric>
+          </>
+        )}
+        <RotationInput shapes={[shape]} reference={shape} locked={!!stand?.locked} />
+        <Metric label="Fläche">{formatDecimal(size.width * size.depth, 1)} m²</Metric>
+      </MetricGrid>
+      {individual && fp.size && (
+        <button type="button" className="link" onClick={() => setFootprintSize(fp.id, null)}>
+          Katalogmaß verwenden
+        </button>
+      )}
       <dl className="props">
-        <dt>Art</dt>
-        <dd>{KIND_LABEL[fp.kind]}</dd>
-        <dt>Maße</dt>
-        <dd>
-          {individual ? (
-            <span className="size-inputs">
-              <CommitInput key={`w${size.width}`} label="Breite in Metern" inputMode="decimal" value={formatDecimal(size.width)} onCommit={commitSize('width')} />
-              ×
-              <CommitInput key={`d${size.depth}`} label="Tiefe in Metern" inputMode="decimal" value={formatDecimal(size.depth)} onCommit={commitSize('depth')} />
-              m
-            </span>
-          ) : (
-            `${formatDecimal(size.width)} × ${formatDecimal(size.depth)} m`
-          )}
-          {individual && fp.size && (
-            <button type="button" className="link" onClick={() => setFootprintSize(fp.id, null)}>
-              Katalogmaß verwenden
-            </button>
-          )}
-        </dd>
-        <dt>Drehung (°)</dt>
-        <dd>
-          <RotationInput shapes={[shape]} reference={shape} locked={!!stand?.locked} />
-        </dd>
         <dt>Mittelpunkt</dt>
         <dd data-testid="props-center">{formatCoordinate(fp.placement.center)}</dd>
         {hasFootprintLabel(fp.kind) && (
@@ -229,9 +210,21 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
     if (fp) counts.set(entryOf(project, fp).name, (counts.get(entryOf(project, fp).name) ?? 0) + 1);
   }
   const stage = stand.kind === 'stage';
+  const n = stand.footprintIds.length;
+  const area = standArea(shapes);
   return (
     <>
-      <h4>{stage ? 'Bühne' : 'Stand'}</h4>
+      <InspectorHead
+        title={stand.name?.trim() || (stage ? 'Bühne ohne Namen' : 'Stand ohne Namen')}
+        type={`${stage ? 'Bühne' : 'Stand'} · ${n} ${stage ? (n === 1 ? 'Fläche' : 'Flächen') : n === 1 ? 'Zelt' : 'Zelte'} · ${formatDecimal(area, 1)} m²`}
+        testId="stand-title"
+      />
+      <MetricGrid>
+        <Metric label="Fläche">{formatDecimal(area, 1)} m²</Metric>
+        {reference && <RotationInput shapes={shapes} reference={reference} locked={!!stand.locked} />}
+        <Metric label={stage ? 'Flächen' : 'Zelte'}>{n}</Metric>
+        {!stage && <StandItemsMetric project={project} standId={stand.id} />}
+      </MetricGrid>
       <dl className="props">
         <dt>Name</dt>
         <dd>
@@ -262,18 +255,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             </div>
           ))}
         </dd>
-        <dt>Fläche</dt>
-        <dd>{formatDecimal(standArea(shapes), 1)} m²</dd>
         <OwnerNetworkRows project={project} ownerId={stand.id} />
-        {!stage && <StandItemsRow project={project} standId={stand.id} />}
-        {reference && (
-          <>
-            <dt>Drehung (°)</dt>
-            <dd>
-              <RotationInput shapes={shapes} reference={reference} locked={!!stand.locked} />
-            </dd>
-          </>
-        )}
       </dl>
       <p className="hint">{stage ? 'Doppelklick auf eine Fläche wählt nur diese Fläche.' : 'Doppelklick auf ein Zelt wählt nur dieses Zelt.'}</p>
       <div className="props-actions">
@@ -298,15 +280,13 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
   );
 }
 
-function StandItemsRow({ project, standId }: { project: Project; standId: string }) {
+function StandItemsMetric({ project, standId }: { project: Project; standId: string }) {
   const frame = standFrame(project, standId);
   const n = frame ? standItems(project, frame).length : 0;
-  if (n === 0) return null;
   return (
-    <>
-      <dt>Items</dt>
-      <dd data-testid="stand-item-count">{n}</dd>
-    </>
+    <Metric label="Items" testId={n ? 'stand-item-count' : undefined}>
+      {n}
+    </Metric>
   );
 }
 
@@ -394,7 +374,7 @@ function MultiProps({ project }: { project: Project }) {
   const count = ids.length + chains.size + nodeIds.length + segmentIds.length;
   return (
     <>
-      <h4>{count} Objekte ausgewählt</h4>
+      <InspectorHead title={`${count} Objekte ausgewählt`} />
       <ul className="plain-list">
         {ids.slice(0, 8).map((id) => {
           const fp = project.footprints.find((f) => f.id === id)!;
@@ -447,7 +427,7 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
   const locked = runs.some((r) => r.locked);
   return (
     <>
-      <h4>Zaunzug</h4>
+      <InspectorHead title="Zaunzug" type={`${chain.closed ? 'Ring' : 'Offen'} · ${runs.length} ${runs.length === 1 ? 'Abschnitt' : 'Abschnitte'}`} />
       <dl className="props">
         <dt>Abschnitte</dt>
         <dd>{runs.length}</dd>
@@ -499,7 +479,7 @@ function FenceElementProps({ project, target }: { project: Project; target: Extr
 
   return (
     <>
-      <h4>Zaunelement</h4>
+      <InspectorHead title="Zaunelement" type={`Element ${before + target.index + 1} von ${total}`} />
       <dl className="props">
         <dt>Element</dt>
         <dd data-testid="fence-element-position">

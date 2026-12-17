@@ -6,7 +6,8 @@ import { useEditor } from '../editor/editorStore';
 import { openStandEditor } from '../store/route';
 import { useProjectStore } from '../store/projectStore';
 import { targetForFootprint, useSelection, type Target } from '../store/selection';
-import { issueText, LEVEL_TEXT } from './names';
+import { IssueList } from './Inspector';
+import { issueText } from './names';
 
 /** All rule violations in the plan; a click selects the objects and zooms to them. */
 export function ValidationPanel() {
@@ -46,23 +47,5 @@ export function ValidationPanel() {
     fitPoints(issue.footprintIds.flatMap((id) => index.byId.get(id)?.corners ?? []));
   };
 
-  return (
-    <section className="panel" aria-label="Prüfliste">
-      <h3>Prüfliste{issues.length ? ` (${issues.length})` : ''}</h3>
-      {issues.length === 0 ? (
-        <p className="muted">Keine Probleme gefunden.</p>
-      ) : (
-        <ul className="issues">
-          {issues.map((issue) => (
-            <li key={issue.key}>
-              <button type="button" className={`issue issue--${issue.level}`} onClick={() => jump(issue)}>
-                <span className="issue-level">{LEVEL_TEXT[issue.level]}</span>
-                <span>{issueText(project, issue)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
+  return <IssueList issues={issues} text={(issue) => issueText(project, issue)} onPick={jump} empty="Keine Probleme gefunden." />;
 }

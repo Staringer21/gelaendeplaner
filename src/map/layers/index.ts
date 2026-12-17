@@ -64,7 +64,8 @@ export function createMapLayers(): MapLayers {
   });
 
   // OpenStreetMap as a fallback; OpenLayers reprojects its Web Mercator tiles on the fly.
-  const osm = new TileLayer({ properties: { id: 'osm' }, source: new OSM(), visible: false });
+  // Own canvas so the dark-UI filter (styles.css, .osm-layer) only touches the OSM tiles.
+  const osm = new TileLayer({ className: 'ol-layer osm-layer', properties: { id: 'osm' }, source: new OSM(), visible: false });
 
   const overlays = Object.fromEntries(
     VECTOR_OVERLAYS.map((id) => [id, new VectorLayer({ properties: { id }, source: new VectorSource() })]),

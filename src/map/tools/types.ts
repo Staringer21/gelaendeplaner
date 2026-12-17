@@ -52,6 +52,8 @@ export interface Preview {
   nodes: { at: Vec2; type: 'source' | 'distributor' | 'consumer'; error?: boolean }[];
   /** Small handles to insert a cable vertex. */
   midpoints: Vec2[];
+  /** Measured polyline with its length labels ("Messen"). */
+  measure?: { points: Vec2[]; labels: { at: Vec2; text: string; total?: boolean }[] };
 }
 
 export const emptyPreview = (): Preview => ({
@@ -71,7 +73,7 @@ export const emptyPreview = (): Preview => ({
  * `down` returns true if the tool takes over the gesture (the map does not pan then).
  */
 export interface Tool {
-  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable' | 'items';
+  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable' | 'items' | 'measure';
   hint(): string;
   cursor(e: ToolPointer): string;
   down(e: ToolPointer): boolean;

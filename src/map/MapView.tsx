@@ -4,6 +4,7 @@ import View from 'ol/View';
 import { defaults as defaultControls, ScaleLine } from 'ol/control';
 import { defaults as defaultInteractions } from 'ol/interaction/defaults';
 import 'ol/ol.css';
+import { Camera, ChevronUp, House, LocateFixed, MousePointer2, Ruler, SquareDashedMousePointer } from 'lucide-react';
 import { DEFAULTS } from '../domain/config';
 import { chainOf, fenceGaps } from '../domain/fences/chains';
 import type { Vec2 } from '../domain/types';
@@ -19,6 +20,9 @@ import { downloadBlob } from '../ui/download';
 import { isTouchDevice } from '../ui/touch';
 import { openField } from '../store/route';
 import { showNotice } from '../ui/notices';
+import { ICON } from '../ui/libraryStore';
+import { PlanToolHint, ScaleChip } from '../ui/MapChips';
+import { Menu } from '../ui/Menu';
 import { baseAttributionText, createMapLayers, type MapLayers } from './layers';
 import { renderFences } from './layers/fenceLayer';
 import { renderItems } from './layers/itemLayer';
@@ -53,6 +57,9 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
   const restoredRef = useRef(false);
   const projectId = useProjectStore((s) => s.project?.id);
   const multi = useSelection((s) => s.multi);
+  const toolName = useTools((s) => s.tool.name);
+  const readOnly = useProjectStore((s) => s.readOnly);
+  const mode = toolName === 'measure' ? 'measure' : toolName === 'select' ? (multi ? 'multi' : 'select') : null;
   const [touch] = useState(isTouchDevice);
   // Fixed for the life of the map.
   const fieldRef = useRef(variant === 'field');
@@ -205,10 +212,18 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
         refreshAlt(true);
         return;
       }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') {
-        useTools.getState().select();
-        e.preventDefault();
-        return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Toolbar modes: V Auswahl, M Mehrfach, D Messen.
+        const k = e.key.toLowerCase();
+        if (k === 'v' || k === 'm' || k === 'd') {
+          if (k === 'v') {
+            useTools.getState().select();
+            useSelection.getState().setMulti(false);
+          } else if (k === 'm') toggleMulti();
+          else if (useTools.getState().tool.name !== 'measure') useTools.getState().measure();
+          e.preventDefault();
+          return;
+        }
       }
       const handled = useTools.getState().tool.key({
         key: e.key,
@@ -308,36 +323,90 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
     <div className="map-wrap" onDragOver={onDragOver} onDrop={onDrop}>
       <div ref={targetRef} className="map" data-testid="map" tabIndex={0} />
       {variant === 'plan' && (
-        <div className="map-buttons">
-          {touch && (
-            <button type="button" onClick={openField} title="Vereinfachte Ansicht für das Tablet mit Live-Standort">
-              Vor-Ort-Ansicht
+        <>
+          <ScaleChip />
+          <PlanToolHint />
+          <nav className="toolbar" aria-label="Werkzeuge">
+            <button
+              type="button"
+              className="toolbar__btn"
+              aria-pressed={mode === 'select'}
+              onClick={() => {
+                useTools.getState().select();
+                useSelection.getState().setMulti(false);
+              }}
+              title="Auswahl (V): Klick wählt aus · Umschalt/Strg+Klick oder Umschalt+Ziehen wählt mehrere · Ziehen auf freier Fläche verschiebt die Karte"
+            >
+              <MousePointer2 {...ICON} />
+              <span className="toolbar__label">Auswahl</span>
             </button>
-          )}
-          <button type="button" onClick={() => goHome(mapRef.current)} title="Zur Startansicht des Projekts">
-            Startansicht
-          </button>
-          <button type="button" onClick={saveHome} title="Aktuellen Kartenausschnitt als Startansicht speichern">
-            Als Startansicht setzen
-          </button>
-          <button
-            type="button"
-            aria-pressed={multi}
-            className={multi ? 'active' : undefined}
-            onClick={() => useSelection.getState().setMulti(!multi)}
-            title="Jeder Klick fügt zur Auswahl hinzu oder entfernt; Ziehen auf freier Fläche wählt per Rahmen (auch Strg/Umschalt+Klick)"
-          >
-            Mehrfachauswahl
-          </button>
-          <button type="button" onClick={() => void saveImage()} title="Sichtbaren Kartenausschnitt als PNG-Bild speichern">
-            Ausschnitt als Bild
-          </button>
-        </div>
+            <button
+              type="button"
+              className="toolbar__btn"
+              aria-pressed={mode === 'multi'}
+              onClick={toggleMulti}
+              title="Mehrfachauswahl (M): jeder Klick fügt hinzu oder entfernt; Ziehen auf freier Fläche wählt per Rahmen (auch Strg/Umschalt+Klick)"
+            >
+              <SquareDashedMousePointer {...ICON} />
+              <span className="toolbar__label">Mehrfach</span>
+            </button>
+            <button
+              type="button"
+              className="toolbar__btn"
+              aria-pressed={mode === 'measure'}
+              onClick={() => (mode === 'measure' ? useTools.getState().select() : useTools.getState().measure())}
+              title="Messen (D): Punkte anklicken, Strecken und Summe werden angezeigt"
+            >
+              <Ruler {...ICON} />
+              <span className="toolbar__label">Messen</span>
+            </button>
+            <span className="toolbar__sep" aria-hidden="true" />
+            {touch && (
+              <button type="button" className="toolbar__btn" onClick={openField} title="Vereinfachte Ansicht für das Tablet mit Live-Standort">
+                <LocateFixed {...ICON} />
+                <span className="toolbar__label">Vor Ort</span>
+              </button>
+            )}
+            <span className="toolbar__split">
+              <button type="button" className="toolbar__btn" onClick={() => goHome(mapRef.current)} title="Zur Startansicht des Projekts">
+                <House {...ICON} />
+                <span className="toolbar__label">Startansicht</span>
+              </button>
+              <Menu
+                className="toolbar__btn toolbar__btn--more"
+                ariaLabel="Startansicht ändern"
+                title="Startansicht ändern"
+                direction="up"
+                label={<ChevronUp {...ICON} />}
+                items={[
+                  {
+                    label: 'Als Startansicht setzen',
+                    title: 'Aktuellen Kartenausschnitt als Startansicht des Projekts speichern',
+                    disabled: readOnly,
+                    onSelect: saveHome,
+                  },
+                ]}
+              />
+            </span>
+            <button type="button" className="toolbar__btn" onClick={() => void saveImage()} title="Sichtbaren Kartenausschnitt als PNG-Bild speichern (nicht maßstäblich)">
+              <Camera {...ICON} />
+              <span className="toolbar__label">Als Bild</span>
+            </button>
+          </nav>
+        </>
       )}
       <AttachSuggestionCard />
       <CableChoiceCard />
     </div>
   );
+}
+
+/** "Mehrfach": toggles multi-select and makes sure the selection tool is active. */
+function toggleMulti() {
+  const tools = useTools.getState();
+  const on = tools.tool.name === 'select' && useSelection.getState().multi;
+  if (tools.tool.name !== 'select') tools.select();
+  useSelection.getState().setMulti(!on);
 }
 
 function goHome(map: OlMap | null) {

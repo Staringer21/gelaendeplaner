@@ -95,7 +95,7 @@ test('furnishes a stand with tables, a fridge and a free area', async ({ page })
   await editorClick(page, 3, 0);
   await expect(page.getByTestId('props-title')).toHaveText('Kühlschrank');
   await expect(page.getByLabel('Leistung in kW', { exact: true })).toHaveValue('0,5');
-  await expect(page.getByTestId('props-title').locator('..')).toContainText('nicht angeschlossen');
+  await expect(page.getByRole('region', { name: 'Eigenschaften' })).toContainText('nicht angeschlossen');
 
   // Back on the map at the same scale; the stand counts its items, the fridge waits for power.
   await page.getByRole('button', { name: 'Zurück zur Karte' }).click();

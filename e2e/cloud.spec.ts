@@ -29,7 +29,7 @@ test('two people share a cloud project with an edit lock', async ({ context }) =
   await signUp(anna, 'anna@example.org');
 
   // Anna creates a cloud project and invites Ben, who has no account yet.
-  await anna.getByRole('button', { name: 'Projekte …' }).click();
+  await anna.getByRole('button', { name: 'Projekte', exact: true }).click();
   await anna.getByLabel('Name des neuen Cloud-Projekts').fill('Sommerfest');
   await anna.getByRole('button', { name: 'Neues Cloud-Projekt' }).click();
   await expect(status(anna)).toHaveText('Du bearbeitest');
@@ -46,7 +46,7 @@ test('two people share a cloud project with an edit lock', async ({ context }) =
   // Ben signs up and finds the project; Anna is editing, so he only views it.
   const ben = await openApp(context);
   await signUp(ben, 'ben@example.org');
-  await ben.getByRole('button', { name: 'Projekte …' }).click();
+  await ben.getByRole('button', { name: 'Projekte', exact: true }).click();
   const row = ben.getByRole('region', { name: 'Cloud-Projekte' }).getByRole('listitem').filter({ hasText: 'Sommerfest' });
   await expect(row).toContainText('in Bearbeitung von anna@example.org');
   await row.getByRole('button', { name: 'Öffnen' }).click();
@@ -84,7 +84,7 @@ test('uploads a local project to the cloud', async ({ context }) => {
   await expect(page.getByTestId('save-status')).toHaveText('Lokal gespeichert');
   await signUp(page, 'chef@example.org');
 
-  await page.getByRole('button', { name: 'Projekte …' }).click();
+  await page.getByRole('button', { name: 'Projekte', exact: true }).click();
   const local = page.getByRole('region', { name: 'Projekte in diesem Browser' }).getByRole('listitem').filter({ hasText: 'Lokales Fest' });
   await local.getByRole('button', { name: 'In die Cloud übernehmen' }).click();
   await expect(status(page)).toHaveText('Du bearbeitest');
@@ -107,7 +107,7 @@ test('keeps the header on one line in every state', async ({ context }) => {
   await nameInput(page).press('Enter');
   await same();
   await signUp(page, 'eine.sehr.lange.adresse@beispiel-verein.example.org');
-  await page.getByRole('button', { name: 'Projekte …' }).click();
+  await page.getByRole('button', { name: 'Projekte', exact: true }).click();
   await page.getByRole('button', { name: 'Neues Cloud-Projekt' }).click();
   await expect(status(page)).toHaveText('Du bearbeitest');
   await same();

@@ -191,11 +191,10 @@ export class SelectTool implements Tool {
     }
     const t = targets();
     const multi = useSelection.getState().multi;
-    if (readOnly()) return 'Nur ansehen: Klick wählt aus und zeigt die Eigenschaften';
+    // Idle selection or view mode: nothing to say; the toolbar tooltips explain the basics.
+    if (readOnly()) return '';
     if (t.length === 0) {
-      return multi
-        ? 'Mehrfachauswahl: Klick fügt hinzu oder entfernt · Ziehen auf freier Fläche wählt per Rahmen'
-        : 'Klick wählt aus · Umschalt/Strg+Klick oder Umschalt+Ziehen wählt mehrere · Ziehen auf freier Fläche verschiebt die Karte';
+      return multi ? 'Mehrfachauswahl: Klick fügt hinzu oder entfernt · Ziehen auf freier Fläche wählt per Rahmen' : '';
     }
     const pr = project();
     const locked = !!pr && selectionLocked(pr);

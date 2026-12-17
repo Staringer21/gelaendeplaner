@@ -11,7 +11,7 @@ import { Header } from './Header';
 import { ReportsView } from './ReportsView';
 import { clearNotice, useNotice } from './notices';
 import { LeftSidebar, RightSidebar } from './Sidebars';
-import { StatusBar } from './StatusBar';
+import { Rail } from './Rail';
 
 export function App({ session, cloud }: { session: Session; cloud: CloudSession | null }) {
   const ready = useSessionStore((s) => s.ready);
@@ -35,30 +35,34 @@ export function App({ session, cloud }: { session: Session; cloud: CloudSession 
 
   return (
     <div className="app">
-      <Header session={session} cloud={cloud} />
-      {cloud && <CloudBar cloud={cloud} />}
-      <NoticeBar />
-      {standId ? (
-        <StandEditor standId={standId} />
-      ) : reports ? (
-        <ReportsView />
-      ) : (
-        <>
-          <LeftSidebar />
-          <main className="main">
-            <MapView />
-          </main>
-          <RightSidebar />
-        </>
-      )}
-      <StatusBar />
+      <Rail />
+      <div className="app__main">
+        <Header session={session} cloud={cloud} />
+        {cloud && <CloudBar cloud={cloud} />}
+        <NoticeBar />
+        <div className="app__body">
+          {standId ? (
+            <StandEditor standId={standId} />
+          ) : reports ? (
+            <ReportsView />
+          ) : (
+            <>
+              <LeftSidebar />
+              <main className="main">
+                <MapView />
+              </main>
+              <RightSidebar />
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
 function NoticeBar() {
   const notice = useNotice((s) => s.notice);
-  if (!notice) return <div className="notice-slot" />;
+  if (!notice) return null;
   return (
     <div className={`notice-slot notice notice--${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
       <span>{notice.text}</span>

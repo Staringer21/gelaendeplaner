@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { LOOSE_TENT_COLOR } from '../domain/stands/colors';
+import { Pencil, Plus } from 'lucide-react';
+import { fold } from '../domain/search';
 import { footprintEntries, isBuiltinEntryId } from '../domain/catalog/footprints';
 import type { FootprintCatalogEntry } from '../domain/types';
 import { CATALOG_FILE_EXTENSION, CatalogFileError, parseCatalog, serializeCatalog } from '../io/catalogFile';
@@ -9,6 +10,7 @@ import { importFootprintEntries } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
 import { downloadText } from './download';
 import { EntryDialog } from './EntryDialog';
+import { ICON } from './libraryStore';
 import { formatDecimal } from './names';
 import { showNotice } from './notices';
 
@@ -41,10 +43,11 @@ function consumerSummary(e: FootprintCatalogEntry): string | null {
 }
 
 /** Catalog entries of some kinds: pick an entry to place it, drag it onto the map, manage own entries. */
-export function CatalogPanel({ kinds }: { kinds: readonly Kind[] }) {
+export function CatalogPanel({ kinds, title }: { kinds: readonly Kind[]; title: string }) {
   const project = useProjectStore((s) => s.project)!;
   const activeEntry = useTools((s) => s.placeEntryId);
   const [editing, setEditing] = useState<FootprintCatalogEntry | 'new' | null>(null);
+  const [query, setQuery] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
 
   const entries = footprintEntries(project);
@@ -78,58 +81,94 @@ export function CatalogPanel({ kinds }: { kinds: readonly Kind[] }) {
     }
   };
 
-  const group = (kind: Kind) => entries.filter((e) => e.kind === kind);
+  const q = fold(query.trim());
+  const group = (kind: Kind) => entries.filter((e) => e.kind === kind && (!q || fold(e.name).includes(q)));
+  const count = entries.filter((e) => kinds.includes(e.kind)).length;
 
   return (
     <div className="catalog">
-      {kinds.map((kind) => (
-        <div key={kind}>
-          <h4>{GROUP_TITLE[kind]}</h4>
-          {GROUP_HINT[kind] && <p className="hint">{GROUP_HINT[kind]}</p>}
-          <ul className="catalog-list">
-            {group(kind).map((e) => (
-              <li key={e.id}>
-                <button
-                  type="button"
-                  className={`catalog-entry${activeEntry === e.id ? ' is-active' : ''}`}
-                  draggable
-                  onDragStart={(ev) => onDragStart(ev, e.id)}
-                  onClick={() => pick(e.id)}
-                  title="Klicken und auf der Karte setzen, oder auf die Karte ziehen"
-                  aria-pressed={activeEntry === e.id}
-                >
-                  <span className="swatch" style={{ background: e.kind === 'tent' ? LOOSE_TENT_COLOR : e.color }} />
-                  <span className="catalog-name">{e.name}</span>
-                  <span className="muted">
-                    {formatDecimal(e.width)} × {formatDecimal(e.depth)} m
-                  </span>
-                  {consumerSummary(e) && <span className="catalog-consumers muted">{consumerSummary(e)}</span>}
-                </button>
-                {!isBuiltinEntryId(e.id) && (
-                  <button type="button" className="icon" onClick={() => setEditing(e)} aria-label={`${e.name} bearbeiten`}>
-                    ✎
+      <LibraryHead title={title} count={count} />
+      <label className="field">
+        <span className="sr-only">Vorlage suchen</span>
+        <input className="input" type="search" placeholder="Vorlage suchen" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      {kinds.map((kind) => {
+        const list = group(kind);
+        return (
+          <div key={kind} className="catalog-group">
+            {kinds.length > 1 && <h3 className="label">{GROUP_TITLE[kind]}</h3>}
+            {GROUP_HINT[kind] && <p className="hint">{GROUP_HINT[kind]}</p>}
+            <div className="tile-grid">
+              {list.map((e) => (
+                <div key={e.id} className="tile-wrap">
+                  <button
+                    type="button"
+                    className={`tile${activeEntry === e.id ? ' is-active' : ''}`}
+                    draggable
+                    onDragStart={(ev) => onDragStart(ev, e.id)}
+                    onClick={() => pick(e.id)}
+                    title={`${e.name}: klicken und auf der Karte setzen, oder auf die Karte ziehen`}
+                    aria-pressed={activeEntry === e.id}
+                  >
+                    <TileShape width={e.width} depth={e.depth} color={e.kind === 'tent' ? undefined : e.color} />
+                    <span className="tile__name">{e.name}</span>
+                    <span className="tile__meta">
+                      {formatDecimal(e.width)} × {formatDecimal(e.depth)} m
+                    </span>
+                    {consumerSummary(e) && <span className="tile__meta catalog-consumers">{consumerSummary(e)}</span>}
                   </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+                  {!isBuiltinEntryId(e.id) && (
+                    <button type="button" className="btn btn--ghost btn--icon tile__edit" onClick={() => setEditing(e)} aria-label={`${e.name} bearbeiten`} title="Bearbeiten">
+                      <Pencil {...ICON} size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {kind === kinds[kinds.length - 1] && (
+                <button type="button" className="tile tile--add" onClick={() => setEditing('new')}>
+                  <Plus {...ICON} />
+                  Neue Vorlage
+                </button>
+              )}
+            </div>
+            {q && list.length === 0 && <p className="hint">Keine Vorlage gefunden.</p>}
+          </div>
+        );
+      })}
 
       <div className="catalog-actions">
-        <button type="button" onClick={() => setEditing('new')}>
-          Neu …
-        </button>
-        <button type="button" onClick={exportOwn} disabled={own.length === 0} title="Eigene Einträge als Datei sichern">
+        <button type="button" className="btn btn--ghost" onClick={exportOwn} disabled={own.length === 0} title="Eigene Vorlagen als Datei sichern">
           Exportieren
         </button>
-        <button type="button" onClick={() => fileInput.current?.click()} title="Eigene Einträge aus Datei übernehmen">
+        <button type="button" className="btn btn--ghost" onClick={() => fileInput.current?.click()} title="Eigene Vorlagen aus Datei übernehmen">
           Importieren
         </button>
         <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => void importFile(e)} />
       </div>
 
       {editing && <EntryDialog entry={editing === 'new' ? undefined : editing} kinds={kinds} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+/** Outline in the template's aspect ratio, at most 44 × 28 px (DESIGN.md, "Tile"). */
+export function TileShape({ width, depth, color }: { width: number; depth: number; color?: string }) {
+  const scale = Math.min(44 / width, 28 / depth);
+  return (
+    <span
+      className="tile__shape"
+      aria-hidden="true"
+      style={{ width: Math.max(6, width * scale), height: Math.max(6, depth * scale), borderColor: color }}
+    />
+  );
+}
+
+/** Section title of the library with an optional count. */
+export function LibraryHead({ title, count }: { title: string; count?: number }) {
+  return (
+    <div className="library-head">
+      <h2 className="h-section">{title}</h2>
+      {count !== undefined && <span className="muted num">{count}</span>}
     </div>
   );
 }

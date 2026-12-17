@@ -17,20 +17,20 @@ import { nodeUtilization } from '../../domain/network/report';
 import type { Medium, NetworkNode, Project } from '../../domain/types';
 import { formatDecimal, nodeName } from '../../ui/names';
 import { visibleAt } from '../displaySettings';
-import { SELECTION_COLOR } from './footprintLayer';
+import { mapTheme, withAlpha } from '../theme';
 
-/** Cable length labels appear at or below this resolution (m/px). */
+/** Line colour per network: power amber, water teal (design tokens --map-strom, --map-wasser). */
+const mediumColor = (medium: Medium) => (medium === 'power' ? mapTheme().strom : mapTheme().wasser);
+/** Power dashed 6/5, water 2/4 (DESIGN.md §5). */
+const MEDIUM_DASH: Record<Medium, number[]> = { power: [6, 5], water: [2, 4] };
 
-export const MEDIUM_COLOR: Record<Medium, string> = { power: '#f57c00', water: '#1e88e5' };
-const PATH_COLOR = 'rgba(255, 213, 79, 0.9)';
-const HALO = 'rgba(255, 255, 255, 0.85)';
-
-/** Utilisation colours: green below 80 %, yellow up to 100 %, red above. */
+/** Utilisation colours: green below 80 %, amber up to 100 %, red above. */
 export function utilizationColor(u: number | undefined): string {
-  if (u === undefined) return '#9e9e9e';
-  if (u > 1) return '#e53935';
-  if (u >= NETWORK.warnUtilization) return '#fbc02d';
-  return '#43a047';
+  const t = mapTheme();
+  if (u === undefined) return t.disabled;
+  if (u > 1) return t.danger;
+  if (u >= NETWORK.warnUtilization) return t.warn;
+  return t.success;
 }
 
 const cache = new Map<string, Style | Style[]>();
@@ -43,20 +43,25 @@ function cached<T extends Style | Style[]>(key: string, make: () => T): T {
   return s as T;
 }
 
-export function cableStyle(color: string, width: number, opts: { selected?: boolean; path?: boolean; faded?: boolean; error?: boolean }) {
-  const key = `cable|${color}|${width}|${!!opts.selected}|${!!opts.path}|${!!opts.faded}|${!!opts.error}`;
+export function cableStyle(
+  color: string,
+  width: number,
+  opts: { selected?: boolean; path?: boolean; faded?: boolean; error?: boolean; dash?: number[] },
+) {
+  const key = `cable|${color}|${width}|${!!opts.selected}|${!!opts.path}|${!!opts.faded}|${!!opts.error}|${opts.dash ?? ''}`;
   return cached(key, () => {
+    const t = mapTheme();
     const styles: Style[] = [];
-    if (opts.path) styles.push(new Style({ zIndex: 1, stroke: new Stroke({ color: PATH_COLOR, width: width + 9 }) }));
-    if (opts.selected) styles.push(new Style({ zIndex: 2, stroke: new Stroke({ color: SELECTION_COLOR, width: width + 5 }) }));
-    styles.push(new Style({ zIndex: 3, stroke: new Stroke({ color: HALO, width: width + 2.5 }) }));
+    if (opts.path) styles.push(new Style({ zIndex: 1, stroke: new Stroke({ color: withAlpha(t.path, 0.45), width: width + 10 }) }));
+    if (opts.selected) styles.push(new Style({ zIndex: 2, stroke: new Stroke({ color: withAlpha(t.selected, 0.6), width: width + 6 }) }));
+    styles.push(new Style({ zIndex: 3, stroke: new Stroke({ color: withAlpha(t.halo, 0.85), width: width + 2.5 }) }));
     styles.push(
       new Style({
         zIndex: 4,
         stroke: new Stroke({
-          color: opts.error ? '#d32f2f' : opts.faded ? 'rgba(120,120,120,0.5)' : color,
+          color: opts.error ? t.danger : opts.faded ? withAlpha(color, 0.4) : color,
           width,
-          lineDash: opts.faded || opts.error ? [6, 4] : undefined,
+          lineDash: opts.faded || opts.error ? [6, 4] : opts.dash,
         }),
       }),
     );
@@ -72,8 +77,9 @@ export function nodeStyle(
 ): Style[] {
   const key = `node|${type}|${medium}|${fill}|${!!opts.selected}|${!!opts.off}|${!!opts.unconnected}|${!!opts.path}`;
   return cached(key, () => {
-    const stroke = new Stroke({ color: opts.unconnected ? '#d32f2f' : '#263238', width: opts.unconnected ? 2.5 : 1.5 });
-    const fillStyle = new Fill({ color: opts.off ? '#ffffff' : fill });
+    const t = mapTheme();
+    const stroke = new Stroke({ color: opts.unconnected ? t.danger : t.halo, width: opts.unconnected ? 2.5 : 1.5 });
+    const fillStyle = new Fill({ color: opts.off ? t.surface : fill });
     const image =
       type === 'source'
         ? new RegularShape({ points: 4, radius: 10, angle: Math.PI / 4, fill: fillStyle, stroke })
@@ -87,8 +93,8 @@ export function nodeStyle(
           zIndex: 9,
           image: new CircleStyle({
             radius: type === 'consumer' ? 10 : 14,
-            fill: new Fill({ color: opts.selected ? 'rgba(21, 101, 192, 0.25)' : PATH_COLOR }),
-            stroke: opts.selected ? new Stroke({ color: SELECTION_COLOR, width: 2 }) : undefined,
+            fill: new Fill({ color: opts.selected ? withAlpha(t.selected, 0.25) : withAlpha(t.path, 0.45) }),
+            stroke: opts.selected ? new Stroke({ color: t.selected, width: 2 }) : undefined,
           }),
         }),
       );
@@ -98,15 +104,16 @@ export function nodeStyle(
   });
 }
 
-function textStyle(text: string, offsetY: number) {
+function textStyle(text: string, offsetY: number, small = false) {
+  const t = mapTheme();
   return new Style({
     zIndex: 11,
     text: new Text({
       text,
-      font: '12px system-ui, sans-serif',
+      font: small ? t.fontSmall : t.font,
       offsetY,
-      fill: new Fill({ color: '#1f2a24' }),
-      stroke: new Stroke({ color: 'rgba(255,255,255,0.9)', width: 3 }),
+      fill: new Fill({ color: t.label }),
+      stroke: new Stroke({ color: t.halo, width: 3 }),
       overflow: true,
     }),
   });
@@ -127,7 +134,7 @@ export interface NetworkDrawOptions {
 export function renderNetwork(source: VectorSource, project: Project, o: NetworkDrawOptions): void {
   const ix = networkIndex(project);
   const features: Feature[] = [];
-  const color = MEDIUM_COLOR[o.medium];
+  const color = mediumColor(o.medium);
 
   // Parallel cables lie exactly on the cables they follow: a bundle looks like one line.
   for (const s of project.segments) {
@@ -137,10 +144,11 @@ export function renderNetwork(source: VectorSource, project: Project, o: Network
     const rating = segmentRating(ix, s);
     const f = new Feature(new LineString(points));
     f.setStyle(
-      cableStyle(color, rating === 32 ? 4 : 2.5, {
+      cableStyle(color, rating === 32 ? 3 : 2, {
         selected: o.selectedSegments.has(s.id),
         path: o.path.segments.has(s.id),
         faded: o.faded.has(s.id),
+        dash: MEDIUM_DASH[o.medium],
       }),
     );
     f.set('segmentId', s.id);
@@ -150,7 +158,7 @@ export function renderNetwork(source: VectorSource, project: Project, o: Network
       const own = route.slice(Math.max(0, route.length - s.vertices.length - 2));
       const mid = slicePolyline(own, polylineLength(own) / 2).at(-1)!;
       const t = new Feature(new Point(mid));
-      t.setStyle(textStyle(`${formatDecimal(cableLength(polylineLength(route)), 1)} m`, -10));
+      t.setStyle(textStyle(`${formatDecimal(cableLength(polylineLength(route)), 1)} m`, -10, true));
       features.push(t);
     }
   }
@@ -164,10 +172,10 @@ export function renderNetwork(source: VectorSource, project: Project, o: Network
         ? color
         : o.medium === 'power'
           ? utilizationColor(nodeUtilization(project, n.id))
-          : '#bbdefb';
+          : withAlpha(mapTheme().wasser, 0.6);
     const f = new Feature(new Point(at));
     f.setStyle(
-      nodeStyle(n.type, n.medium, o.faded.has(n.id) ? 'rgba(200,200,200,0.6)' : fill, {
+      nodeStyle(n.type, n.medium, o.faded.has(n.id) ? withAlpha(mapTheme().muted, 0.5) : fill, {
         selected: o.selectedNodes.has(n.id),
         off: n.type === 'consumer' && !!n.off,
         unconnected: n.type === 'consumer' && !n.off && !reachesSource(ix, n.id),

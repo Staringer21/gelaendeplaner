@@ -4,36 +4,40 @@ import LineString from 'ol/geom/LineString';
 import Polygon from 'ol/geom/Polygon';
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
-import { Fill, Stroke, Style } from 'ol/style';
+import { Fill, Stroke, Style, Text } from 'ol/style';
 import Point from 'ol/geom/Point';
 import { Circle as CircleStyle, RegularShape } from 'ol/style';
 import type { Preview } from '../tools/types';
 import { fenceFeatures, textFeature } from './fenceLayer';
-import { SELECTION_COLOR } from './footprintLayer';
 import { cableStyle, nodeStyle } from './networkLayer';
+import { mapTheme, withAlpha } from '../theme';
+
+const T = mapTheme();
+const SEL = T.selected;
 
 const midpointStyle = new Style({
   zIndex: 20,
-  image: new CircleStyle({ radius: 4, fill: new Fill({ color: 'rgba(255,255,255,0.9)' }), stroke: new Stroke({ color: SELECTION_COLOR, width: 1.5 }) }),
+  image: new CircleStyle({ radius: 4, fill: new Fill({ color: T.halo }), stroke: new Stroke({ color: SEL, width: 1.5 }) }),
 });
 
 const rectOk = new Style({
-  fill: new Fill({ color: 'rgba(21, 101, 192, 0.25)' }),
-  stroke: new Stroke({ color: SELECTION_COLOR, width: 2, lineDash: [6, 4] }),
+  fill: new Fill({ color: withAlpha(SEL, 0.25) }),
+  stroke: new Stroke({ color: SEL, width: 2, lineDash: [6, 4] }),
 });
 const rectConflict = new Style({
-  fill: new Fill({ color: 'rgba(211, 47, 47, 0.35)' }),
-  stroke: new Stroke({ color: '#d32f2f', width: 2, lineDash: [6, 4] }),
+  fill: new Fill({ color: withAlpha(T.danger, 0.35) }),
+  stroke: new Stroke({ color: T.danger, width: 2, lineDash: [6, 4] }),
 });
-const snapLine = new Style({ stroke: new Stroke({ color: '#e040fb', width: 3 }) });
+const snapLine = new Style({ stroke: new Stroke({ color: T.snap, width: 3 }) });
 const box = new Style({
-  fill: new Fill({ color: 'rgba(21, 101, 192, 0.08)' }),
-  stroke: new Stroke({ color: SELECTION_COLOR, width: 1, lineDash: [4, 4] }),
+  fill: new Fill({ color: withAlpha(SEL, 0.08) }),
+  stroke: new Stroke({ color: SEL, width: 1, lineDash: [4, 4] }),
 });
-const handleLine = new Style({ stroke: new Stroke({ color: SELECTION_COLOR, width: 1.5 }) });
+const handleLine = new Style({ stroke: new Stroke({ color: SEL, width: 1.5 }) });
+/** Square handle in the accent colour (DESIGN.md §5). */
 const handleDot = new Style({
-  fill: new Fill({ color: '#ffffff' }),
-  stroke: new Stroke({ color: SELECTION_COLOR, width: 2 }),
+  fill: new Fill({ color: SEL }),
+  stroke: new Stroke({ color: T.halo, width: 1.5 }),
 });
 
 /** Fence end or kink that can be dragged or snapped to. */
@@ -43,13 +47,13 @@ const pointStyle = new Style({
     points: 4,
     radius: 6,
     angle: Math.PI / 4,
-    fill: new Fill({ color: '#ffffff' }),
-    stroke: new Stroke({ color: SELECTION_COLOR, width: 2 }),
+    fill: new Fill({ color: SEL }),
+    stroke: new Stroke({ color: T.halo, width: 1.5 }),
   }),
 });
 const activePointStyle = new Style({
   zIndex: 21,
-  image: new CircleStyle({ radius: 9, fill: new Fill({ color: 'rgba(224, 64, 251, 0.25)' }), stroke: new Stroke({ color: '#e040fb', width: 3 }) }),
+  image: new CircleStyle({ radius: 9, fill: new Fill({ color: withAlpha(T.snap, 0.25) }), stroke: new Stroke({ color: T.snap, width: 3 }) }),
 });
 
 /** Layer for tool previews; drawn above the plan and not part of the layer switcher. */
@@ -90,7 +94,7 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
     }
   }
   if (preview.fences) {
-    features.push(...fenceFeatures(preview.fences.runs, preview.fences.elementLength, { color: SELECTION_COLOR }));
+    features.push(...fenceFeatures(preview.fences.runs, preview.fences.elementLength, { color: SEL }));
   }
   for (const pt of preview.points) {
     const f = new Feature(new Point(pt.at));
@@ -100,12 +104,12 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
   for (const c of preview.cables) {
     if (c.points.length < 2) continue;
     const f = new Feature(new LineString(c.points));
-    f.setStyle(cableStyle(SELECTION_COLOR, 3, { error: c.error }));
+    f.setStyle(cableStyle(SEL, 3, { error: c.error }));
     features.push(f);
   }
   for (const n of preview.nodes) {
     const f = new Feature(new Point(n.at));
-    f.setStyle(nodeStyle(n.type, 'power', n.error ? '#e57373' : 'rgba(21, 101, 192, 0.6)', {}));
+    f.setStyle(nodeStyle(n.type, 'power', n.error ? withAlpha(T.danger, 0.8) : withAlpha(SEL, 0.6), {}));
     features.push(f);
   }
   for (const m of preview.midpoints) {
@@ -114,6 +118,50 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
     features.push(f);
   }
   for (const t of preview.texts) features.push(textFeature(t.at, t.text));
+  if (preview.measure) features.push(...measureFeatures(preview.measure));
   source.clear(true);
   source.addFeatures(features);
+}
+
+/** "Messen": light line with a dark halo, small vertex squares, lengths at the segments, sum at the end. */
+function measureFeatures(m: NonNullable<Preview['measure']>): Feature[] {
+  const t = mapTheme();
+  const features: Feature[] = [];
+  if (m.points.length > 1) {
+    const line = new Feature(new LineString(m.points));
+    line.setStyle([
+      new Style({ zIndex: 30, stroke: new Stroke({ color: t.halo, width: 5 }) }),
+      new Style({ zIndex: 31, stroke: new Stroke({ color: t.label, width: 2, lineDash: [8, 4] }) }),
+    ]);
+    features.push(line);
+  }
+  const vertex = new Style({
+    zIndex: 32,
+    image: new RegularShape({ points: 4, radius: 4.5, angle: Math.PI / 4, fill: new Fill({ color: t.label }), stroke: new Stroke({ color: t.halo, width: 1.5 }) }),
+  });
+  for (const p of m.points) {
+    const f = new Feature(new Point(p));
+    f.setStyle(vertex);
+    features.push(f);
+  }
+  for (const l of m.labels) {
+    const f = new Feature(new Point(l.at));
+    f.setStyle(
+      new Style({
+        zIndex: 33,
+        text: new Text({
+          text: l.text,
+          font: l.total ? t.fontStrong : t.font,
+          offsetY: l.total ? -18 : -12,
+          fill: new Fill({ color: t.label }),
+          stroke: l.total ? undefined : new Stroke({ color: t.halo, width: 3 }),
+          backgroundFill: l.total ? new Fill({ color: t.surface }) : undefined,
+          backgroundStroke: l.total ? new Stroke({ color: t.border, width: 1 }) : undefined,
+          padding: l.total ? [3, 6, 3, 6] : undefined,
+        }),
+      }),
+    );
+    features.push(f);
+  }
+  return features;
 }

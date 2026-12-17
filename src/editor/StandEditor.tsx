@@ -1,3 +1,4 @@
+import { ArrowLeft, Pencil, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { itemEntries, itemEntryOf, isClearance } from '../domain/items/catalog';
 import { isBuiltinEntryId } from '../domain/catalog/footprints';
@@ -9,7 +10,11 @@ import { useProjectStore } from '../store/projectStore';
 import { closeStandEditor } from '../store/route';
 import { CommitInput } from '../ui/CommitInput';
 import { DemandInput, FeedPath, PlugSelect } from '../ui/NetworkProps';
-import { LEVEL_TEXT, formatDecimal, issueText, parseDecimal, standName } from '../ui/names';
+import { InspectorHead, IssueList } from '../ui/Inspector';
+import { LibraryHead, TileShape } from '../ui/CatalogPanel';
+import { ICON } from '../ui/libraryStore';
+import { EditorToolHint } from '../ui/MapChips';
+import { formatDecimal, issueText, parseDecimal, standName } from '../ui/names';
 import { useEditor } from './editorStore';
 import { ItemEntryDialog } from './ItemEntryDialog';
 import { duplicateBelow } from './ItemTool';
@@ -42,25 +47,44 @@ export function StandEditor({ standId }: { standId: string }) {
 
   return (
     <>
-      <aside className="sidebar sidebar--left">
-        <ItemCatalog />
-      </aside>
+      <section className="panel panel--left library" aria-label="Item-Katalog">
+        <div className="library__scroll">
+          <ItemCatalog />
+        </div>
+      </section>
       <main className="main editor-main">
         <div className="editor-bar">
-          <h2 data-testid="editor-title">Stand {standName(stand)} einrichten</h2>
-          <button type="button" className="primary" onClick={closeStandEditor}>
+          <h2 className="h-section" data-testid="editor-title">
+            Stand {standName(stand)} einrichten
+          </h2>
+          <button type="button" className="btn btn--primary" onClick={closeStandEditor}>
+            <ArrowLeft {...ICON} />
             Zurück zur Karte
           </button>
         </div>
-        <StandEditorMap standId={standId} />
+        <div className="editor-stage">
+          <StandEditorMap standId={standId} />
+          <EditorToolHint />
+        </div>
       </main>
-      <aside className="sidebar sidebar--right">
-        <EditorProps project={project} standId={standId} />
-        <EditorChecks project={project} standId={standId} />
+      <aside className="panel panel--right inspector" aria-label="Eigenschaften und Prüfliste">
+        <div className="inspector__scroll">
+          <EditorProps project={project} standId={standId} />
+          <EditorChecks project={project} standId={standId} />
+        </div>
       </aside>
     </>
   );
 }
+
+/** Outline colour of an item tile, from the map tokens. */
+const ITEM_COLOR: Record<string, string> = {
+  table: 'var(--map-item-table)',
+  set: 'var(--map-item-table)',
+  fridge: 'var(--map-item-fridge)',
+  clearance: 'var(--map-item-clearance)',
+  box: 'var(--map-item-box)',
+};
 
 function ItemCatalog() {
   const project = useProjectStore((s) => s.project)!;
@@ -70,46 +94,47 @@ function ItemCatalog() {
   const entries = itemEntries(project);
 
   return (
-    <section className="panel" aria-label="Item-Katalog">
-      <h3>Items</h3>
+    <div className="catalog">
+      <LibraryHead title="Items" count={entries.length} />
       <fieldset className="read-only-guard" disabled={readOnly}>
-        <ul className="catalog-list">
+        <div className="tile-grid">
           {entries.map((e) => {
             const on = placing?.entryId === e.id;
             return (
-              <li key={e.id}>
+              <div key={e.id} className="tile-wrap">
                 <button
                   type="button"
-                  className={`catalog-entry${on ? ' is-active' : ''}`}
+                  className={`tile${on ? ' is-active' : ''}`}
                   aria-pressed={on}
                   onClick={() => useEditor.getState().place(on ? null : e.id)}
-                  title="Wählen und in die Zelte setzen; R dreht"
+                  title={`${e.name}: wählen und in die Zelte setzen; R dreht`}
                 >
-                  <span className={`swatch swatch--item-${e.symbol}`} />
-                  <span className="catalog-name">{e.name}</span>
-                  <span className="muted">
+                  <TileShape width={e.width} depth={e.depth} color={ITEM_COLOR[e.symbol] ?? ITEM_COLOR.box} />
+                  <span className="tile__name">{e.name}</span>
+                  <span className="tile__meta">
                     {formatDecimal(e.width)} × {formatDecimal(e.depth)} m{e.consumer ? ` · ${formatDecimal(e.consumer.demandKw)} kW` : ''}
                   </span>
                 </button>
                 {!isBuiltinEntryId(e.id) && (
-                  <button type="button" className="icon" onClick={() => setEditing(e)} aria-label={`${e.name} bearbeiten`}>
-                    ✎
+                  <button type="button" className="btn btn--ghost btn--icon tile__edit" onClick={() => setEditing(e)} aria-label={`${e.name} bearbeiten`} title="Bearbeiten">
+                    <Pencil {...ICON} size={14} />
                   </button>
                 )}
-              </li>
+              </div>
             );
           })}
-        </ul>
-        <button type="button" onClick={() => setEditing('new')}>
-          Neu …
-        </button>
+          <button type="button" className="tile tile--add" onClick={() => setEditing('new')}>
+            <Plus {...ICON} />
+            Neue Vorlage
+          </button>
+        </div>
       </fieldset>
       <p className="hint">
         Items stehen rechtwinklig zum Zelt und fangen an Zeltwänden, an anderen Items und am 10-cm-Raster. Ein Freiraum hält z. B.
         einen Gang frei; seine Größe ist pro Objekt einstellbar.
       </p>
       {editing && <ItemEntryDialog entry={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
-    </section>
+    </div>
   );
 }
 
@@ -174,7 +199,7 @@ function EditorProps({ project, standId }: { project: Project; standId: string }
     const consumer = project.nodes.find((n): n is ConsumerNode => n.type === 'consumer' && n.itemId === it.item.id);
     body = (
       <>
-        <h4 data-testid="props-title">{entry.name}</h4>
+        <InspectorHead title={entry.name} type={tentIndex ? `Item in Zelt ${tentIndex}` : 'Item'} />
         <dl className="props">
           <dt>Zelt</dt>
           <dd>{tentIndex ? `Zelt ${tentIndex}` : '–'}</dd>
@@ -212,7 +237,7 @@ function EditorProps({ project, standId }: { project: Project; standId: string }
   } else if (chosen.length > 1) {
     body = (
       <>
-        <h4 data-testid="props-title">{chosen.length} Items</h4>
+        <InspectorHead title={`${chosen.length} Items`} />
         {actions(chosen.map((i) => i.item.id))}
       </>
     );
@@ -224,7 +249,7 @@ function EditorProps({ project, standId }: { project: Project; standId: string }
     }
     body = (
       <>
-        <h4>Items im Stand</h4>
+        <InspectorHead label="Stand" title="Items im Stand" testId="stand-items-title" />
         {counts.size === 0 ? (
           <p className="muted">Noch keine Items. Links eins wählen und in ein Zelt setzen.</p>
         ) : (
@@ -242,8 +267,7 @@ function EditorProps({ project, standId }: { project: Project; standId: string }
   }
 
   return (
-    <section className="panel" aria-label="Eigenschaften">
-      <h3>Eigenschaften</h3>
+    <section className="inspector-section" aria-label="Eigenschaften">
       <fieldset className="read-only-guard" disabled={readOnly}>
         {body}
       </fieldset>
@@ -254,22 +278,11 @@ function EditorProps({ project, standId }: { project: Project; standId: string }
 function EditorChecks({ project, standId }: { project: Project; standId: string }) {
   const issues = useMemo(() => itemIssues(project).filter((i) => i.standId === standId), [project, standId]);
   return (
-    <section className="panel" aria-label="Prüfliste">
-      <h3>Prüfliste{issues.length ? ` (${issues.length})` : ''}</h3>
-      {issues.length === 0 ? (
-        <p className="muted">Keine Probleme im Stand.</p>
-      ) : (
-        <ul className="issues">
-          {issues.map((issue) => (
-            <li key={issue.key}>
-              <button type="button" className={`issue issue--${issue.level}`} onClick={() => useEditor.getState().select(issue.itemIds ?? [])}>
-                <span className="issue-level">{LEVEL_TEXT[issue.level]}</span>
-                <span>{issueText(project, issue)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <IssueList
+      issues={issues}
+      text={(issue) => issueText(project, issue)}
+      onPick={(issue) => useEditor.getState().select(issue.itemIds ?? [])}
+      empty="Keine Probleme im Stand."
+    />
   );
 }

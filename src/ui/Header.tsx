@@ -1,3 +1,4 @@
+import { ChevronDown, Redo2, Undo2, User } from 'lucide-react';
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { projectFileName, serializeProject } from '../io/projectFile';
 import { useCloud, type CloudSession } from '../store/cloud';
@@ -7,6 +8,8 @@ import { closeReports, openReports, useRoute } from '../store/route';
 import { useSessionStore, type SaveStatus, type Session } from '../store/session';
 import { AccountDialog } from './AccountDialog';
 import { downloadText } from './download';
+import { ICON } from './libraryStore';
+import { Menu } from './Menu';
 import { projectErrorText, showNotice } from './notices';
 import { ProjectsDialog } from './ProjectsDialog';
 
@@ -57,59 +60,46 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
     }
   };
 
+  const signedIn = !!user;
+
   return (
     <header className="header">
-      <span className="app-title">Geländeplaner</span>
-      <ProjectNameInput key={`${project.id}:${project.name}`} name={project.name} disabled={readOnly} />
-      <button type="button" onClick={() => setProjectsOpen(true)}>
-        Projekte …
+      <div className="header__project">
+        <span className="header__app">Geländeplaner</span>
+        <ProjectNameInput key={`${project.id}:${project.name}`} name={project.name} disabled={readOnly} />
+      </div>
+      <button
+        type="button"
+        className="btn btn--ghost btn--icon"
+        onClick={() => setProjectsOpen(true)}
+        aria-label="Projekte"
+        title="Projekte: öffnen, anlegen, löschen"
+      >
+        <ChevronDown {...ICON} />
+      </button>
+      <span className="header__divider" aria-hidden="true" />
+      <button
+        type="button"
+        className="btn btn--ghost btn--icon"
+        onClick={undo}
+        disabled={!lastUndo || readOnly}
+        aria-label="Rückgängig"
+        title={lastUndo ? `Rückgängig: ${lastUndo.label} (Strg+Z)` : 'Nichts rückgängig zu machen'}
+      >
+        <Undo2 {...ICON} />
+      </button>
+      <button
+        type="button"
+        className="btn btn--ghost btn--icon"
+        onClick={redo}
+        disabled={!nextRedo || readOnly}
+        aria-label="Wiederholen"
+        title={nextRedo ? `Wiederholen: ${nextRedo.label} (Strg+Y)` : 'Nichts zu wiederholen'}
+      >
+        <Redo2 {...ICON} />
       </button>
 
-      <div className="header-group">
-        <button
-          type="button"
-          onClick={undo}
-          disabled={!lastUndo || readOnly}
-          aria-label="Rückgängig"
-          title={lastUndo ? `Rückgängig: ${lastUndo.label} (Strg+Z)` : 'Nichts rückgängig zu machen'}
-        >
-          ↶
-        </button>
-        <button
-          type="button"
-          onClick={redo}
-          disabled={!nextRedo || readOnly}
-          aria-label="Wiederholen"
-          title={nextRedo ? `Wiederholen: ${nextRedo.label} (Strg+Y)` : 'Nichts zu wiederholen'}
-        >
-          ↷
-        </button>
-      </div>
-
-      <div className="header-group">
-        <button type="button" onClick={saveFile} title="Projekt als .festplan.json herunterladen">
-          Als Datei sichern
-        </button>
-        <button type="button" onClick={() => fileInput.current?.click()} title="Projekt aus .festplan.json anlegen">
-          Aus Datei laden
-        </button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          data-testid="file-input"
-          onChange={(e) => void loadFile(e)}
-        />
-        <button
-          type="button"
-          aria-pressed={reportsOpen}
-          onClick={() => (reportsOpen ? closeReports() : openReports())}
-          title="Listen, CSV und Export für QGIS"
-        >
-          Auswertungen
-        </button>
-      </div>
+      <span className="spacer" />
 
       {source === 'cloud' && current ? (
         <span className={`save-status save-status--${current.saveStatus}`} data-testid="save-status">
@@ -121,9 +111,42 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
         </span>
       )}
 
+      <Menu
+        label="Datei"
+        title="Projekt als Datei sichern oder aus Datei laden"
+        items={[
+          { label: 'Als Datei sichern', title: 'Projekt als .festplan.json herunterladen', onSelect: saveFile },
+          { label: 'Aus Datei laden', title: 'Projekt aus .festplan.json anlegen', onSelect: () => fileInput.current?.click() },
+        ]}
+      />
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        data-testid="file-input"
+        onChange={(e) => void loadFile(e)}
+      />
+      <button
+        type="button"
+        className="btn"
+        aria-pressed={reportsOpen}
+        onClick={() => (reportsOpen ? closeReports() : openReports())}
+        title="Listen, CSV und Export für QGIS"
+      >
+        Auswertungen
+      </button>
+
       {cloud && (
-        <button type="button" className="account-button" onClick={() => setAccountOpen(true)} data-testid="account-button">
-          {user ? user.email : 'Anmelden'}
+        <button
+          type="button"
+          className={`btn account-button${signedIn ? ' btn--ghost' : ' btn--primary'}`}
+          onClick={() => setAccountOpen(true)}
+          data-testid="account-button"
+          title={signedIn ? `Angemeldet als ${user.email}` : 'Anmelden für Cloud-Projekte'}
+        >
+          {signedIn && <User {...ICON} />}
+          {signedIn ? user.email : 'Anmelden'}
         </button>
       )}
 

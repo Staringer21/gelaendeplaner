@@ -9,12 +9,13 @@ import type { FenceJoint } from '../../domain/fences/chains';
 import type { FenceRun, Vec2 } from '../../domain/types';
 import { formatDecimal } from '../../ui/names';
 import { visibleAt } from '../displaySettings';
-import { SELECTION_COLOR } from './footprintLayer';
+import { mapTheme, withAlpha } from '../theme';
 
-const FENCE_COLOR = '#263238';
-const HALO_COLOR = 'rgba(255, 255, 255, 0.85)';
-const ELEMENT_COLOR = '#ef6c00';
-const GAP_COLOR = '#d32f2f';
+/*
+ * Fences use --map-zaun as a solid line with a dark halo. DESIGN.md suggests a dotted line, but
+ * movable elements are drawn dashed (PLAN.md, "Bewegliche Elemente"); a dotted fence would hide
+ * that difference.
+ */
 
 export interface FenceDrawOptions {
   /** Runs of selected chains. */
@@ -43,12 +44,13 @@ function lineStyles(color: string, movable: boolean, faded: boolean, highlighted
   return cached(`line|${color}|${movable}|${faded}|${highlighted}`, () => {
     const dash = movable ? [8, 6] : undefined;
     const styles: Style[] = [];
-    if (highlighted) styles.push(new Style({ zIndex: 1, stroke: new Stroke({ color: ELEMENT_COLOR, width: 9 }) }));
-    styles.push(new Style({ zIndex: 2, stroke: new Stroke({ color: HALO_COLOR, width: faded ? 3 : 5.5, lineDash: dash }) }));
+    const t = mapTheme();
+    if (highlighted) styles.push(new Style({ zIndex: 1, stroke: new Stroke({ color: withAlpha(t.selected, 0.55), width: 10 }) }));
+    styles.push(new Style({ zIndex: 2, stroke: new Stroke({ color: withAlpha(t.halo, 0.85), width: faded ? 3 : 5.5, lineDash: dash }) }));
     styles.push(
       new Style({
         zIndex: 3,
-        stroke: new Stroke({ color: faded ? 'rgba(38, 50, 56, 0.35)' : color, width: faded ? 1.5 : 3, lineDash: dash }),
+        stroke: new Stroke({ color: faded ? withAlpha(color, 0.35) : color, width: faded ? 1.5 : 2.5, lineDash: dash }),
       }),
     );
     return styles;
@@ -81,7 +83,7 @@ function wheelStyle(color: string, direction: number): Style[] {
   return cached(`wheel|${color}|${deg}`, () => [
     new Style({
       zIndex: 5,
-      image: new CircleStyle({ radius: 5, fill: new Fill({ color: '#ffffff' }), stroke: new Stroke({ color, width: 2 }) }),
+      image: new CircleStyle({ radius: 5, fill: new Fill({ color: mapTheme().halo }), stroke: new Stroke({ color, width: 2 }) }),
     }),
     new Style({
       zIndex: 6,
@@ -103,7 +105,7 @@ export function fenceFeatures(runs: readonly FenceRun[], elementLength: number, 
   for (const run of runs) {
     const selected = !!opts.selected?.has(run.id);
     const faded = !!opts.faded?.has(run.id);
-    const color = opts.color ?? (selected ? SELECTION_COLOR : FENCE_COLOR);
+    const color = opts.color ?? (selected ? mapTheme().selected : mapTheme().zaun);
     const segments = elementSegments(run, elementLength);
     const movable = new Map(run.rollers.map((r) => [r.elementIndex, r.side]));
     for (let i = 0; i < run.count; i++) {
@@ -129,7 +131,7 @@ export function fenceFeatures(runs: readonly FenceRun[], elementLength: number, 
   return features;
 }
 
-const gapLine = new Style({ zIndex: 7, stroke: new Stroke({ color: GAP_COLOR, width: 2, lineDash: [3, 3] }) });
+const gapLine = new Style({ zIndex: 7, stroke: new Stroke({ color: mapTheme().danger, width: 2, lineDash: [3, 3] }) });
 
 /** Residual gaps between joined runs (rings that whole elements cannot close exactly). */
 export function gapFeatures(gaps: readonly FenceJoint[], labels: boolean): Feature[] {
@@ -150,10 +152,10 @@ function labelStyle(text: string): Style {
     zIndex: 8,
     text: new Text({
       text,
-      font: '12px system-ui, sans-serif',
+      font: mapTheme().font,
       offsetY: -12,
-      fill: new Fill({ color: GAP_COLOR }),
-      stroke: new Stroke({ color: 'rgba(255,255,255,0.9)', width: 3 }),
+      fill: new Fill({ color: mapTheme().danger }),
+      stroke: new Stroke({ color: mapTheme().halo, width: 3 }),
       overflow: true,
     }),
   });
@@ -170,13 +172,13 @@ export function textFeature(at: Vec2, text: string): Feature {
           zIndex: 10,
           text: new Text({
             text,
-            font: '600 13px system-ui, sans-serif',
+            font: mapTheme().fontStrong,
             offsetX: 14,
             offsetY: -14,
             textAlign: 'left',
-            fill: new Fill({ color: '#1f2a24' }),
-            backgroundFill: new Fill({ color: 'rgba(255,255,255,0.92)' }),
-            backgroundStroke: new Stroke({ color: 'rgba(0,0,0,0.25)', width: 1 }),
+            fill: new Fill({ color: mapTheme().label }),
+            backgroundFill: new Fill({ color: mapTheme().surface }),
+            backgroundStroke: new Stroke({ color: mapTheme().border, width: 1 }),
             padding: [3, 6, 3, 6],
           }),
         }),

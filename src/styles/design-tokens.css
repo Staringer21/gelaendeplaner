@@ -285,3 +285,11 @@ button { cursor: pointer; }
 .ol-attribution a { color: var(--text-secondary); }
 .ol-scale-line { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tag); }
 .ol-scale-line-inner { border-color: var(--text-muted); color: var(--text-muted); }
+
+/* =====================================================================
+   Additions (DESIGN.md §4): neutral alert for "Hinweis" entries, rail tab state
+   ===================================================================== */
+.alert--info { background: var(--bg-app); border-color: var(--border); color: var(--text-secondary); }
+.alert--info::before { background: var(--text-muted); }
+.rail__item[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.btn--ghost:disabled { background: transparent; }

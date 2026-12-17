@@ -18,6 +18,7 @@ import { fromStand, standFrame, standItems, tentBoxes, type Box, type StandFrame
 import { itemIssues } from '../domain/validation';
 import type { Project, Vec2 } from '../domain/types';
 import { itemFeatures } from '../map/layers/itemLayer';
+import { mapTheme, withAlpha } from '../map/theme';
 import { createMapLayers } from '../map/layers';
 import { createPreviewLayer, renderPreview } from '../map/layers/previewLayer';
 import { useLayerSettings } from '../map/layerSettings';
@@ -35,25 +36,26 @@ const LOCAL = new Projection({ code: 'STAND-LOCAL', units: 'm', extent: [-2000, 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
-const gridFine = new Style({ stroke: new Stroke({ color: 'rgba(0, 0, 0, 0.06)', width: 1 }) });
-const gridMetre = new Style({ stroke: new Stroke({ color: 'rgba(0, 0, 0, 0.16)', width: 1 }) });
+const T = mapTheme();
+const gridFine = new Style({ stroke: new Stroke({ color: withAlpha(T.label, 0.06), width: 1 }) });
+const gridMetre = new Style({ stroke: new Stroke({ color: withAlpha(T.label, 0.16), width: 1 }) });
 /** Opacity of the background map: a hint of the surroundings, not a distraction. */
 const BACKGROUND_OPACITY = 0.45;
 
 const tentStyle = new Style({
-  fill: new Fill({ color: 'rgba(255, 255, 255, 0.6)' }),
-  stroke: new Stroke({ color: '#37474f', width: 2 }),
+  fill: new Fill({ color: withAlpha(T.bg, 0.6) }),
+  stroke: new Stroke({ color: T.tent, width: 2 }),
 });
-const dimLine = new Style({ stroke: new Stroke({ color: '#78909c', width: 1 }) });
+const dimLine = new Style({ stroke: new Stroke({ color: T.muted, width: 1 }) });
 
 const dimText = (text: string, rotation = 0) =>
   new Style({
     text: new Text({
       text,
       rotation,
-      font: '12px system-ui, sans-serif',
-      fill: new Fill({ color: '#37474f' }),
-      stroke: new Stroke({ color: '#ffffff', width: 3 }),
+      font: T.font,
+      fill: new Fill({ color: T.label }),
+      stroke: new Stroke({ color: T.halo, width: 3 }),
     }),
   });
 

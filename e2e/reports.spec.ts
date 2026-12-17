@@ -89,7 +89,7 @@ test('shows the lists, downloads them and jumps back to the map', async ({ page 
 
 test('saves the visible map as an image', async ({ page }) => {
   await buildStand(page);
-  const png = await download(page, 'Ausschnitt als Bild');
+  const png = await download(page, 'Als Bild');
   expect(png.name).toBe('sommerfest-karte.png');
   expect([...png.bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   expect(png.bytes.length).toBeGreaterThan(2000);

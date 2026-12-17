@@ -47,7 +47,8 @@ test('stores the home view in the project', async ({ page }) => {
   await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height / 2 - 100, { steps: 10 });
   await page.mouse.up();
 
-  await page.getByRole('button', { name: 'Als Startansicht setzen' }).click();
+  await page.getByRole('button', { name: 'Startansicht ändern' }).click();
+  await page.getByRole('menuitem', { name: 'Als Startansicht setzen' }).click();
   await expect(home).not.toHaveText(before!);
   const after = await home.textContent();
   await expect(saveStatus(page)).toHaveText('Lokal gespeichert');
@@ -60,7 +61,8 @@ test('saves a backup file and loads it again', async ({ page, browser }) => {
   await rename(page, 'Straßenfest Backup');
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Als Datei sichern' }).click();
+  await page.getByRole('button', { name: 'Datei', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Als Datei sichern' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('strassenfest-backup.festplan.json');
   const file = await readFile((await download.path())!, 'utf8');
@@ -103,19 +105,19 @@ test('rejects files that are not projects', async ({ page }) => {
 
 test('creates, switches and deletes local projects', async ({ page }) => {
   await rename(page, 'Projekt A');
-  await page.getByRole('button', { name: 'Projekte …' }).click();
+  await page.getByRole('button', { name: 'Projekte', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name des neuen Projekts').fill('Projekt B');
   await dialog.getByRole('button', { name: 'Neues Projekt' }).click();
   await expect(dialog).toBeHidden();
   await expect(nameInput(page)).toHaveValue('Projekt B');
 
-  await page.getByRole('button', { name: 'Projekte …' }).click();
+  await page.getByRole('button', { name: 'Projekte', exact: true }).click();
   const rowA = dialog.getByRole('listitem').filter({ hasText: 'Projekt A' });
   await rowA.getByRole('button', { name: 'Öffnen' }).click();
   await expect(nameInput(page)).toHaveValue('Projekt A');
 
-  await page.getByRole('button', { name: 'Projekte …' }).click();
+  await page.getByRole('button', { name: 'Projekte', exact: true }).click();
   page.once('dialog', (d) => void d.accept());
   await dialog.getByRole('listitem').filter({ hasText: 'Projekt B' }).getByRole('button', { name: 'Löschen' }).click();
   await expect(dialog.getByRole('listitem')).toHaveCount(1);
@@ -123,8 +125,8 @@ test('creates, switches and deletes local projects', async ({ page }) => {
 });
 
 test('switches the background layer', async ({ page }) => {
-  await page.getByLabel('OpenStreetMap').check();
+  await page.getByRole('radio', { name: 'OSM' }).click();
   await page.reload();
-  await expect(page.getByLabel('OpenStreetMap')).toBeChecked();
-  await expect(page.getByLabel('Luftbild (LGL)')).not.toBeChecked();
+  await expect(page.getByRole('radio', { name: 'OSM' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Luftbild' })).not.toBeChecked();
 });

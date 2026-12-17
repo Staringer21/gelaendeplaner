@@ -98,8 +98,8 @@ test('selects several tents with the multi-select button and Ctrl-click', async 
 
   // Multi-select mode: plain clicks add, a click on a selected tent removes it, a box adds.
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Mehrfachauswahl' }).click();
-  await expect(page.getByRole('button', { name: 'Mehrfachauswahl' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Mehrfach', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Mehrfach', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.mouse.click(c.x, c.y);
   await page.mouse.click(c.x + px(10), c.y);
   await expect(page.getByText('2 Objekte ausgewählt')).toBeVisible();
@@ -152,7 +152,7 @@ test('suggests adding a touching tent to a stand', async ({ page }) => {
 });
 
 test('creates an own catalog entry and gives a pitch its own size', async ({ page }) => {
-  await page.getByRole('button', { name: 'Neu …' }).click();
+  await page.getByRole('button', { name: 'Neue Vorlage' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill('Pagode 5 × 5');
   await dialog.getByLabel('Breite (m)').fill('5');
