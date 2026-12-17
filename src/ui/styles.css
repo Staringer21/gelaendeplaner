@@ -348,6 +348,70 @@ input[type='radio'] {
   right: var(--sp-3);
 }
 
+/* Medium screens: the inspector is a drawer over the map that opens on selection. */
+@media (max-width: 1279.98px) {
+  .inspector--main {
+    position: absolute;
+    z-index: 6;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform var(--dur) var(--ease), visibility var(--dur);
+  }
+
+  .inspector--main.is-open {
+    transform: none;
+    visibility: visible;
+  }
+
+  .inspector--main .inspector__close {
+    display: inline-flex;
+  }
+
+  .inspector--main .inspector-head {
+    padding-right: 40px;
+  }
+}
+
+/* Narrow screens (tablet, Vor-Ort): the library opens as an overlay from the rail. */
+@media (max-width: 1023.98px) {
+  .library--main {
+    position: absolute;
+    z-index: 7;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform var(--dur) var(--ease), visibility var(--dur);
+  }
+
+  .library--main.is-open {
+    transform: none;
+    visibility: visible;
+  }
+
+  .library--main .library__close {
+    display: inline-flex;
+  }
+
+  .library--main .library-head {
+    padding-right: 40px;
+  }
+}
+
+/* Touch: targets at least 44 px. */
+@media (pointer: coarse) {
+  .toolbar__btn,
+  .rail__item,
+  .btn--icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .layers {
   display: flex;
   flex-direction: column;
@@ -799,38 +863,6 @@ h4 {
   font-weight: 600;
 }
 
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  margin-bottom: var(--sp-2);
-}
-
-.tab {
-  padding: var(--sp-1) var(--sp-2);
-  font-size: var(--fs-small);
-  border-radius: var(--r-pill);
-}
-
-.tab.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.catalog-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.catalog-list li {
-  display: flex;
-  gap: var(--sp-1);
-  margin-bottom: var(--sp-1);
-}
-
 /* Tool entries (Zaun zeichnen, Kabel ziehen, items in the stand editor): a wide tile. */
 .catalog-entry {
   flex: 1;
@@ -1129,8 +1161,7 @@ button.link {
   overflow: hidden;
 }
 
-.header > *,
-.header-group > * {
+.header > * {
   flex-shrink: 0;
 }
 
@@ -1307,27 +1338,6 @@ button.link {
   padding: var(--sp-6);
 }
 
-.swatch--item-table {
-  background: var(--map-item-table);
-}
-
-.swatch--item-set {
-  background: linear-gradient(var(--map-item-table) 0 25%, var(--bg-app) 25% 30%, var(--map-item-table) 30% 70%, var(--bg-app) 70% 75%, var(--map-item-table) 75%);
-}
-
-.swatch--item-fridge {
-  background: var(--map-item-fridge);
-}
-
-.swatch--item-clearance {
-  border: 1.5px dashed var(--map-item-clearance);
-  background: transparent;
-}
-
-.swatch--item-box {
-  background: var(--map-item-box);
-}
-
 .scale-settings {
   display: grid;
   gap: var(--sp-2);
@@ -1371,11 +1381,27 @@ button.link {
   overflow-y: auto;
 }
 
-.reports-nav .tab {
-  text-align: left;
-  border-radius: var(--r-control);
+.reports-nav__item {
   padding: var(--sp-2) var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-secondary);
   font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.reports-nav__item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.reports-nav__item[aria-selected='true'] {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .reports-body {

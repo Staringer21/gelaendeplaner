@@ -107,15 +107,6 @@
   /* ---- Motion ---- */
   --ease: cubic-bezier(.2, .7, .2, 1);
   --dur: 140ms;
-
-  /* ---- Legacy aliases: keep old variable names working during migration.
-         Remove once no component uses them any more. ---- */
-  --bg: var(--bg-app);
-  --panel: var(--surface);
-  --muted: var(--text-muted);
-  --error: var(--danger);
-  --error-soft: var(--danger-soft);
-  --warn: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

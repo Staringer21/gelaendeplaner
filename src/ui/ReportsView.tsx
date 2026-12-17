@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ArrowLeft, Download, FileArchive, Map as MapIcon } from 'lucide-react';
 import { buildReports } from '../domain/reports/reports';
 import type { Cell, Column, Report, ReportId, RowRef } from '../domain/reports/table';
 import { reportCsv } from '../io/export/csv';
@@ -10,6 +11,7 @@ import { locate } from './locate';
 import { fileSlug } from '../io/projectFile';
 import { downloadBlob } from './download';
 import { showNotice } from './notices';
+import { ICON } from './libraryStore';
 
 const display = (v: Cell, c: Column) =>
   v === null
@@ -52,19 +54,23 @@ export function ReportsView() {
   return (
     <main className="main reports-main">
       <div className="editor-bar">
-        <h2>Auswertungen</h2>
+        <h2 className="h-section">Auswertungen</h2>
         <div className="props-actions">
-          <button type="button" onClick={() => void zip('reports')} title="Alle Listen als CSV-Dateien in einer ZIP-Datei">
+          <button type="button" className="btn btn--ghost" onClick={() => void zip('reports')} title="Alle Listen als CSV-Dateien in einer ZIP-Datei">
+            <FileArchive {...ICON} />
             Alle Listen (ZIP)
           </button>
           <button
             type="button"
+            className="btn btn--ghost"
             onClick={() => void zip('qgis')}
             title="GeoJSON-Ebenen, QGIS-Projekt mit Drucklayout und Atlas, alle Listen"
           >
+            <MapIcon {...ICON} />
             Export für QGIS (ZIP)
           </button>
-          <button type="button" className="primary" onClick={closeReports}>
+          <button type="button" className="btn btn--primary" onClick={closeReports}>
+            <ArrowLeft {...ICON} />
             Zurück zur Karte
           </button>
         </div>
@@ -77,7 +83,7 @@ export function ReportsView() {
               type="button"
               role="tab"
               aria-selected={r.id === report.id}
-              className={`tab${r.id === report.id ? ' is-active' : ''}`}
+              className="reports-nav__item"
               onClick={() => setActive(r.id)}
             >
               {r.title}
@@ -87,7 +93,8 @@ export function ReportsView() {
         <section className="reports-body" aria-label={report.title} data-testid={`report-${report.id}`}>
           <div className="reports-head">
             <h3>{report.title}</h3>
-            <button type="button" onClick={() => csv(report)}>
+            <button type="button" className="btn btn--ghost" onClick={() => csv(report)}>
+              <Download {...ICON} />
               CSV herunterladen
             </button>
           </div>

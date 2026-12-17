@@ -22,7 +22,7 @@ export function LeftSidebar() {
   const def = LIBRARY_TABS.find((t) => t.id === tab)!;
   const head = <LibraryHead title={def.title} />;
   return (
-    <section id="library-panel" role="tabpanel" className={`panel panel--left library${open ? ' is-open' : ''}`} aria-label={def.title}>
+    <section id="library-panel" role="tabpanel" className={`panel panel--left library library--main${open ? ' is-open' : ''}`} aria-label={def.title}>
       <div className="library__scroll">
         <button type="button" className="btn btn--ghost btn--icon library__close" aria-label="Bibliothek schließen" onClick={() => useLibrary.getState().setOpen(false)}>
           <X {...ICON} />
@@ -67,7 +67,7 @@ export function RightSidebar() {
   const [dismissedFor, setDismissedFor] = useState<readonly Target[] | null>(null);
   const open = targets.length > 0 && dismissedFor !== targets;
   return (
-    <aside className={`panel panel--right inspector${open ? ' is-open' : ''}`} aria-label="Eigenschaften und Prüfliste">
+    <aside className={`panel panel--right inspector inspector--main${open ? ' is-open' : ''}`} aria-label="Eigenschaften und Prüfliste">
       <div className="inspector__scroll">
         <button type="button" className="btn btn--ghost btn--icon inspector__close" aria-label="Eigenschaften schließen" onClick={() => setDismissedFor(targets)}>
           <X {...ICON} />
