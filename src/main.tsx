@@ -6,6 +6,12 @@ import { createCloudSession, type CloudSession } from './store/cloud';
 import { createSession, useSessionStore } from './store/session';
 import { App } from './ui/App';
 import { showNotice } from './ui/notices';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/space-grotesk/latin-500.css';
+import '@fontsource/space-grotesk/latin-600.css';
+import './styles/design-tokens.css';
 import './ui/styles.css';
 
 const session = createSession({ repo: createLocalProjectRepository() });

@@ -13,11 +13,14 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@supabase/supabase-js": "^2.120.1",
     "fflate": "^0.8.4",
     "idb": "^8.0.4",
     "immer": "^11.2.14",
     "jsts": "^2.12.1",
+    "lucide-react": "^1.94.0",
     "ol": "^10.11.0",
     "proj4": "^2.23.0",
     "rbush": "^4.0.1",

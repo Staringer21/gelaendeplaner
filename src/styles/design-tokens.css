@@ -1,0 +1,277 @@
+/* =====================================================================
+   Geländeplaner – Design System "Nachtschicht"
+   Single source of truth for colors, type, spacing, radii and the base
+   component classes. Import once, before any other app stylesheet.
+   Never hard-code a color, font size, radius or spacing value in a
+   component: always use a token from this file.
+   ===================================================================== */
+
+/* Fonts (Inter 400/500/600, Space Grotesk 500/600) are self-hosted via
+   @fontsource and imported in src/main.tsx: no request to Google, and they
+   work offline in the installed web app. */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Surfaces (darkest → lightest) ---- */
+  --bg-rail: #0D0C0B;          /* icon rail, behind everything */
+  --bg-app: #121110;           /* app background, sunken fields, tiles */
+  --surface: #1B1A18;          /* panels, header, floating map controls */
+  --surface-hover: #24221F;    /* hover on surface-level items */
+  --border: #2C2A26;           /* every 1px divider and outline */
+  --border-strong: #4A463F;    /* dashed "add" outlines, emphasis */
+
+  /* ---- Text ---- */
+  --text: #EDE9E3;             /* primary text */
+  --text-secondary: #CFC9BF;   /* inactive buttons, secondary text */
+  --text-muted: #A39E95;       /* labels, units, hints (≥ 4.5:1 on surface) */
+  --text-disabled: #6E6A63;
+
+  /* ---- Accent: amber, for action + selection ONLY ---- */
+  --accent: #F2A93B;
+  --accent-hover: #F7C57A;
+  --accent-on: #1A1208;        /* text/icons on --accent */
+  --accent-soft: #2A2219;      /* active background (rail item, tag on, selected tile) */
+  --accent-soft-border: #4A3A22;
+  --accent-soft-text: #F2C77F;
+  --accent-soft-text-strong: #F2DDB8;
+  --focus-ring: #3A2C17;
+
+  /* ---- Semantic ---- */
+  --success: #8CC98A;
+  --success-soft: #18231A;
+  --success-soft-border: #2E4A30;
+  --danger: #EF7A64;
+  --danger-on: #1F0D09;
+  --danger-soft: #2A1714;
+  --danger-soft-border: #5A2A22;
+  --danger-soft-text: #F6C3B8;
+  /* Warnings use the accent-soft palette (amber). */
+
+  /* ---- Map object colors (OpenLayers styles read these) ---- */
+  --map-bg: #181614;
+  --map-tent: #EDE9E3;         /* outline, no fill */
+  --map-selected: #F2A93B;     /* outline 2px + fill at 25% */
+  --map-stellplatz: #6FA8DC;
+  --map-buehne: #B58CE0;
+  --map-sonderbau: #CFC9BF;
+  --map-strom: #F2A93B;        /* dashed 6/5 */
+  --map-wasser: #4FB8C6;       /* dashed 2/4 */
+  --map-zaun: #A39E95;         /* dotted 2/4 */
+  --map-area: #221D16;         /* festival area fill */
+
+  /* ---- Typography ---- */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --fs-label: 11px;     /* uppercase labels, rail captions use 10px */
+  --fs-small: 12px;
+  --fs-body: 13px;
+  --fs-section: 18px;   /* display font, 600 */
+  --fs-title: 20px;     /* display font, 600 */
+  --fs-metric: 18px;    /* display font, 500, tabular numbers */
+  --lh: 1.4;
+
+  /* ---- Spacing (4px grid) ---- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* ---- Radii ---- */
+  --r-tag: 6px;
+  --r-control: 8px;     /* buttons, inputs */
+  --r-tile: 10px;       /* tiles, metric cards, alerts, rail items */
+  --r-bar: 12px;        /* floating toolbars */
+  --r-pill: 999px;
+
+  /* ---- Layout ---- */
+  --rail-w: 72px;
+  --library-w: 268px;
+  --inspector-w: 296px;
+  --header-h: 56px;
+  --map-inset: 16px;    /* distance of floating controls from map edge */
+
+  /* ---- Motion ---- */
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --dur: 140ms;
+
+  /* ---- Legacy aliases: keep old variable names working during migration.
+         Remove once no component uses them any more. ---- */
+  --bg: var(--bg-app);
+  --panel: var(--surface);
+  --muted: var(--text-muted);
+  --error: var(--danger);
+  --error-soft: var(--danger-soft);
+  --warn: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur: 0ms; }
+}
+
+/* =====================================================================
+   Base
+   ===================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg-app);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  line-height: var(--lh);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.label {
+  font-size: var(--fs-label); font-weight: 500;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted);
+}
+.h-title   { font-family: var(--font-display); font-weight: 600; font-size: var(--fs-title); margin: 0; }
+.h-section { font-family: var(--font-display); font-weight: 600; font-size: var(--fs-section); margin: 0; }
+.muted { color: var(--text-muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* =====================================================================
+   Components
+   ===================================================================== */
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  min-height: 36px; padding: 0 var(--sp-3);
+  border-radius: var(--r-control); border: 1px solid var(--border);
+  background: var(--bg-app); color: var(--text);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.btn:hover { background: var(--surface-hover); }
+.btn:disabled { color: var(--text-disabled); cursor: default; background: var(--bg-app); }
+.btn--primary { background: var(--accent); border-color: transparent; color: var(--accent-on); font-weight: 600; }
+.btn--primary:hover { background: var(--accent-hover); }
+.btn--ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn--ghost:hover { background: var(--surface-hover); color: var(--text); }
+.btn--danger { background: var(--danger); border-color: transparent; color: var(--danger-on); font-weight: 600; }
+.btn--icon { width: 36px; padding: 0; justify-content: center; }
+.btn--dashed { background: transparent; border-style: dashed; border-color: var(--border-strong); color: var(--text-muted); }
+
+/* Fields */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); color: var(--text-muted); }
+.input {
+  min-height: 36px; padding: 0 10px;
+  background: var(--bg-app); border: 1px solid var(--border); border-radius: var(--r-control);
+  color: var(--text); font-size: var(--fs-body);
+}
+.input::placeholder { color: var(--text-muted); }
+.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+
+/* Pills: choose exactly one (e.g. base map) */
+.pill-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill {
+  padding: 5px 10px; border-radius: var(--r-pill); font-size: var(--fs-small);
+  background: transparent; border: 1px solid var(--border); color: var(--text-muted);
+}
+.pill[aria-checked="true"], .pill.is-active { background: var(--text); border-color: var(--text); color: var(--bg-app); }
+
+/* Tags: on/off toggles (e.g. layers) */
+.tag {
+  padding: 4px 8px; border-radius: var(--r-tag); font-size: var(--fs-small);
+  background: transparent; border: 1px solid var(--border); color: var(--text-muted);
+}
+.tag[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-soft-border); color: var(--accent-soft-text); }
+
+/* Panels */
+.panel { background: var(--surface); }
+.panel--left  { width: var(--library-w);  border-right: 1px solid var(--border); }
+.panel--right { width: var(--inspector-w); border-left: 1px solid var(--border); }
+.panel__body { padding: 18px 14px; display: flex; flex-direction: column; gap: 14px; }
+.divider { border: 0; border-top: 1px solid var(--border); margin: 0; }
+
+/* Catalog tile (Vorlage) */
+.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.tile {
+  display: flex; flex-direction: column; gap: var(--sp-2); text-align: left;
+  padding: 12px 10px; border-radius: var(--r-tile);
+  background: var(--bg-app); border: 1px solid var(--border); color: var(--text);
+}
+.tile:hover { border-color: var(--border-strong); }
+.tile[aria-pressed="true"], .tile.is-active { background: var(--accent-soft); border-color: var(--accent); }
+.tile__shape { border: 1.5px solid var(--text-muted); border-radius: 3px; } /* size from template ratio, max 44×28 */
+.tile[aria-pressed="true"] .tile__shape { border-color: var(--accent); }
+.tile__name { font-weight: 500; }
+.tile__meta { font-size: var(--fs-label); color: var(--text-muted); }
+
+/* Metric card (inspector) */
+.metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.metric { background: var(--bg-app); border: 1px solid var(--border); border-radius: var(--r-tile); padding: 10px; }
+.metric__label { font-size: var(--fs-label); color: var(--text-muted); }
+.metric__value { font-family: var(--font-display); font-size: var(--fs-metric); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* Alerts (Prüfliste) */
+.alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: var(--r-tile); border: 1px solid; }
+.alert::before { content: ""; width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
+.alert--warn  { background: var(--accent-soft);  border-color: var(--accent-soft-border);  color: var(--accent-soft-text-strong); }
+.alert--warn::before  { background: var(--accent); }
+.alert--error { background: var(--danger-soft);  border-color: var(--danger-soft-border);  color: var(--danger-soft-text); }
+.alert--error::before { background: var(--danger); }
+.alert--ok    { background: var(--success-soft); border-color: var(--success-soft-border); color: var(--success); }
+.alert--ok::before    { background: var(--success); }
+
+/* Icon rail */
+.rail {
+  width: var(--rail-w); background: var(--bg-rail); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-3) 0;
+}
+.rail__item {
+  width: 60px; padding: 8px 0; border: 0; border-radius: var(--r-tile);
+  background: transparent; color: var(--text-muted);
+  display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px;
+}
+.rail__item:hover { color: var(--text); background: var(--surface); }
+.rail__item[aria-current="page"], .rail__item.is-active { background: var(--accent-soft); color: var(--accent); }
+
+/* Header */
+.header {
+  height: var(--header-h); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 0 var(--sp-4); border-bottom: 1px solid var(--border); background: var(--bg-app);
+}
+
+/* Floating map controls */
+.map-overlay {
+  position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile);
+}
+.toolbar {
+  position: absolute; left: 50%; bottom: var(--map-inset); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 4px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-bar);
+}
+.toolbar__btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; white-space: nowrap;
+  border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-secondary);
+}
+.toolbar__btn:hover { background: var(--surface-hover); color: var(--text); }
+.toolbar__btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-on); font-weight: 600; }
+.toolbar__sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+
+/* =====================================================================
+   OpenLayers overrides
+   ===================================================================== */
+.ol-zoom {
+  top: auto; left: auto; right: var(--map-inset); bottom: var(--map-inset);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); padding: 0; overflow: hidden;
+}
+.ol-zoom .ol-zoom-in, .ol-zoom .ol-zoom-out {
+  width: 38px; height: 38px; margin: 0; border-radius: 0;
+  background: transparent; color: var(--text); font-size: 18px; font-weight: 400;
+}
+.ol-zoom .ol-zoom-out { border-top: 1px solid var(--border); }
+.ol-zoom button:hover, .ol-zoom button:focus { background: var(--surface-hover); outline: none; }
+.ol-attribution { background: rgba(18, 17, 16, .85); color: var(--text-muted); border-radius: var(--r-tag); }
+.ol-attribution a { color: var(--text-secondary); }
+.ol-scale-line { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tag); }
+.ol-scale-line-inner { border-color: var(--text-muted); color: var(--text-muted); }

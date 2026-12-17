@@ -1,19 +1,4 @@
-:root {
-  --bg: #f4f5f2;
-  --panel: #ffffff;
-  --border: #d6d9d2;
-  --text: #1f2a24;
-  --muted: #6b746e;
-  --accent: #2f6f4f;
-  --accent-soft: #e3efe8;
-  --error: #b3261e;
-  --error-soft: #fbe9e7;
-  --warn: #8a6100;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 14px;
-  color: var(--text);
-  background: var(--bg);
-}
+/* App styles. Colors, type, spacing and radii come from src/styles/design-tokens.css. */
 
 * {
   box-sizing: border-box;
