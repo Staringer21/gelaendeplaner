@@ -196,8 +196,8 @@ export class SelectTool implements Tool {
       return 'Ziehen verschiebt · Enden und Knicke ziehen ändert den Zaun · Klick auf ein Element wählt es · Entf löscht';
     }
     if (t.length === 1 && t[0]!.type === 'fenceElement') return 'Element: Eigenschaften rechts · Entf löscht den Abschnitt';
-    if (t.length === 1 && t[0]!.type === 'segment') return 'Kabel: Stützpunkte ziehen · Punkte auf Kanten ziehen fügt Stützpunkte ein · Entf löscht';
-    if (t.length === 1 && t[0]!.type === 'node') return 'Ziehen verschiebt · der Weg zur Steckdose ist hervorgehoben · Entf löscht';
+    if (t.length === 1 && t[0]!.type === 'segment') return 'Leitung: Stützpunkte ziehen · Punkte auf Kanten ziehen fügt Stützpunkte ein · Entf löscht';
+    if (t.length === 1 && t[0]!.type === 'node') return 'Ziehen verschiebt · der Weg zur Einspeisung ist hervorgehoben · Entf löscht';
     const p = project();
     if (p && hasLockedPosition(p, selectedFootprintIds(p, t))) {
       return 'Position gesperrt: Verschieben und Drehen sind aus · Entf löscht · Strg+D dupliziert';
@@ -448,7 +448,7 @@ export class SelectTool implements Tool {
     this.state = { kind: 'idle' };
     if (!p) return;
     if (s.kind === 'cableVertex') {
-      if (s.moved) setNetworkGeometry({ nodes: new Map(), segments: new Map([[s.segmentId, s.vertices]]) }, 'Kabel ändern');
+      if (s.moved) setNetworkGeometry({ nodes: new Map(), segments: new Map([[s.segmentId, s.vertices]]) }, 'Leitung ändern');
     } else if (s.kind === 'pressed') {
       if (s.moved || s.fencesMoved || s.netMoved) {
         transformSelection(toPlacements(s.moved ?? []), s.fencesMoved ?? new Map(), 'Verschieben', s.netMoved ?? undefined);

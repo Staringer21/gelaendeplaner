@@ -1,5 +1,5 @@
 import { entryOf } from '../domain/catalog/footprints';
-import type { NetworkNode, Project, Footprint, Stand } from '../domain/types';
+import type { Footprint, Medium, NetworkNode, Project, Stand } from '../domain/types';
 import type { CableError } from '../domain/network/cables';
 import type { Issue } from '../domain/validation';
 
@@ -67,7 +67,7 @@ export function nodeName(project: Project, n: NetworkNode): string {
   }
   const same = project.nodes.filter((x) => x.type === n.type && x.medium === n.medium);
   const index = same.findIndex((x) => x.id === n.id) + 1;
-  const base = n.type === 'source' ? (n.medium === 'power' ? 'Steckdose' : 'Zapfstelle') : 'Verteiler';
+  const base = n.type === 'source' ? (n.medium === 'power' ? 'Steckdose' : 'Zapfstelle') : n.medium === 'power' ? 'Verteiler' : 'Wasserverteiler';
   return `${base} ${index}`;
 }
 
@@ -87,6 +87,17 @@ export const formatFixed = (v: number, digits = 1) =>
   v.toLocaleString('de-DE', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
 /** Why a cable cannot be drawn like this (cable tool). */
+const HOSE_ERROR_TEXT: Partial<Record<CableError, string>> = {
+  'two-feeds': 'Zwei Zapfstellen lassen sich nicht verbinden',
+  'feed-to-line': 'Eine Zapfstelle wird nicht an eine Leitung angeschlossen',
+  'already-connected': 'Schon angeschlossen: jeder Verbraucher und Verteilereingang nimmt nur einen Schlauch',
+  unknown: 'Hier kann kein Schlauch enden',
+};
+
+/** Why a cable (power) or hose (water) cannot be drawn like this. */
+export const cableErrorText = (err: CableError, medium: Medium): string =>
+  (medium === 'water' ? HOSE_ERROR_TEXT[err] : undefined) ?? CABLE_ERROR_TEXT[err];
+
 export const CABLE_ERROR_TEXT: Record<CableError, string> = {
   'same-node': 'Start und Ziel sind dasselbe Objekt',
   'two-feeds': 'Zwei Steckdosen lassen sich nicht verbinden',

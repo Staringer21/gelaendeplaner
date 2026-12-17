@@ -7,23 +7,25 @@ export function CableChoiceCard() {
   const last = useCableChoice((s) => s.last);
   if (!pending) return null;
   const parallelOk = pending.plan.parallel.ok;
+  const hose = pending.plan.medium === 'water';
+  const cable = hose ? 'Schlauch' : 'Kabel';
   const preselected: LineChoice = last === 'parallel' && parallelOk ? 'parallel' : 'distributor';
 
   const choose = (choice: LineChoice) => {
     if (!useCableChoice.getState().choose(choice)) {
-      showNotice({ kind: 'error', text: 'Das Kabel konnte nicht angeschlossen werden.' });
+      showNotice({ kind: 'error', text: `${hose ? 'Der Schlauch' : 'Das Kabel'} konnte nicht angeschlossen werden.` });
     }
   };
 
   return (
-    <div className="suggestion" role="group" aria-label="Kabel an Leitung anschließen" data-testid="cable-choice">
-      <span>Das Kabel endet auf einer Leitung.</span>
+    <div className="suggestion" role="group" aria-label={`${cable} an Leitung anschließen`} data-testid="cable-choice">
+      <span>{hose ? 'Der Schlauch' : 'Das Kabel'} endet auf einer Leitung.</span>
       <button
         type="button"
         className={preselected === 'distributor' ? 'primary' : undefined}
         autoFocus={preselected === 'distributor'}
         onClick={() => choose('distributor')}
-        title="Leitung an diesem Punkt teilen und einen Kabelverteiler einfügen"
+        title={`Leitung an diesem Punkt teilen und einen ${hose ? 'Wasserverteiler' : 'Kabelverteiler'} einfügen`}
       >
         Verteiler setzen
       </button>
@@ -35,7 +37,7 @@ export function CableChoiceCard() {
         onClick={() => choose('parallel')}
         title={
           parallelOk
-            ? 'Neues Kabel an der Leitung entlang bis zu einem freien Anschluss führen'
+            ? `${hose ? 'Neuen Schlauch' : 'Neues Kabel'} an der Leitung entlang bis zu einem freien Anschluss führen`
             : 'Kein passender freier Anschluss an der Leitung entlang: bitte Verteiler setzen'
         }
       >

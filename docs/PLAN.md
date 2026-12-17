@@ -416,6 +416,14 @@ P_{max} = \sqrt{3} \cdot 400\,\mathrm{V} \cdot I \quad\Rightarrow\quad 16\,\math
 
 **Wasser** nutzt dieselben Objekte und Regeln mit `medium: 'water'`: Zapfstelle als Quelle mit Anschlüssen, Verteiler, Verbraucher wie Spüle oder Ausschank, Schläuche statt Kabel. Kupplungstypen und Abwasser werden nicht abgebildet; ausgewertet werden Schlauchlängen und Verteiler.
 
+**Umsetzung Wasser** (Festlegung Etappe 6):
+
+- Eigener Reiter „Wasser“ mit Zapfstelle (Standard 2 Anschlüsse), Wasserverteiler (Standard 2 Abgänge), Verbraucher (nur Name) und „Schlauch ziehen“. Anschlüsse haben keine Stärke; keine Last, keine Stecker, keine Adapter.
+- „Verteiler setzen“ auf einem Schlauch fügt ein Y-Stück mit zwei Abgängen ein (Rest der Leitung + neuer Schlauch); „Parallel führen“ wie beim Strom.
+- Schlauchlänge wie beim Kabel: exakt, auf 0,5 m aufgerundet, keine Lagerlängen. Die Schlauchliste zeigt jeden Schlauch, die Summe und die Wasserverteiler.
+- Strom- und Wasserwerkzeuge treffen nur Objekte ihres eigenen Netzes; Kabel und Schläuche verbinden sich nie.
+- Foodtrucks bringen keinen Wasser-Verbraucher mit. Ein Verbraucher (Strom oder Wasser), der in einem Zelt oder auf einem Stellplatz gesetzt wird, gehört dazu und wandert mit; „Gehört zu“ im Eigenschafts-Panel ändert oder löst die Zuordnung. Stände und Stellplätze zeigen ihre Verbraucher in den Eigenschaften.
+
 ## Bauzäune
 
 Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie live auf eine ganze Zahl von 3,5-m-Elementen ein. Weil zwei Elemente in einem Fuß nicht dichter zusammenrücken können, liegen sie im Raster von 3,55 m (5 cm Spiel); das letzte Element eines Abschnitts zählt 3,50 m. Ein Abschnitt mit n Elementen ist also `(n − 1) · 3,55 + 3,50` m lang. An Knicken steckt das Spiel im gemeinsamen Fuß. Füße (mit Gewicht, in der App nur „Fuß“) werden nicht gezeichnet, aber mitgezählt. Bewegliche Elemente bekommen eine sichtbare Rolle an einem Ende.

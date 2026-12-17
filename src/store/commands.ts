@@ -10,7 +10,7 @@ import {
   makeOutlets,
   normalizeNetwork,
   setOutletCounts,
-  standAt,
+  ownerAt,
 } from '../domain/network/editing';
 import { buildNetworkIndex } from '../domain/network/graph';
 import { isColor, nextStandColor } from '../domain/stands/colors';
@@ -99,8 +99,8 @@ export function deleteSelection(footprintIds: string[], fenceRunIds: string[], n
         : 'Zaun löschen'
       : n === segmentIds.length
         ? segmentIds.length === 1
-          ? 'Kabel löschen'
-          : 'Kabel löschen'
+          ? 'Leitung löschen'
+          : 'Leitungen löschen'
         : n === 1
           ? 'Objekt löschen'
           : `${n} Objekte löschen`;
@@ -447,8 +447,8 @@ export function addConsumer(position: Vec2, draft: ConsumerDraft, medium: Medium
       ...(medium === 'power' ? { plug: draft.plug ?? 16 } : {}),
       ...(draft.demandKw !== undefined ? { demandKw: draft.demandKw } : {}),
     });
-    const standId = standAt(d, position);
-    if (standId) assignConsumer(d, id, standId);
+    const ownerId = ownerAt(d, position);
+    if (ownerId) assignConsumer(d, id, ownerId);
   });
   return id;
 }
@@ -480,13 +480,14 @@ export function setNetworkGeometry(g: NetworkGeometry, label = 'Verschieben'): v
 export function connectCable(plan: DirectPlan | LinePlan, choice?: 'distributor' | 'parallel'): string | null {
   const id = newId();
   let ok = false;
+  const word = plan.medium === 'water' ? 'Schlauch' : 'Kabel';
   if (plan.kind === 'direct') {
-    execute('Kabel ziehen', (d) => {
+    execute(`${word} ziehen`, (d) => {
       applyDirect(d, plan, id);
       ok = true;
     });
   } else if (choice === 'parallel') {
-    execute('Kabel parallel führen', (d) => {
+    execute(`${word} parallel führen`, (d) => {
       ok = applyParallel(d, plan, id);
     });
   } else {
@@ -522,9 +523,9 @@ export function setConsumer(nodeId: string, patch: { demandKw?: number | null; p
   });
 }
 
-/** Assigns a consumer to a stand (moves with it) or frees it. */
-export function setConsumerStand(nodeId: string, standId: string | null): void {
-  execute(standId ? 'Stand zuordnen' : 'Standzuordnung lösen', (d) => assignConsumer(d, nodeId, standId));
+/** Assigns a consumer to a stand or pitch (moves with it) or frees it. */
+export function setConsumerOwner(nodeId: string, ownerId: string | null): void {
+  execute(ownerId ? 'Verbraucher zuordnen' : 'Zuordnung lösen', (d) => assignConsumer(d, nodeId, ownerId));
 }
 
 /** Number of 32 A and 16 A outlets; false if a used outlet would have to go. */
@@ -551,7 +552,7 @@ export function setDistributorInput(nodeId: string, rating: CeeRating): void {
 
 /** Removes all own vertices (straight line); a parallel cable keeps following. */
 export function straightenCable(segmentId: string): void {
-  execute('Kabel gerade ziehen', (d) => {
+  execute('Leitung gerade ziehen', (d) => {
     const s = d.segments.find((x) => x.id === segmentId);
     if (s) s.vertices = [];
   });

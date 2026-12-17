@@ -164,7 +164,7 @@ export function renderNetwork(source: VectorSource, project: Project, o: Network
         ? color
         : o.medium === 'power'
           ? utilizationColor(nodeUtilization(project, n.id))
-          : '#ffffff';
+          : '#bbdefb';
     const f = new Feature(new Point(at));
     f.setStyle(
       nodeStyle(n.type, n.medium, o.faded.has(n.id) ? 'rgba(200,200,200,0.6)' : fill, {

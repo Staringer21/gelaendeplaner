@@ -1,4 +1,4 @@
-import type { CeeRating, Vec2 } from '../../domain/types';
+import type { CeeRating, Medium, Vec2 } from '../../domain/types';
 import { addConsumer, addDistributor, addSource } from '../../store/commands';
 import { useSelection } from '../../store/selection';
 import { emptyPreview, type Preview, type Tool, type ToolEnv, type ToolKey, type ToolPointer } from './types';
@@ -9,10 +9,9 @@ export type NodeDraft =
   | { type: 'distributor'; inputRating: CeeRating; count32: number; count16: number }
   | { type: 'consumer'; name: string; demandKw?: number; plug: CeeRating };
 
-const NAMES: Record<NodeDraft['type'], string> = {
-  source: 'Steckdose',
-  distributor: 'Kabelverteiler',
-  consumer: 'Verbraucher',
+const NAMES: Record<Medium, Record<NodeDraft['type'], string>> = {
+  power: { source: 'Steckdose', distributor: 'Kabelverteiler', consumer: 'Verbraucher' },
+  water: { source: 'Zapfstelle', distributor: 'Wasserverteiler', consumer: 'Wasser-Verbraucher' },
 };
 
 /**
@@ -23,19 +22,21 @@ const NAMES: Record<NodeDraft['type'], string> = {
 export class NodeTool implements Tool {
   readonly name = 'node';
   readonly kind: NodeDraft['type'];
+  readonly medium: Medium;
   private readonly read: () => NodeDraft;
   private pointer: Vec2 | null = null;
   private readonly env: ToolEnv;
 
-  constructor(env: ToolEnv, kind: NodeDraft['type'], read: () => NodeDraft) {
+  constructor(env: ToolEnv, kind: NodeDraft['type'], read: () => NodeDraft, medium: Medium = 'power') {
     this.env = env;
     this.kind = kind;
     this.read = read;
+    this.medium = medium;
   }
 
   hint() {
-    const tip = this.kind === 'consumer' ? ' · in einem Zelt gesetzt gehört er zum Stand' : '';
-    return `Klick setzt „${NAMES[this.kind]}“${tip} · Esc beendet`;
+    const tip = this.kind === 'consumer' ? ' · in einem Zelt oder auf einem Stellplatz gesetzt gehört er dazu' : '';
+    return `Klick setzt „${NAMES[this.medium][this.kind]}“${tip} · Esc beendet`;
   }
 
   cursor() {
@@ -58,10 +59,10 @@ export class NodeTool implements Tool {
     const at = e.coordinate;
     const id =
       d.type === 'source'
-        ? addSource(at, d.count32, d.count16)
+        ? addSource(at, d.count32, d.count16, this.medium)
         : d.type === 'distributor'
-          ? addDistributor(at, d.inputRating, d.count32, d.count16)
-          : addConsumer(at, { name: d.name, plug: d.plug, ...(d.demandKw !== undefined ? { demandKw: d.demandKw } : {}) });
+          ? addDistributor(at, d.inputRating, d.count32, d.count16, this.medium)
+          : addConsumer(at, { name: d.name, plug: d.plug, ...(d.demandKw !== undefined ? { demandKw: d.demandKw } : {}) }, this.medium);
     useSelection.getState().set([{ type: 'node', id }]);
     this.env.render();
   }

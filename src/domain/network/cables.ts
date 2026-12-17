@@ -210,8 +210,8 @@ export interface DistributorIds {
 
 /**
  * "Verteiler setzen": splits the cable at the point, inserts a distributor (input = cable type)
- * with three outlets (cable type for the old line, the new target's plug, one spare 16 A) and
- * connects the new target. Cables following the split cable keep following it.
+ * with three outlets (cable type for the old line, the new target's plug, one spare 16 A; water:
+ * two outlets) and connects the new target. Cables following the split cable keep following it.
  */
 export function applyDistributor(d: Project, plan: LinePlan, ids: DistributorIds): boolean {
   const before = buildNetworkIndex(d);
@@ -237,11 +237,14 @@ export function applyDistributor(d: Project, plan: LinePlan, ids: DistributorIds
     type: 'distributor',
     position: point,
     ...(power && rating ? { inputRating: rating } : {}),
-    outlets: [
-      { id: ids.outlets[0], ...(power ? { rating: rating ?? 16 } : {}) },
-      { id: ids.outlets[1], ...(power ? { rating: need ?? 16 } : {}) },
-      { id: ids.outlets[2], ...(power ? { rating: 16 as CeeRating } : {}) },
-    ],
+    // Water: a Y piece with two outlets (PLAN, stage 6).
+    outlets: power
+      ? [
+          { id: ids.outlets[0], rating: rating ?? 16 },
+          { id: ids.outlets[1], rating: need ?? 16 },
+          { id: ids.outlets[2], rating: 16 as CeeRating },
+        ]
+      : [{ id: ids.outlets[0] }, { id: ids.outlets[1] }],
   };
   d.nodes.push(distributor);
   const oldTo = seg.to.nodeId;

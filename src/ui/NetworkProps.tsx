@@ -1,5 +1,6 @@
-import { consumerStandId } from '../domain/network/editing';
-import { standPower } from '../domain/network/report';
+import { consumerOwnerId } from '../domain/network/editing';
+import { ownerConsumers } from '../domain/network/report';
+import { containsPoint, footprintShape } from '../domain/footprints/shapes';
 import {
   cableLength,
   distributorUtilization,
@@ -18,7 +19,7 @@ import {
   deleteSelection,
   detachParallel,
   setConsumer,
-  setConsumerStand,
+  setConsumerOwner,
   setDistributorInput,
   setNodeName,
   setOutlets,
@@ -26,7 +27,7 @@ import {
 } from '../store/commands';
 import { useSelection } from '../store/selection';
 import { CommitInput } from './CommitInput';
-import { formatDecimal, formatPercent, nodeName, parseDecimal, standName } from './names';
+import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standName } from './names';
 import { showNotice } from './notices';
 
 export const RATINGS: CeeRating[] = [16, 32];
@@ -74,17 +75,24 @@ function FeedPath({ project, nodeId }: { project: Project; nodeId: string }) {
 }
 
 function OutletCounts({ node }: { node: Extract<NetworkNode, { type: 'source' | 'distributor' }> }) {
+  const water = node.medium === 'water';
   const c32 = node.outlets.filter((o) => o.rating === 32).length;
-  const c16 = node.outlets.filter((o) => o.rating === 16).length;
+  const c16 = water ? node.outlets.length : node.outlets.filter((o) => o.rating === 16).length;
   const commit = (which: 32 | 16) => (t: string) => {
     const v = Number(t.trim());
     if (!Number.isInteger(v) || v < 0 || v > 24) return false;
     const ok = which === 32 ? setOutlets(node.id, v, c16) : setOutlets(node.id, c32, v);
     if (!ok) {
-      showNotice({ kind: 'error', text: 'Belegte Anschlüsse lassen sich nicht entfernen. Erst das Kabel lösen.' });
+      showNotice({
+        kind: 'error',
+        text: `Belegte Anschlüsse lassen sich nicht entfernen. Erst ${water ? 'den Schlauch' : 'das Kabel'} lösen.`,
+      });
       return false;
     }
   };
+  if (water) {
+    return <CommitInput key={`w${c16}`} label="Anzahl Anschlüsse" inputMode="decimal" value={String(c16)} onCommit={commit(16)} />;
+  }
   return (
     <span className="size-inputs">
       <CommitInput key={`a${c32}`} label="Anzahl Anschlüsse 32 A" inputMode="decimal" value={String(c32)} onCommit={commit(32)} />
@@ -106,7 +114,7 @@ function OutletTable({ project, nodeId }: { project: Project; nodeId: string }) 
               {i + 1}. {l.outlet.rating ? `${l.outlet.rating} A` : 'Anschluss'}
             </td>
             <td>{l.segment ? <NodeLink project={project} id={l.segment.to.nodeId} /> : <span className="muted">frei</span>}</td>
-            <td>{l.segment && <LoadText loadKw={l.loadKw} utilization={l.utilization} />}</td>
+            {l.outlet.rating && <td>{l.segment && <LoadText loadKw={l.loadKw} utilization={l.utilization} />}</td>}
           </tr>
         ))}
       </tbody>
@@ -124,12 +132,20 @@ export function NodeProps({ project, node }: { project: Project; node: NetworkNo
       <h4 data-testid="props-title">{nodeName(project, node)}</h4>
       <dl className="props">
         <dt>Art</dt>
-        <dd>{node.type === 'source' ? 'Steckdose / Stromverteiler' : 'Kabelverteiler'}</dd>
+        <dd>
+          {node.medium === 'water'
+            ? node.type === 'source'
+              ? 'Zapfstelle'
+              : 'Wasserverteiler'
+            : node.type === 'source'
+              ? 'Steckdose / Stromverteiler'
+              : 'Kabelverteiler'}
+        </dd>
         <dt>Name</dt>
         <dd>
           <CommitInput key={node.name ?? ''} label="Name" value={node.name ?? ''} placeholder={nodeName(project, node)} onCommit={(t) => setNodeName(node.id, t)} />
         </dd>
-        {node.type === 'distributor' && (
+        {node.type === 'distributor' && node.medium === 'power' && (
           <>
             <dt>Eingang</dt>
             <dd>
@@ -147,6 +163,10 @@ export function NodeProps({ project, node }: { project: Project; node: NetworkNo
                 </>
               )}
             </dd>
+          </>
+        )}
+        {node.type === 'distributor' && (
+          <>
             <dt>Zuleitung</dt>
             <dd>
               <FeedPath project={project} nodeId={node.id} />
@@ -198,15 +218,47 @@ function PlugSelect({ node }: { node: ConsumerNode }) {
   );
 }
 
+/** Stands and pitches a consumer can belong to: all named stands, pitches under it or its own. */
+function OwnerSelect({ project, node }: { project: Project; node: ConsumerNode }) {
+  const ownerId = consumerOwnerId(project, node);
+  const stands = project.stands.filter((s) => s.kind === 'stand' && (s.name || s.id === ownerId));
+  const at = networkIndex(project).positions.get(node.id);
+  const pitches = project.footprints.filter(
+    (f) => f.kind === 'pitch' && !f.standId && (f.id === ownerId || (at && containsPoint(footprintShape(project, f), at))),
+  );
+  return (
+    <select aria-label="Gehört zu" value={ownerId ?? ''} onChange={(e) => setConsumerOwner(node.id, e.target.value || null)}>
+      <option value="">nichts (frei)</option>
+      {stands.length > 0 && (
+        <optgroup label="Stände">
+          {stands.map((s) => (
+            <option key={s.id} value={s.id}>
+              {standName(s)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {pitches.length > 0 && (
+        <optgroup label="Stellplätze">
+          {pitches.map((f) => (
+            <option key={f.id} value={f.id}>
+              {footprintName(project, f)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </select>
+  );
+}
+
 function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode }) {
-  const standId = consumerStandId(project, node);
-  const named = project.stands.filter((s) => s.kind === 'stand');
+  const power = node.medium === 'power';
   return (
     <>
       <h4 data-testid="props-title">{nodeName(project, node)}</h4>
       <dl className="props">
         <dt>Art</dt>
-        <dd>{node.foodTruck ? 'Foodtruck-Anschluss' : 'Verbraucher'}</dd>
+        <dd>{node.foodTruck ? 'Foodtruck-Anschluss' : power ? 'Verbraucher' : 'Wasser-Verbraucher'}</dd>
         {!node.foodTruck && (
           <>
             <dt>Name</dt>
@@ -215,14 +267,18 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
             </dd>
           </>
         )}
-        <dt>Leistung (kW)</dt>
-        <dd>
-          <DemandInput node={node} />
-        </dd>
-        <dt>Stecker</dt>
-        <dd>
-          <PlugSelect node={node} />
-        </dd>
+        {power && (
+          <>
+            <dt>Leistung (kW)</dt>
+            <dd>
+              <DemandInput node={node} />
+            </dd>
+            <dt>Stecker</dt>
+            <dd>
+              <PlugSelect node={node} />
+            </dd>
+          </>
+        )}
         {node.foodTruck ? (
           <>
             <dt>Strom</dt>
@@ -232,16 +288,9 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
           </>
         ) : (
           <>
-            <dt>Stand</dt>
+            <dt>Gehört zu</dt>
             <dd>
-              <select aria-label="Stand" value={standId ?? ''} onChange={(e) => setConsumerStand(node.id, e.target.value || null)}>
-                <option value="">keiner (frei)</option>
-                {named.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {standName(s)}
-                  </option>
-                ))}
-              </select>
+              <OwnerSelect project={project} node={node} />
             </dd>
           </>
         )}
@@ -354,16 +403,26 @@ export function SegmentProps({ project, seg }: { project: Project; seg: NetworkS
   );
 }
 
-/** "Strom" row in the stand properties: assigned consumers and their total demand. */
-export function StandPowerRow({ project, standId }: { project: Project; standId: string }) {
-  const { count, kw: total } = standPower(project, standId);
-  if (count === 0) return null;
+/** "Strom" and "Wasser" rows in the properties of a stand or pitch: its consumers. */
+export function OwnerNetworkRows({ project, ownerId }: { project: Project; ownerId: string }) {
+  const power = ownerConsumers(project, ownerId, 'power');
+  const water = ownerConsumers(project, ownerId, 'water');
   return (
     <>
-      <dt>Strom</dt>
-      <dd data-testid="stand-power">
-        {count} Verbraucher · {kw(total)}
-      </dd>
+      {power.count > 0 && (
+        <>
+          <dt>Strom</dt>
+          <dd data-testid="owner-power">
+            {power.count} Verbraucher · {kw(power.kw)}
+          </dd>
+        </>
+      )}
+      {water.count > 0 && (
+        <>
+          <dt>Wasser</dt>
+          <dd data-testid="owner-water">{water.count} Verbraucher</dd>
+        </>
+      )}
     </>
   );
 }

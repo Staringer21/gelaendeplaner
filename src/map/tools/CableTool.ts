@@ -2,12 +2,12 @@ import { NETWORK } from '../../domain/config';
 import { checkStart, planCable, type CableEnd, type CablePlan } from '../../domain/network/cables';
 import { cableLength, networkIndex, polylineLength } from '../../domain/network/graph';
 import { hitNetwork, type NetworkHit } from '../../domain/network/hit';
-import type { Project, Vec2 } from '../../domain/types';
+import type { Medium, Project, Vec2 } from '../../domain/types';
 import { useCableChoice } from '../../store/cableChoice';
 import { connectCable } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import { useSelection } from '../../store/selection';
-import { CABLE_ERROR_TEXT, formatDecimal } from '../../ui/names';
+import { cableErrorText, formatDecimal } from '../../ui/names';
 import { emptyPreview, type Preview, type Tool, type ToolEnv, type ToolKey, type ToolPointer } from './types';
 
 type State =
@@ -22,8 +22,14 @@ const toEnd = (h: NetworkHit): CableEnd =>
 const endPoint = (p: Project, end: CableEnd): Vec2 | undefined =>
   end.kind === 'line' ? end.point : networkIndex(p).positions.get(end.nodeId);
 
+const WORDS = {
+  power: { cable: 'Kabel', a: 'ein Kabel', feed: 'Steckdose', feedDat: 'einer Steckdose' },
+  water: { cable: 'Schlauch', a: 'einen Schlauch', feed: 'Zapfstelle', feedDat: 'einer Zapfstelle' },
+} as const;
+
 /**
- * Draws a cable (PLAN, "Zeichenregeln des Kabelwerkzeugs").
+ * Draws a cable or, for water, a hose (PLAN, "Zeichenregeln des Kabelwerkzeugs"); only objects of
+ * its own medium are hit.
  * idle --click on outlet block, consumer, distributor or cable--> drawing
  * drawing --click on free map--> drawing (+ vertex) --Backspace--> (− vertex)
  * drawing --click on a fitting end--> idle (cable added) or choice "Verteiler / Parallel"
@@ -31,16 +37,18 @@ const endPoint = (p: Project, end: CableEnd): Vec2 | undefined =>
  */
 export class CableTool implements Tool {
   readonly name = 'cable';
+  readonly medium: Medium;
   private state: State = { kind: 'idle' };
   private pointer: ToolPointer | null = null;
   private readonly env: ToolEnv;
 
-  constructor(env: ToolEnv) {
+  constructor(env: ToolEnv, medium: Medium = 'power') {
     this.env = env;
+    this.medium = medium;
   }
 
   private hit(p: Project, e: ToolPointer) {
-    return hitNetwork(p, e.coordinate, NETWORK.hitPx * e.resolution);
+    return hitNetwork(p, e.coordinate, NETWORK.hitPx * e.resolution, new Set(), this.medium);
   }
 
   /** Plan for ending at the pointer, if the pointer is on something. */
@@ -56,8 +64,9 @@ export class CableTool implements Tool {
   hint() {
     const s = this.state;
     if (s.message) return s.message;
-    if (useCableChoice.getState().pending) return 'Kabel endet auf einer Leitung: Verteiler setzen oder parallel führen?';
-    if (s.kind === 'idle') return 'Klick auf Steckdose, Verteiler, Verbraucher oder Leitung beginnt ein Kabel · Esc beendet';
+    const w = WORDS[this.medium];
+    if (useCableChoice.getState().pending) return `${w.cable} endet auf einer Leitung: Verteiler setzen oder parallel führen?`;
+    if (s.kind === 'idle') return `Klick auf ${w.feed}, Verteiler, Verbraucher oder Leitung beginnt ${w.a} · Esc beendet`;
     return 'Klick auf freie Fläche setzt einen Stützpunkt · Klick auf das Ziel schließt an · Rücktaste nimmt den letzten Punkt zurück · Esc bricht ab';
   }
 
@@ -85,12 +94,13 @@ export class CableTool implements Tool {
     if (s.kind === 'idle') {
       const h = this.hit(p, e);
       if (!h) {
-        this.state = { kind: 'idle', message: 'Ein Kabel beginnt an einer Steckdose, einem Verteiler, einem Verbraucher oder einer Leitung' };
+        const w = WORDS[this.medium];
+        this.state = { kind: 'idle', message: `${w.cable} beginnt an ${w.feedDat}, einem Verteiler, einem Verbraucher oder einer Leitung` };
       } else {
         const start = toEnd(h);
         const err = checkStart(p, start);
         this.state = err
-          ? { kind: 'idle', message: CABLE_ERROR_TEXT[err] }
+          ? { kind: 'idle', message: cableErrorText(err, this.medium) }
           : { kind: 'drawing', start, startAt: endPoint(p, start) ?? e.coordinate, vertices: [] };
       }
       this.env.render();
@@ -104,7 +114,7 @@ export class CableTool implements Tool {
       return;
     }
     if (!target.plan.ok) {
-      s.message = CABLE_ERROR_TEXT[target.plan.reason];
+      s.message = cableErrorText(target.plan.reason, this.medium);
       this.env.render();
       return;
     }
@@ -179,7 +189,7 @@ export class CableTool implements Tool {
     pv.points.push({ at: s.startAt });
     if (endAt && target) pv.points.push({ at: endAt, active: !error });
     if (endAt) {
-      const text = error && target && !target.plan.ok ? CABLE_ERROR_TEXT[target.plan.reason] : `${formatDecimal(cableLength(polylineLength(points)), 1)} m`;
+      const text = error && target && !target.plan.ok ? cableErrorText(target.plan.reason, this.medium) : `${formatDecimal(cableLength(polylineLength(points)), 1)} m`;
       pv.texts.push({ at: endAt, text });
     }
     return pv;

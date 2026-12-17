@@ -97,21 +97,25 @@ function standFootprintAt(project: Project, standId: string, at: Vec2): Footprin
   return members.find((f) => containsPoint(footprintShape(project, f), at)) ?? members.find((f) => f.id === stand.referenceFootprintId) ?? members[0];
 }
 
+/** A pitch a consumer can belong to on its own (stands are owners via their tents). */
+const isOwnerPitch = (f: Footprint) => f.kind === 'pitch' && !f.standId;
+
 /**
- * Assigns a consumer to a stand (it then moves with the stand) or makes it free (`null`).
- * Its position on the map stays where it is.
+ * Assigns a consumer to an owner – a stand or a pitch (it then moves with it) – or makes it
+ * free (`null`). Its position on the map stays where it is.
  */
-export function assignConsumer(d: Project, nodeId: string, standId: string | null): void {
+export function assignConsumer(d: Project, nodeId: string, ownerId: string | null): void {
   const n = d.nodes.find((x) => x.id === nodeId);
   if (n?.type !== 'consumer' || n.foodTruck) return;
   const pos = nodePosition(d, n);
   if (!pos) return;
-  if (!standId) {
+  if (!ownerId) {
     delete n.anchor;
     n.position = [pos[0], pos[1]];
     return;
   }
-  const fp = standFootprintAt(d, standId, pos);
+  const pitch = d.footprints.find((f) => f.id === ownerId && isOwnerPitch(f));
+  const fp = pitch ?? standFootprintAt(d, ownerId, pos);
   if (!fp) return;
   n.anchor = { footprintId: fp.id, local: worldToLocal(fp.placement, pos) };
   delete n.position;
@@ -123,12 +127,18 @@ export function consumerStandId(project: Project, n: NetworkNode): string | unde
   return project.footprints.find((f) => f.id === n.anchor!.footprintId)?.standId;
 }
 
-/** The stand whose tent contains the point, for placing a consumer into a stand. */
-export function standAt(project: Project, at: Vec2): string | undefined {
-  for (const f of project.footprints) {
-    if (f.standId && containsPoint(footprintShape(project, f), at)) return f.standId;
-  }
-  return undefined;
+/** Owner of a consumer: its stand, or the pitch it is anchored to. */
+export function consumerOwnerId(project: Project, n: NetworkNode): string | undefined {
+  if (n.type !== 'consumer' || !n.anchor) return undefined;
+  const fp = project.footprints.find((f) => f.id === n.anchor!.footprintId);
+  if (!fp) return undefined;
+  return fp.standId ?? (isOwnerPitch(fp) ? fp.id : undefined);
+}
+
+/** The owner at a point for placing a consumer: a stand (via its tent) before a pitch. */
+export function ownerAt(project: Project, at: Vec2): string | undefined {
+  const under = project.footprints.filter((f) => containsPoint(footprintShape(project, f), at));
+  return under.find((f) => f.standId)?.standId ?? under.find(isOwnerPitch)?.id;
 }
 
 /**

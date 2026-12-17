@@ -11,7 +11,7 @@ import {
   isActiveConsumer,
   type OutletLoad,
 } from './graph';
-import { consumerStandId } from './editing';
+import { consumerOwnerId } from './editing';
 
 export interface CableRow {
   segmentId: string;
@@ -36,7 +36,9 @@ const outletText = (n: Extract<NetworkNode, { type: 'distributor' }>) => {
   const c32 = n.outlets.filter((o) => o.rating === 32).length;
   const c16 = n.outlets.filter((o) => o.rating === 16).length;
   const other = n.outlets.length - c32 - c16;
-  return [c32 ? `${c32}×32 A` : '', c16 ? `${c16}×16 A` : '', other ? `${other}` : ''].filter(Boolean).join(' + ');
+  return [c32 ? `${c32}×32 A` : '', c16 ? `${c16}×16 A` : '', other ? `${other} ${other === 1 ? 'Abgang' : 'Abgänge'}` : '']
+    .filter(Boolean)
+    .join(' + ');
 };
 
 /** Cable list, distributors and adapters of one medium (the "Kabelliste"). */
@@ -127,12 +129,12 @@ export function unconnectedConsumers(project: Project): string[] {
   return project.nodes.filter((n) => n.type === 'consumer' && !n.off && !reachesSource(ix, n.id)).map((n) => n.id);
 }
 
-/** Power consumers assigned to a stand (switched-off ones not counted) and their total demand. */
-export function standPower(project: Project, standId: string): { count: number; kw: number } {
+/** Switched-on consumers of one medium that belong to a stand or pitch, and their total demand. */
+export function ownerConsumers(project: Project, ownerId: string, medium: Medium): { count: number; kw: number } {
   let count = 0;
   let kw = 0;
   for (const n of project.nodes) {
-    if (n.medium !== 'power' || !isActiveConsumer(n) || consumerStandId(project, n) !== standId) continue;
+    if (n.medium !== medium || !isActiveConsumer(n) || consumerOwnerId(project, n) !== ownerId) continue;
     count++;
     kw += n.demandKw ?? 0;
   }

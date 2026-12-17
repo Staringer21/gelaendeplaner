@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { CeeRating } from '../domain/types';
 
-/** Raw inputs of the "Strom" panel; kept outside the component so they survive tab switches. */
+/** Raw inputs of the "Strom" and "Wasser" panels; kept outside the components so they survive tab switches. */
 export interface PowerForm {
   src32: string;
   src16: string;
@@ -11,6 +11,9 @@ export interface PowerForm {
   name: string;
   demand: string;
   plug: CeeRating;
+  waterSrc: string;
+  waterDist: string;
+  waterName: string;
 }
 
 export const usePowerForm = create<PowerForm & { update: (patch: Partial<PowerForm>) => void }>((set) => ({
@@ -22,5 +25,8 @@ export const usePowerForm = create<PowerForm & { update: (patch: Partial<PowerFo
   name: '',
   demand: '',
   plug: 16,
+  waterSrc: '2',
+  waterDist: '2',
+  waterName: '',
   update: (patch) => set(patch),
 }));

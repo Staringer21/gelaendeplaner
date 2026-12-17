@@ -4,7 +4,7 @@ import { projectWith, stand, tent } from '../testUtils';
 import type { CeeRating, ConsumerNode, NetworkNode, NetworkSegment, Project, Vec2 } from '../types';
 import { validateProject } from '../validation';
 import { applyDirect, applyDistributor, applyParallel, checkStart, planCable, type CableEnd, type LinePlan } from './cables';
-import { assignConsumer, deleteNetwork, normalizeNetwork, setOutletCounts } from './editing';
+import { assignConsumer, consumerOwnerId, deleteNetwork, normalizeNetwork, ownerAt, setOutletCounts } from './editing';
 import {
   buildNetworkIndex,
   cableLength,
@@ -16,7 +16,7 @@ import {
   reachesSource,
 } from './graph';
 import { followedLength, hitNetwork } from './hit';
-import { cableSummary, standPower } from './report';
+import { cableSummary, ownerConsumers } from './report';
 
 let ids = 0;
 const newId = () => `n${++ids}`;
@@ -317,7 +317,7 @@ describe('keeping the network consistent', () => {
       d.footprints[0]!.placement.center = [100, 0];
     });
     expect(networkIndex(moved).positions.get('A')).toEqual([101, 0.5]);
-    expect(standPower(moved, 's1')).toEqual({ count: 1, kw: 2 });
+    expect(ownerConsumers(moved, 's1', 'power')).toEqual({ count: 1, kw: 2 });
     const freed = produce(moved, (d) => assignConsumer(d, 'A', null));
     expect(freed.nodes[0]).toMatchObject({ position: [101, 0.5] });
   });
@@ -342,5 +342,71 @@ describe('keeping the network consistent', () => {
       if (r.ok && r.plan.kind === 'direct') applyDirect(d, r.plan, 'c1');
     });
     expect(after.segments).toEqual([cable('c1', 'S', 0, 'A')]);
+  });
+});
+
+describe('water network', () => {
+  const tap = (id: string, at: Vec2, count = 2): NetworkNode => ({
+    id,
+    medium: 'water',
+    type: 'source',
+    position: at,
+    outlets: Array.from({ length: count }, (_, i) => ({ id: `${id}-o${i}` })),
+  });
+  const sink = (id: string, at: Vec2): ConsumerNode => ({ id, medium: 'water', type: 'consumer', name: id, position: at });
+  const hose = (id: string, from: string, outlet: number, to: string, vertices: Vec2[] = []): NetworkSegment => ({
+    ...cable(id, from, outlet, to, vertices),
+    medium: 'water',
+  });
+
+  it('connects taps and consumers with hoses; no loads, plugs or adapters', () => {
+    const p = net([tap('W', [0, 0]), sink('A', [10, 0]), sink('B', [5, 5])]);
+    const r = planCable(p, node('W'), node('A'), []);
+    expect(r).toMatchObject({ ok: true, plan: { kind: 'direct', medium: 'water', feed: { nodeId: 'W', outletId: 'W-o0' } } });
+    const after = produce(p, (d) => {
+      applyDirect(d, (r as { plan: Parameters<typeof applyDirect>[1] }).plan, 'h1');
+    });
+    const codes = validateProject(after).map((i) => i.code);
+    expect(codes).toEqual(['consumer-unconnected']); // only B; no demand or adapter rules for water
+    expect(cableSummary(after, 'water')).toMatchObject({ rows: [{ segmentId: 'h1', length: 10 }], byType: [{ count: 1, length: 10 }] });
+    expect(cableSummary(after, 'power').rows).toEqual([]);
+  });
+
+  it('never connects power and water', () => {
+    const p = net([tap('W', [0, 0]), consumer('A', [10, 0], 1)]);
+    expect(planCable(p, node('W'), node('A'), [])).toEqual({ ok: false, reason: 'medium' });
+  });
+
+  it('a distributor on a hose is a Y piece with two outlets; parallel hoses work too', () => {
+    const p = net([tap('W', [0, 0]), sink('A', [10, 0]), sink('B', [5, 5])], [hose('h1', 'W', 0, 'A')]);
+    const r = planCable(p, node('B'), line(p, 'h1', 5), []);
+    expect(r).toMatchObject({ ok: true, plan: { parallel: { ok: true, feed: { nodeId: 'W', outletId: 'W-o1' }, follows: ['h1'] } } });
+    const split = produce(p, (d) => {
+      applyDistributor(d, (r as { plan: LinePlan }).plan, { distributor: 'D', rest: 'h2', cable: 'h3', outlets: ['D-o0', 'D-o1', 'D-o2'] });
+    });
+    const d = split.nodes.find((n) => n.id === 'D')!;
+    expect(d).toMatchObject({ medium: 'water', type: 'distributor', outlets: [{ id: 'D-o0' }, { id: 'D-o1' }] });
+    expect(d).not.toHaveProperty('inputRating');
+    expect(cableSummary(split, 'water').distributors).toEqual([{ outlets: '2 Abgänge', count: 1 }]);
+    expect(validateProject(split)).toEqual([]);
+  });
+
+  it('hits only the network of the given medium', () => {
+    const p = net([tap('W', [0, 0]), source('S', [0.2, 0], [16])]);
+    expect(hitNetwork(p, [0.1, 0], 1, new Set(), 'water')).toMatchObject({ nodeId: 'W' });
+    expect(hitNetwork(p, [0.1, 0], 1, new Set(), 'power')).toMatchObject({ nodeId: 'S' });
+  });
+
+  it('a consumer placed on a pitch belongs to it and moves with it', () => {
+    const base = projectWith([tent(0, 0, { id: 'p1', kind: 'pitch', catalogId: 'builtin:pitch-foodtruck' })]);
+    const p = net([sink('A', [1, 0.5])], [], base);
+    expect(ownerAt(p, [1, 0.5])).toBe('p1');
+    const assigned = produce(p, (d) => assignConsumer(d, 'A', 'p1'));
+    expect(consumerOwnerId(assigned, assigned.nodes[0]!)).toBe('p1');
+    expect(ownerConsumers(assigned, 'p1', 'water')).toEqual({ count: 1, kw: 0 });
+    const moved = produce(assigned, (d) => {
+      d.footprints[0]!.placement.center = [50, 0];
+    });
+    expect(networkIndex(moved).positions.get('A')).toEqual([51, 0.5]);
   });
 });

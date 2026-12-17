@@ -27,7 +27,7 @@ import {
 import { useProjectStore } from '../store/projectStore';
 import { selectedFenceRunIds, selectedFootprintIds, selectedNodeIds, selectedSegmentIds, useSelection, type Target } from '../store/selection';
 import { MaterialTable } from './FencePanel';
-import { FoodTruckPower, NodeProps, SegmentProps, StandPowerRow } from './NetworkProps';
+import { FoodTruckPower, NodeProps, OwnerNetworkRows, SegmentProps } from './NetworkProps';
 import { CommitInput } from './CommitInput';
 import { formatCoordinate, formatResolution } from './format';
 import { formatDecimal, formatFixed, footprintName, parseDecimal, standName } from './names';
@@ -187,6 +187,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
             <dd>{stand ? standName(stand) : 'keiner'}</dd>
           </>
         )}
+        {fp.kind === 'pitch' && !fp.standId && <OwnerNetworkRows project={project} ownerId={fp.id} />}
       </dl>
       <FoodTruckPower project={project} fp={fp} />
       <div className="props-actions">
@@ -255,7 +256,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
         </dd>
         <dt>Fläche</dt>
         <dd>{formatDecimal(standArea(shapes), 1)} m²</dd>
-        <StandPowerRow project={project} standId={stand.id} />
+        <OwnerNetworkRows project={project} ownerId={stand.id} />
         {reference && (
           <>
             <dt>Drehung (°)</dt>
@@ -370,8 +371,8 @@ function MultiProps({ project }: { project: Project }) {
         })}
         {ids.length > 8 && <li>… und {ids.length - 8} weitere</li>}
         {chains.size > 0 && <li>{chains.size === 1 ? '1 Zaunzug' : `${chains.size} Zaunzüge`}</li>}
-        {nodeIds.length > 0 && <li>{nodeIds.length === 1 ? '1 Stromobjekt' : `${nodeIds.length} Stromobjekte`}</li>}
-        {segmentIds.length > 0 && <li>{segmentIds.length === 1 ? '1 Kabel' : `${segmentIds.length} Kabel`}</li>}
+        {nodeIds.length > 0 && <li>{nodeIds.length === 1 ? '1 Netzobjekt' : `${nodeIds.length} Netzobjekte`}</li>}
+        {segmentIds.length > 0 && <li>{segmentIds.length === 1 ? '1 Leitung' : `${segmentIds.length} Leitungen`}</li>}
       </ul>
       {ids.length > 0 && check.ok && named.length > 1 && (
         <fieldset className="name-choice">

@@ -1,5 +1,5 @@
 import { distance } from '../geometry/vec';
-import type { Project, Vec2 } from '../types';
+import type { Medium, Project, Vec2 } from '../types';
 import { networkIndex, polylineLength, projectOnPolyline } from './graph';
 
 /** Distances closer than this count as the same line (metres). */
@@ -19,13 +19,19 @@ export type NetworkHit =
 
 /**
  * What lies under a point: nodes first (closest within `radius` metres), then cables.
- * `ignore` skips nodes and cables, e.g. the ones being drawn.
+ * `ignore` skips nodes and cables, e.g. the ones being drawn; `medium` limits the hit to one network.
  */
-export function hitNetwork(project: Project, p: Vec2, radius: number, ignore: ReadonlySet<string> = new Set()): NetworkHit | null {
+export function hitNetwork(
+  project: Project,
+  p: Vec2,
+  radius: number,
+  ignore: ReadonlySet<string> = new Set(),
+  medium?: Medium,
+): NetworkHit | null {
   const ix = networkIndex(project);
   let node: { id: string; d: number } | null = null;
   for (const [id, pos] of ix.positions) {
-    if (ignore.has(id)) continue;
+    if (ignore.has(id) || (medium && ix.nodes.get(id)?.medium !== medium)) continue;
     const d = distance(pos, p);
     if (d <= radius * 1.5 && (!node || d < node.d)) node = { id, d };
   }
@@ -34,7 +40,7 @@ export function hitNetwork(project: Project, p: Vec2, radius: number, ignore: Re
   // runs there wins, so the bundle behaves like one line.
   let seg: { id: string; at: number; point: Vec2; d: number; own: boolean } | null = null;
   for (const [id, route] of ix.routes) {
-    if (ignore.has(id) || route.length < 2) continue;
+    if (ignore.has(id) || route.length < 2 || (medium && ix.segments.get(id)?.medium !== medium)) continue;
     const r = projectOnPolyline(route, p);
     if (r.dist > radius) continue;
     const own = r.at >= followedLength(project, id) - BUNDLE_EPS;

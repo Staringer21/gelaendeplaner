@@ -7,6 +7,7 @@ import { FenceTool } from './FenceTool';
 import { NodeTool, type NodeDraft } from './NodeTool';
 import { PlaceTool } from './PlaceTool';
 import { SelectTool } from './SelectTool';
+import type { Medium } from '../../domain/types';
 import type { Tool, ToolEnv } from './types';
 
 export interface ToolState {
@@ -19,8 +20,8 @@ export interface ToolState {
   place: (entryId: string) => void;
   fence: () => void;
   /** Node tool for one kind; `read` gives the panel's current values at each click. */
-  node: (kind: NodeDraft['type'], read: () => NodeDraft) => void;
-  cable: () => void;
+  node: (kind: NodeDraft['type'], read: () => NodeDraft, medium?: Medium) => void;
+  cable: (medium?: Medium) => void;
 }
 
 const env: ToolEnv = {
@@ -45,13 +46,13 @@ export const useTools = create<ToolState>()((set, get) => ({
     get().tool.cancel();
     set((s) => ({ tool: new FenceTool(env), placeEntryId: null, version: s.version + 1 }));
   },
-  node: (kind, read) => {
+  node: (kind, read, medium = 'power') => {
     get().tool.cancel();
-    set((s) => ({ tool: new NodeTool(env, kind, read), placeEntryId: null, version: s.version + 1 }));
+    set((s) => ({ tool: new NodeTool(env, kind, read, medium), placeEntryId: null, version: s.version + 1 }));
   },
-  cable: () => {
+  cable: (medium = 'power') => {
     get().tool.cancel();
-    set((s) => ({ tool: new CableTool(env), placeEntryId: null, version: s.version + 1 }));
+    set((s) => ({ tool: new CableTool(env, medium), placeEntryId: null, version: s.version + 1 }));
   },
 }));
 
