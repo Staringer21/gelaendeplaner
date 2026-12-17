@@ -14,11 +14,14 @@ import { Fill, Stroke, Style, Text } from 'ol/style';
 import 'ol/ol.css';
 import { ITEMS } from '../domain/config';
 import { itemEntryOf } from '../domain/items/catalog';
-import { standFrame, standItems, tentBoxes, type Box } from '../domain/items/frame';
+import { fromStand, standFrame, standItems, tentBoxes, type Box, type StandFrame } from '../domain/items/frame';
 import { itemIssues } from '../domain/validation';
 import type { Project, Vec2 } from '../domain/types';
 import { itemFeatures } from '../map/layers/itemLayer';
+import { createMapLayers } from '../map/layers';
 import { createPreviewLayer, renderPreview } from '../map/layers/previewLayer';
+import { useLayerSettings } from '../map/layerSettings';
+import { getMapProjection } from '../map/projection';
 import { useMapStatus } from '../map/mapStatus';
 import { ToolInteraction } from '../map/tools/ToolInteraction';
 import { useProjectStore } from '../store/projectStore';
@@ -26,7 +29,7 @@ import { formatDecimal } from '../ui/names';
 import { useEditor } from './editorStore';
 import { ItemTool } from './ItemTool';
 
-/** Stand-local metres; no geographic meaning, so no background map. */
+/** Stand-local metres; the aerial image lies underneath in a second, rotated map. */
 const LOCAL = new Projection({ code: 'STAND-LOCAL', units: 'm', extent: [-2000, -2000, 2000, 2000] });
 
 const isTyping = (t: EventTarget | null) =>
@@ -34,8 +37,11 @@ const isTyping = (t: EventTarget | null) =>
 
 const gridFine = new Style({ stroke: new Stroke({ color: 'rgba(0, 0, 0, 0.06)', width: 1 }) });
 const gridMetre = new Style({ stroke: new Stroke({ color: 'rgba(0, 0, 0, 0.16)', width: 1 }) });
+/** Opacity of the background map: a hint of the surroundings, not a distraction. */
+const BACKGROUND_OPACITY = 0.45;
+
 const tentStyle = new Style({
-  fill: new Fill({ color: 'rgba(255, 255, 255, 0.9)' }),
+  fill: new Fill({ color: 'rgba(255, 255, 255, 0.6)' }),
   stroke: new Stroke({ color: '#37474f', width: 2 }),
 });
 const dimLine = new Style({ stroke: new Stroke({ color: '#78909c', width: 1 }) });
@@ -116,12 +122,53 @@ function standBox(project: Project, standId: string): Box | null {
   return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
 }
 
+/**
+ * Background: the base map of the main view (aerial image or OSM), faded and rotated so that the
+ * stand's axes are the screen axes. It follows the editor view; north is shown by an arrow.
+ */
+function createBackground(target: HTMLElement, north: HTMLElement) {
+  const { base } = createMapLayers();
+  for (const layer of Object.values(base)) layer.setOpacity(BACKGROUND_OPACITY);
+  const view = new View({ projection: getMapProjection(), center: [0, 0], resolution: 1 });
+  const map = new OlMap({
+    target,
+    layers: [base.aerial, base.osm],
+    view,
+    interactions: [],
+    controls: defaultControls({ zoom: false, rotate: false, attributionOptions: { collapsible: false } }),
+  });
+  const showBase = () => {
+    const id = useLayerSettings.getState().base;
+    base.aerial.setVisible(id === 'aerial');
+    base.osm.setVisible(id === 'osm');
+  };
+  showBase();
+  const unsubscribe = useLayerSettings.subscribe(showBase);
+  return {
+    /** Puts the background under the editor view: same centre (in the world), scale and axes. */
+    follow(center: Vec2, resolution: number, frame: StandFrame) {
+      view.setCenter(fromStand(frame, center));
+      view.setResolution(resolution);
+      // OpenLayers rotates the view clockwise; the stand frame is counter-clockwise.
+      view.setRotation(frame.placement.rotation);
+      north.style.transform = `rotate(${frame.placement.rotation}rad)`;
+    },
+    dispose() {
+      unsubscribe();
+      map.setTarget(undefined);
+    },
+  };
+}
+
 export function StandEditorMap({ standId }: { standId: string }) {
   const targetRef = useRef<HTMLDivElement>(null);
+  const backgroundRef = useRef<HTMLDivElement>(null);
+  const northRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const target = targetRef.current;
-    if (!target) return;
+    if (!target || !backgroundRef.current || !northRef.current) return;
+    const background = createBackground(backgroundRef.current, northRef.current);
     const tool = new ItemTool(standId);
     useEditor.setState({ hint: () => tool.hint() });
     const grid = new VectorLayer({ source: new VectorSource(), updateWhileInteracting: true, updateWhileAnimating: true });
@@ -149,6 +196,8 @@ export function StandEditorMap({ standId }: { standId: string }) {
         const frame = project && standFrame(project, standId);
         const resolution = view.getResolution() ?? 0.02;
         const extent = view.calculateExtent(map.getSize());
+        const center = view.getCenter();
+        if (project && frame && center) background.follow([center[0]!, center[1]!], resolution, frame);
         grid.getSource()!.clear(true);
         tents.getSource()!.clear(true);
         items.getSource()!.clear(true);
@@ -212,8 +261,17 @@ export function StandEditorMap({ standId }: { standId: string }) {
       target.removeEventListener('pointerleave', onLeave);
       cancelAnimationFrame(frameId);
       map.setTarget(undefined);
+      background.dispose();
     };
   }, [standId]);
 
-  return <div ref={targetRef} className="map editor-map" data-testid="editor-map" tabIndex={0} />;
+  return (
+    <div className="editor-canvas">
+      <div ref={backgroundRef} className="map editor-background" aria-hidden="true" />
+      <div ref={targetRef} className="map editor-map" data-testid="editor-map" tabIndex={0} />
+      <div ref={northRef} className="north-arrow" title="Norden" aria-label="Nordpfeil">
+        <span>N</span>
+      </div>
+    </div>
+  );
 }

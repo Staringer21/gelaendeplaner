@@ -8,7 +8,8 @@ import { elementSegments, footPoints } from '../../domain/fences/geometry';
 import type { FenceJoint } from '../../domain/fences/chains';
 import type { FenceRun, Vec2 } from '../../domain/types';
 import { formatDecimal } from '../../ui/names';
-import { LABEL_MAX_RESOLUTION, SELECTION_COLOR } from './footprintLayer';
+import { visibleAt } from '../displaySettings';
+import { SELECTION_COLOR } from './footprintLayer';
 
 const FENCE_COLOR = '#263238';
 const HALO_COLOR = 'rgba(255, 255, 255, 0.85)';
@@ -24,6 +25,8 @@ export interface FenceDrawOptions {
   faded?: ReadonlySet<string>;
   /** Preview colour instead of the fence colour. */
   color?: string;
+  /** Feet marks across the fence (only when zoomed in far enough). Default: drawn. */
+  ticks?: boolean;
 }
 
 const styleCache = new Map<string, Style | Style[]>();
@@ -110,9 +113,11 @@ export function fenceFeatures(runs: readonly FenceRun[], elementLength: number, 
       features.push(f);
     }
     if (faded) continue;
-    const ticks = new Feature(new MultiPoint(footPoints(run, elementLength)));
-    ticks.setStyle(tickStyle(color, run.direction));
-    features.push(ticks);
+    if (opts.ticks !== false) {
+      const ticks = new Feature(new MultiPoint(footPoints(run, elementLength)));
+      ticks.setStyle(tickStyle(color, run.direction));
+      features.push(ticks);
+    }
     for (const [i, side] of movable) {
       if (i >= run.count) continue;
       const at = side === 'start' ? segments[i]![0] : segments[i]![1];
@@ -132,7 +137,7 @@ export function gapFeatures(gaps: readonly FenceJoint[], labels: boolean): Featu
     const f = new Feature(new LineString([g.point, g.gapTo]));
     const text = `Lücke ${formatDecimal(g.gap, 2)} m`;
     f.setStyle((_feature, resolution) =>
-      labels && resolution <= LABEL_MAX_RESOLUTION
+      labels && visibleAt('labels', resolution)
         ? [gapLine, cached(`gap-label|${text}`, () => labelStyle(text))]
         : gapLine,
     );
@@ -186,8 +191,9 @@ export function renderFences(
   runs: readonly FenceRun[],
   elementLength: number,
   gaps: readonly FenceJoint[],
-  opts: FenceDrawOptions & { labels: boolean },
+  opts: FenceDrawOptions & { labels: boolean; resolution: number },
 ) {
   source.clear(true);
+  opts = { ...opts, ticks: visibleAt('fenceTicks', opts.resolution) };
   source.addFeatures([...fenceFeatures(runs, elementLength, opts), ...gapFeatures(gaps, opts.labels)]);
 }

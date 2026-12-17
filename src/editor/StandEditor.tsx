@@ -29,7 +29,7 @@ export function StandEditor({ standId }: { standId: string }) {
     return () => useEditor.getState().reset();
   }, [standId]);
 
-  if (!stand || !stand.name?.trim() || !standFrame(project, standId)) {
+  if (!stand || stand.kind !== 'stand' || !stand.name?.trim() || !standFrame(project, standId)) {
     return (
       <main className="main editor-missing">
         <p>Diesen Stand gibt es nicht (mehr), oder er hat noch keinen Namen. Nur benannte Stände lassen sich einrichten.</p>

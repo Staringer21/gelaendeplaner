@@ -1,4 +1,4 @@
-import { consumerOwnerId } from '../domain/network/editing';
+import { consumerOwnerId, isOwnerFootprint } from '../domain/network/editing';
 import { ownerConsumers } from '../domain/network/report';
 import { containsPoint, footprintShape } from '../domain/footprints/shapes';
 import {
@@ -27,7 +27,7 @@ import {
 } from '../store/commands';
 import { useSelection } from '../store/selection';
 import { CommitInput } from './CommitInput';
-import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standName } from './names';
+import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standKindName, standName } from './names';
 import { showNotice } from './notices';
 
 export const RATINGS: CeeRating[] = [16, 32];
@@ -218,34 +218,52 @@ export function PlugSelect({ node }: { node: ConsumerNode }) {
   );
 }
 
-/** Stands and pitches a consumer can belong to: all named stands, pitches under it or its own. */
+/** "Stand „Crêpes“", "Bühne „Hauptbühne“" or the name of a pitch / special structure. */
+export function ownerText(project: Project, ownerId: string | undefined): string {
+  const stand = project.stands.find((s) => s.id === ownerId);
+  if (stand) return `${standKindName(stand)} ${standName(stand)}`;
+  const fp = project.footprints.find((f) => f.id === ownerId);
+  return fp ? footprintName(project, fp) : 'nichts';
+}
+
+/**
+ * Owners a consumer can belong to: all named stands and stages, and the pitches, special
+ * structures and loose stage areas under it (or its current owner).
+ */
 function OwnerSelect({ project, node }: { project: Project; node: ConsumerNode }) {
   const ownerId = consumerOwnerId(project, node);
-  const stands = project.stands.filter((s) => s.kind === 'stand' && (s.name || s.id === ownerId));
+  const named = (kind: 'stand' | 'stage') => project.stands.filter((s) => s.kind === kind && (s.name || s.id === ownerId));
   const at = networkIndex(project).positions.get(node.id);
-  const pitches = project.footprints.filter(
-    (f) => f.kind === 'pitch' && !f.standId && (f.id === ownerId || (at && containsPoint(footprintShape(project, f), at))),
-  );
+  const own = (kind: Footprint['kind']) =>
+    project.footprints.filter(
+      (f) => f.kind === kind && isOwnerFootprint(f) && (f.id === ownerId || (at && containsPoint(footprintShape(project, f), at))),
+    );
+  const groups: [string, { id: string; text: string }[]][] = [
+    ['Stände', named('stand').map((s) => ({ id: s.id, text: standName(s) }))],
+    [
+      'Bühnen',
+      [
+        ...named('stage').map((s) => ({ id: s.id, text: standName(s) })),
+        ...own('stage').map((f) => ({ id: f.id, text: footprintName(project, f) })),
+      ],
+    ],
+    ['Stellplätze', own('pitch').map((f) => ({ id: f.id, text: footprintName(project, f) }))],
+    ['Sonderbauten', own('special').map((f) => ({ id: f.id, text: footprintName(project, f) }))],
+  ];
   return (
     <select aria-label="Gehört zu" value={ownerId ?? ''} onChange={(e) => setConsumerOwner(node.id, e.target.value || null)}>
       <option value="">nichts (frei)</option>
-      {stands.length > 0 && (
-        <optgroup label="Stände">
-          {stands.map((s) => (
-            <option key={s.id} value={s.id}>
-              {standName(s)}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      {pitches.length > 0 && (
-        <optgroup label="Stellplätze">
-          {pitches.map((f) => (
-            <option key={f.id} value={f.id}>
-              {footprintName(project, f)}
-            </option>
-          ))}
-        </optgroup>
+      {groups.map(
+        ([label, options]) =>
+          options.length > 0 && (
+            <optgroup key={label} label={label}>
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.text}
+                </option>
+              ))}
+            </optgroup>
+          ),
       )}
     </select>
   );
@@ -291,6 +309,11 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
             <dt>Stand</dt>
             <dd>{standName(project.stands.find((s) => s.id === consumerOwnerId(project, node)))}</dd>
           </>
+        ) : node.fromCatalog ? (
+          <>
+            <dt>Gehört zu</dt>
+            <dd data-testid="consumer-owner">{ownerText(project, consumerOwnerId(project, node))}</dd>
+          </>
         ) : (
           <>
             <dt>Gehört zu</dt>
@@ -303,6 +326,7 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
         <dd>{node.off ? <span className="muted">ausgeschaltet</span> : <FeedPath project={project} nodeId={node.id} />}</dd>
       </dl>
       {node.itemId && <p className="hint">Verschoben und gelöscht wird das Item im Stand-Editor.</p>}
+      {node.fromCatalog && <p className="hint">Kommt aus dem Katalog: wandert mit dem Objekt und wird mit ihm kopiert und gelöscht.</p>}
       {!node.foodTruck && !node.itemId && (
         <div className="props-actions">
           <button type="button" onClick={() => deleteSelection([], [], [node.id], [])}>

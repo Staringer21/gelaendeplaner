@@ -1,5 +1,5 @@
 import { current } from 'immer';
-import { findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry } from '../domain/catalog/footprints';
+import { cleanEntry, findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry, templatePositions } from '../domain/catalog/footprints';
 import { add } from '../domain/geometry/vec';
 import { addRun, applyRunGeometry, copyRuns, deleteRuns, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
 import { applyDirect, applyDistributor, applyParallel, materialize, type DirectPlan, type LinePlan } from '../domain/network/cables';
@@ -66,16 +66,37 @@ export function placeFootprint(entryId: string, placement: Placement): string | 
   const entry = p && findFootprintEntry(p, entryId);
   if (!entry) return null;
   const id = newId();
-  execute(entry.kind === 'tent' ? 'Zelt setzen' : 'Stellplatz setzen', (d) => {
+  execute(`${KIND_NAME[entry.kind]} setzen`, (d) => {
     d.footprints.push({
       id,
       kind: entry.kind,
       catalogId: entry.id,
       placement: { center: [placement.center[0], placement.center[1]], rotation: placement.rotation },
     });
+    const templates = entry.consumers ?? [];
+    const at = templatePositions(entry.width, entry.depth, templates.length);
+    templates.forEach((t, i) => {
+      d.nodes.push({
+        id: newId(),
+        medium: t.medium,
+        type: 'consumer',
+        name: t.name,
+        anchor: { footprintId: id, local: at[i]! },
+        ...(t.medium === 'power' && t.demandKw !== undefined ? { demandKw: t.demandKw } : {}),
+        ...(t.medium === 'power' && t.plug ? { plug: t.plug } : {}),
+        fromCatalog: true,
+      });
+    });
   });
   return id;
 }
+
+const KIND_NAME: Record<FootprintCatalogEntry['kind'], string> = {
+  tent: 'Zelt',
+  pitch: 'Stellplatz',
+  stage: 'Bühnenfläche',
+  special: 'Sonderbau',
+};
 
 /** Sets new placements for several footprints in one step (move, rotate). */
 export function setPlacements(placements: ReadonlyMap<string, Placement>, label = 'Verschieben'): void {
@@ -340,6 +361,18 @@ export function setFenceGeometry(changes: ReadonlyMap<string, RunGeometry>, labe
   });
 }
 
+/** Position lock of a whole fence chain (all its runs). */
+export function setFenceLocked(runIds: readonly string[], locked: boolean): void {
+  const ids = new Set(runIds);
+  execute(locked ? 'Zaun sperren' : 'Zaun entsperren', (d) => {
+    for (const r of d.fences) {
+      if (!ids.has(r.id)) continue;
+      if (locked) r.locked = true;
+      else delete r.locked;
+    }
+  });
+}
+
 /** Puts a wheel on an element (movable element), moves it to the other end, or removes it (null). */
 export function setFenceRoller(runId: string, elementIndex: number, side: FenceSide | null): void {
   execute(side ? 'Element beweglich machen' : 'Rolle entfernen', (d) => {
@@ -355,8 +388,7 @@ export type FootprintEntryDraft = Omit<FootprintCatalogEntry, 'id'>;
 export function addFootprintEntry(entry: FootprintEntryDraft): string {
   const id = newId();
   execute('Katalogeintrag anlegen', (d) => {
-    const { foodTruck, ...rest } = entry;
-    d.catalogs.footprints.push({ ...rest, ...(foodTruck && entry.kind === 'pitch' ? { foodTruck: true } : {}), name: entry.name.trim(), id });
+    d.catalogs.footprints.push({ ...cleanEntry(entry), id });
   });
   return id;
 }
@@ -367,15 +399,10 @@ export function updateFootprintEntry(id: string, entry: FootprintEntryDraft): vo
   const p = project();
   const inUse = p ? footprintsUsingEntry(p, id).length > 0 : false;
   execute('Katalogeintrag ändern', (d) => {
-    const e = d.catalogs.footprints.find((x) => x.id === id);
+    const i = d.catalogs.footprints.findIndex((x) => x.id === id);
+    const e = d.catalogs.footprints[i];
     if (!e) return;
-    e.name = entry.name.trim();
-    e.width = entry.width;
-    e.depth = entry.depth;
-    e.color = entry.color;
-    if (!inUse) e.kind = entry.kind;
-    if (e.kind === 'pitch' && entry.foodTruck) e.foodTruck = true;
-    else delete e.foodTruck;
+    d.catalogs.footprints[i] = { ...cleanEntry({ ...entry, kind: inUse ? e.kind : entry.kind }), id };
   });
 }
 
@@ -664,12 +691,6 @@ export function setItemSize(id: string, size: { width: number; depth: number } |
     if (!item) return;
     if (size) item.size = { width: size.width, depth: size.depth };
     else delete item.size;
-  });
-}
-
-export function setItemMinZoom(resolution: number): void {
-  execute('Item-Anzeige ändern', (d) => {
-    d.settings.itemMinZoomResolution = resolution;
   });
 }
 

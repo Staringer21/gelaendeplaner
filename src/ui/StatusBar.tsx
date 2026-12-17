@@ -1,5 +1,6 @@
 import { scaleDenominator, useMapStatus } from '../map/mapStatus';
 import { useTools } from '../map/tools/toolStore';
+import { useProjectStore } from '../store/projectStore';
 import { useSelection } from '../store/selection';
 import { useRoute } from '../store/route';
 import { useEditor } from '../editor/editorStore';
@@ -8,8 +9,9 @@ import { formatCoordinate, formatResolution, formatScale } from './format';
 export function StatusBar() {
   const pointer = useMapStatus((s) => s.pointer);
   const resolution = useMapStatus((s) => s.resolution);
-  // Re-render on tool and selection changes; the hint depends on both.
+  // Re-render on tool, selection and document changes; the hint depends on them (e.g. locks).
   useTools((s) => s.version);
+  useProjectStore((s) => s.project);
   useSelection((s) => s.targets);
   useSelection((s) => s.multi);
   const standId = useRoute((s) => s.standId);

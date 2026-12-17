@@ -112,6 +112,11 @@ function selectedShapes(p: Project): Shape[] {
 }
 
 /** Runs of all selected fence chains (an element selection counts as its chain for moving). */
+/** Selection contains a locked stand or a locked fence chain: no moving or rotating. */
+function selectionLocked(p: Project): boolean {
+  return hasLockedPosition(p, selectedFootprintIds(p, targets())) || selectedRuns(p, true).some((r) => r.locked);
+}
+
 function selectedRuns(p: Project, withElements = false): FenceRun[] {
   const ids = selectedFenceRunIds(p, targets());
   if (withElements) {
@@ -192,14 +197,18 @@ export class SelectTool implements Tool {
         ? 'Mehrfachauswahl: Klick fügt hinzu oder entfernt · Ziehen auf freier Fläche wählt per Rahmen'
         : 'Klick wählt aus · Umschalt/Strg+Klick oder Umschalt+Ziehen wählt mehrere · Ziehen auf freier Fläche verschiebt die Karte';
     }
+    const pr = project();
+    const locked = !!pr && selectionLocked(pr);
+    if (locked && t.every((x) => x.type === 'fence' || x.type === 'fenceElement')) {
+      return 'Lage gesperrt: Verschieben, Drehen und Ziehen an Enden sind aus · Entf löscht';
+    }
     if (t.every((x) => x.type === 'fence')) {
       return 'Ziehen verschiebt · Enden und Knicke ziehen ändert den Zaun · Klick auf ein Element wählt es · Entf löscht';
     }
     if (t.length === 1 && t[0]!.type === 'fenceElement') return 'Element: Eigenschaften rechts · Entf löscht den Abschnitt';
     if (t.length === 1 && t[0]!.type === 'segment') return 'Leitung: Stützpunkte ziehen · Punkte auf Kanten ziehen fügt Stützpunkte ein · Entf löscht';
     if (t.length === 1 && t[0]!.type === 'node') return 'Ziehen verschiebt · der Weg zur Einspeisung ist hervorgehoben · Entf löscht';
-    const p = project();
-    if (p && hasLockedPosition(p, selectedFootprintIds(p, t))) {
+    if (locked) {
       return 'Position gesperrt: Verschieben und Drehen sind aus · Entf löscht · Strg+D dupliziert';
     }
     return 'Ziehen verschiebt · Griff dreht · R dreht 15° · Entf löscht · Strg+D dupliziert · Doppelklick wählt ein Zelt';
@@ -223,7 +232,7 @@ export class SelectTool implements Tool {
     const shapes = selectedShapes(p);
     const runs = selectedRuns(p);
     if (shapes.length === 0 && runs.length === 0) return null;
-    if (readOnly() || hasLockedPosition(p, shapes.map((s) => s.id))) return null;
+    if (readOnly() || selectionLocked(p)) return null;
     const L = p.settings.fenceElementLength;
     const fencePoints = runs.flatMap((r) => [r.start, runEnd(r, L)]);
     const pivot = shapes.length ? centroidOf(shapes) : centre(fencePoints);
@@ -248,7 +257,7 @@ export class SelectTool implements Tool {
   /** Ends and kinks of the selected fence chains (also of the chain of a selected element). */
   private fenceHandles(p: Project): FenceHandle[] {
     if (readOnly()) return [];
-    const ids = new Set(selectedRuns(p, true).map((r) => r.id));
+    const ids = new Set(selectedRuns(p, true).filter((r) => !r.locked).map((r) => r.id));
     return ids.size ? fenceHandles(p, ids) : [];
   }
 
@@ -367,7 +376,7 @@ export class SelectTool implements Tool {
       netOriginals: networkOriginals(p, targets()),
       netMoved: null,
       lines: [],
-      locked: readOnly() || hasLockedPosition(p, selectedFootprintIds(p, targets())),
+      locked: readOnly() || selectionLocked(p),
       ...(onClick ? { onClick } : {}),
     };
     this.env.render();
@@ -543,7 +552,7 @@ export class SelectTool implements Tool {
     const runs = selectedRuns(p);
     if (shapes.length === 0 && runs.length === 0) return false;
     if (k === 'r' && !e.ctrl) {
-      if (hasLockedPosition(p, ids)) return true;
+      if (selectionLocked(p)) return true;
       const L = p.settings.fenceElementLength;
       const pivot = shapes.length ? centroidOf(shapes) : centre(runs.flatMap((r) => [r.start, runEnd(r, L)]));
       const angle = e.shift ? -ROTATE_STEP : ROTATE_STEP;

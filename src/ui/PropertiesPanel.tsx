@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { entryOf, footprintSize, hasIndividualSize, SIZE_LIMITS } from '../domain/catalog/footprints';
+import { entryOf, footprintSize, hasIndividualSize, isStandKind, SIZE_LIMITS } from '../domain/catalog/footprints';
+import { isOwnerFootprint } from '../domain/network/editing';
 import { chainOf, chainRuns, fenceGaps, type FenceChain } from '../domain/fences/chains';
 import { runLength } from '../domain/fences/geometry';
 import { chainMaterial } from '../domain/fences/material';
@@ -17,6 +18,7 @@ import {
   dissolveStand,
   joinStand,
   renameStand,
+  setFenceLocked,
   setFenceRoller,
   setStandColor,
   setStandLocked,
@@ -32,13 +34,14 @@ import { standFrame, standItems } from '../domain/items/frame';
 import { FoodTruckPower, NodeProps, OwnerNetworkRows, SegmentProps } from './NetworkProps';
 import { CommitInput } from './CommitInput';
 import { formatCoordinate, formatResolution } from './format';
-import { formatDecimal, formatFixed, footprintName, parseDecimal, standName } from './names';
+import { formatDecimal, formatFixed, footprintName, hasFootprintLabel, KIND_LABEL, parseDecimal, standName } from './names';
 
 const JOIN_PROBLEM_TEXT: Record<JoinProblem, string> = {
   empty: 'Nichts ausgewählt.',
-  'not-tent': 'Nur Zelte lassen sich zu einem Stand verbinden, keine Stellplätze.',
-  'not-right-angled': 'Die Zelte stehen nicht rechtwinklig zueinander.',
-  'not-connected': 'Die Zelte berühren sich nicht zu einem zusammenhängenden Verbund.',
+  'not-tent': 'Nur Zelte (zu einem Stand) oder Bühnenflächen (zu einer Bühne) lassen sich verbinden, keine Stellplätze oder Sonderbauten.',
+  mixed: 'Zelte und Bühnenflächen lassen sich nicht miteinander verbinden.',
+  'not-right-angled': 'Die Flächen stehen nicht rechtwinklig zueinander.',
+  'not-connected': 'Die Flächen berühren sich nicht zu einem zusammenhängenden Verbund.',
 };
 
 /** Rotation shown to the user: degrees in [0, 360), one decimal. */
@@ -122,7 +125,7 @@ function ProjectProps({ project }: { project: Project }) {
         </dd>
         <dt>Objekte</dt>
         <dd>
-          {project.footprints.length} Zelte/Stellplätze, {project.stands.length} Stände, {project.fences.length} Zaunabschnitte
+          {project.footprints.length} Flächen (Zelte, Stellplätze, Bühnen, Sonderbauten), {project.stands.length} Stände und Bühnen, {project.fences.length} Zaunabschnitte
         </dd>
         <dt>Datenformat</dt>
         <dd>Version {SCHEMA_VERSION}</dd>
@@ -138,6 +141,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
   const shape = projectShapeIndex(project).byId.get(fp.id)!;
   const stand = project.stands.find((s) => s.id === fp.standId);
   const individual = hasIndividualSize(fp.kind);
+  const labelName = fp.kind === 'pitch' ? 'Betreiber' : 'Bezeichnung';
 
   const commitSize = (which: 'width' | 'depth') => (t: string) => {
     const v = parseDecimal(t);
@@ -150,7 +154,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
       <h4 data-testid="props-title">{entry.name}</h4>
       <dl className="props">
         <dt>Art</dt>
-        <dd>{fp.kind === 'tent' ? 'Zelt' : 'Stellplatz'}</dd>
+        <dd>{KIND_LABEL[fp.kind]}</dd>
         <dt>Maße</dt>
         <dd>
           {individual ? (
@@ -175,32 +179,33 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
         </dd>
         <dt>Mittelpunkt</dt>
         <dd data-testid="props-center">{formatCoordinate(fp.placement.center)}</dd>
-        {fp.kind === 'pitch' && (
+        {hasFootprintLabel(fp.kind) && (
           <>
-            <dt>Betreiber</dt>
+            <dt>{labelName}</dt>
             <dd>
-              <CommitInput key={fp.label ?? ''} label="Betreiber" value={fp.label ?? ''} onCommit={(t) => setFootprintLabel(fp.id, t)} />
+              <CommitInput key={fp.label ?? ''} label={labelName} value={fp.label ?? ''} onCommit={(t) => setFootprintLabel(fp.id, t)} />
             </dd>
           </>
         )}
-        {fp.kind === 'tent' && (
+        {isStandKind(fp.kind) && (
           <>
-            <dt>Stand</dt>
-            <dd>{stand ? standName(stand) : 'keiner'}</dd>
+            <dt>{fp.kind === 'stage' ? 'Bühne' : 'Stand'}</dt>
+            <dd>{stand ? standName(stand) : 'keine'}</dd>
           </>
         )}
-        {fp.kind === 'pitch' && !fp.standId && <OwnerNetworkRows project={project} ownerId={fp.id} />}
+        {isOwnerFootprint(fp) && <OwnerNetworkRows project={project} ownerId={fp.id} />}
       </dl>
       <FoodTruckPower project={project} fp={fp} />
       <div className="props-actions">
         {stand && (
           <button type="button" onClick={() => detachFromStand([fp.id])}>
-            Aus Stand lösen
+            {stand.kind === 'stage' ? 'Aus Bühne lösen' : 'Aus Stand lösen'}
           </button>
         )}
-        {!stand && fp.kind === 'tent' && (
+        {!stand && isStandKind(fp.kind) && (
           <StandNameForm
-            label="Als Stand anlegen"
+            stage={fp.kind === 'stage'}
+            label={fp.kind === 'stage' ? 'Als Bühne anlegen' : 'Als Stand anlegen'}
             onSubmit={(name) => {
               const id = joinStand([fp.id], name);
               if (id) useSelection.getState().set([{ type: 'stand', id }]);
@@ -223,15 +228,16 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
     const fp = project.footprints.find((f) => f.id === id);
     if (fp) counts.set(entryOf(project, fp).name, (counts.get(entryOf(project, fp).name) ?? 0) + 1);
   }
+  const stage = stand.kind === 'stage';
   return (
     <>
-      <h4>Stand</h4>
+      <h4>{stage ? 'Bühne' : 'Stand'}</h4>
       <dl className="props">
         <dt>Name</dt>
         <dd>
           <CommitInput
             key={stand.name ?? ''}
-            label="Standname"
+            label={stage ? 'Bühnenname' : 'Standname'}
             placeholder="Name eingeben"
             value={stand.name ?? ''}
             onCommit={(t) => renameStand(stand.id, t)}
@@ -248,7 +254,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             gesperrt (nicht verschieben/drehen)
           </label>
         </dd>
-        <dt>Zelte</dt>
+        <dt>{stage ? 'Flächen' : 'Zelte'}</dt>
         <dd>
           {[...counts].map(([name, n]) => (
             <div key={name}>
@@ -259,7 +265,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
         <dt>Fläche</dt>
         <dd>{formatDecimal(standArea(shapes), 1)} m²</dd>
         <OwnerNetworkRows project={project} ownerId={stand.id} />
-        <StandItemsRow project={project} standId={stand.id} />
+        {!stage && <StandItemsRow project={project} standId={stand.id} />}
         {reference && (
           <>
             <dt>Drehung (°)</dt>
@@ -269,18 +275,20 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
           </>
         )}
       </dl>
-      <p className="hint">Doppelklick auf ein Zelt wählt nur dieses Zelt.</p>
+      <p className="hint">{stage ? 'Doppelklick auf eine Fläche wählt nur diese Fläche.' : 'Doppelklick auf ein Zelt wählt nur dieses Zelt.'}</p>
       <div className="props-actions">
-        <button
-          type="button"
-          disabled={!stand.name?.trim()}
-          title={stand.name?.trim() ? 'Items wie Biertische im Stand setzen' : 'Erst einen Namen vergeben'}
-          onClick={() => openStandEditor(stand.id)}
-        >
-          Stand einrichten
-        </button>
+        {!stage && (
+          <button
+            type="button"
+            disabled={!stand.name?.trim()}
+            title={stand.name?.trim() ? 'Items wie Biertische im Stand setzen' : 'Erst einen Namen vergeben'}
+            onClick={() => openStandEditor(stand.id)}
+          >
+            Stand einrichten
+          </button>
+        )}
         <button type="button" onClick={() => dissolveStand(stand.id)}>
-          Stand auflösen
+          {stage ? 'Bühne auflösen' : 'Stand auflösen'}
         </button>
         <button type="button" onClick={() => deleteFootprints([...stand.footprintIds])}>
           Löschen
@@ -330,11 +338,13 @@ function StandColorPicker({ stand }: { stand: Stand }) {
 /** Name input that must be filled before a new stand is created. */
 function StandNameForm({
   label,
+  stage,
   disabled,
   title,
   onSubmit,
 }: {
   label: string;
+  stage?: boolean;
   disabled?: boolean;
   title?: string;
   onSubmit: (name: string) => void;
@@ -347,8 +357,8 @@ function StandNameForm({
   return (
     <form className="stand-name-form" onSubmit={submit}>
       <input
-        aria-label="Name des neuen Stands"
-        placeholder="Standname (Pflicht)"
+        aria-label={stage ? 'Name der neuen Bühne' : 'Name des neuen Stands'}
+        placeholder={stage ? 'Bühnenname (Pflicht)' : 'Standname (Pflicht)'}
         value={name}
         disabled={disabled}
         onChange={(e) => setName(e.target.value)}
@@ -373,7 +383,8 @@ function MultiProps({ project }: { project: Project }) {
   const [keepName, setKeepName] = useState<string | null>(null);
   const chosen = keepName && named.some((n) => n.name === keepName) ? keepName : named[0]?.name;
   const merging = check.ok && check.plan.standIds.length > 1;
-  const joinLabel = merging ? 'Stände zusammenführen' : 'Zu Stand verbinden';
+  const stage = check.ok && check.plan.kind === 'stage';
+  const joinLabel = stage ? (merging ? 'Bühnen zusammenführen' : 'Zu Bühne verbinden') : merging ? 'Stände zusammenführen' : 'Zu Stand verbinden';
 
   const join = (name?: string) => {
     const id = joinStand(ids, name);
@@ -408,7 +419,7 @@ function MultiProps({ project }: { project: Project }) {
       <div className="props-actions">
         {ids.length > 0 &&
           (check.ok && named.length === 0 ? (
-            <StandNameForm label={joinLabel} onSubmit={(name) => join(name)} />
+            <StandNameForm label={joinLabel} stage={stage} onSubmit={(name) => join(name)} />
           ) : (
             <button
               type="button"
@@ -433,6 +444,7 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
   const runs = chainRuns(project, chain);
   const members = new Set(chain.runIds);
   const gaps = fenceGaps(project).filter((g) => members.has(g.nextId));
+  const locked = runs.some((r) => r.locked);
   return (
     <>
       <h4>Zaunzug</h4>
@@ -441,6 +453,13 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
         <dd>{runs.length}</dd>
         <dt>Form</dt>
         <dd>{chain.closed ? 'geschlossener Ring' : 'offen'}</dd>
+        <dt>Lage</dt>
+        <dd>
+          <label className="checkbox">
+            <input type="checkbox" checked={locked} onChange={(e) => setFenceLocked(chain.runIds, e.target.checked)} />
+            gesperrt (nicht verschieben/drehen/ändern)
+          </label>
+        </dd>
         {gaps.length > 0 && (
           <>
             <dt>Lücke</dt>
@@ -451,8 +470,9 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
       <h4>Material</h4>
       <MaterialTable material={material} testId="fence-chain-material" />
       <p className="hint">
-        Enden und Knicke ziehen ändert Richtung und Elementzahl (Umschalt: 15°-Schritte). Ein Element anklicken, um es
-        beweglich zu machen.
+        {locked
+          ? 'Die Lage ist gesperrt. Elemente lassen sich weiterhin anklicken und beweglich machen.'
+          : 'Enden und Knicke ziehen ändert Richtung und Elementzahl (Umschalt: 15°-Schritte). Ein Element anklicken, um es beweglich zu machen.'}
       </p>
       <div className="props-actions">
         <button type="button" onClick={() => deleteSelection([], [...chain.runIds])}>

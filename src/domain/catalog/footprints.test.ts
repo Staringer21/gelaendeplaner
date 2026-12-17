@@ -10,7 +10,18 @@ describe('footprint catalog', () => {
       ['Zelt 1,5 × 3', 'tent', 1.5, 3],
       ['Zelt 4 × 8', 'tent', 4, 8],
       ['Stellplatz Foodtruck', 'pitch', 7, 3],
+      ['Bühne 8 × 6', 'stage', 8, 6],
+      ['Bühnenpodest 2 × 1', 'stage', 2, 1],
+      ['Eingangsschleuse', 'special', 4, 2],
+      ['Kühlanhänger', 'special', 6, 2.5],
+      ['Toilettenwagen', 'special', 6, 2.5],
     ]);
+    const stage = BUILTIN_FOOTPRINT_ENTRIES.find((e) => e.id === 'builtin:stage-8x6')!;
+    expect(stage.consumers).toEqual([
+      { name: 'Ton', medium: 'power', demandKw: 11, plug: 32 },
+      { name: 'Licht', medium: 'power', demandKw: 22, plug: 32 },
+    ]);
+    expect(BUILTIN_FOOTPRINT_ENTRIES.every((e) => validateEntry(e).length === 0)).toBe(true);
   });
 
   it('lists own entries after the built-in ones', () => {

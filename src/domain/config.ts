@@ -43,7 +43,6 @@ export const ITEMS = {
 
 export const DEFAULTS = {
   fenceElementLength: 3.5,
-  itemMinZoomResolution: 0.05,
   /** Placeholder start view: Stuttgart, Schlossplatz (EPSG:25832). */
   homeView: { center: [513224, 5402838] as [number, number], resolution: 1 },
 } as const;

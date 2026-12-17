@@ -29,7 +29,7 @@ describe('checkJoin', () => {
   it('accepts touching, right-angled tents', () => {
     const p = projectWith([tent(0, 0, { id: 'a' }), tent(3, 0, { id: 'b', rotation: 90 * DEG })]);
     const r = checkJoin(p, ['a', 'b']);
-    expect(r).toEqual({ ok: true, plan: { footprintIds: ['a', 'b'], standIds: [], named: [] } });
+    expect(r).toEqual({ ok: true, plan: { footprintIds: ['a', 'b'], standIds: [], named: [], kind: 'stand' } });
   });
 
   it('accepts a single tent', () => {
@@ -59,7 +59,7 @@ describe('checkJoin', () => {
     const r = checkJoin(p, ['b', 'c']);
     expect(r).toEqual({
       ok: true,
-      plan: { footprintIds: ['a', 'b', 'c'], standIds: ['s1'], named: [{ id: 's1', name: 'Crêpes' }] },
+      plan: { footprintIds: ['a', 'b', 'c'], standIds: ['s1'], named: [{ id: 's1', name: 'Crêpes' }], kind: 'stand' },
     });
   });
 });

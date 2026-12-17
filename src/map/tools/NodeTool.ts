@@ -35,7 +35,7 @@ export class NodeTool implements Tool {
   }
 
   hint() {
-    const tip = this.kind === 'consumer' ? ' · in einem Zelt oder auf einem Stellplatz gesetzt gehört er dazu' : '';
+    const tip = this.kind === 'consumer' ? ' · in einem Stand, einer Bühne, auf einem Stellplatz oder Sonderbau gesetzt gehört er dazu' : '';
     return `Klick setzt „${NAMES[this.medium][this.kind]}“${tip} · Esc beendet`;
   }
 

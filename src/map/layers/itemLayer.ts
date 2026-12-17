@@ -8,6 +8,7 @@ import { itemEntryOf, itemSize } from '../../domain/items/catalog';
 import { itemWorldPlacement } from '../../domain/items/frame';
 import { rectCorners, localToWorld } from '../../domain/geometry/rect';
 import type { ItemCatalogEntry, Placement, Project, Vec2 } from '../../domain/types';
+import { visibleAt } from '../displaySettings';
 import { SELECTION_COLOR } from './footprintLayer';
 
 const FILL: Record<string, string> = {
@@ -96,16 +97,16 @@ export function itemFeatures(
   return out;
 }
 
-/** Items on the main map, only at or below the project's item resolution (PLAN: ≤ 0,05 m/px). */
+/** Items on the main map, unlabelled and only when zoomed in far enough (device setting). */
 export function renderItems(source: VectorSource, project: Project, resolution: number): void {
   source.clear(true);
-  if (resolution > project.settings.itemMinZoomResolution || project.items.length === 0) return;
+  if (!visibleAt('items', resolution) || project.items.length === 0) return;
   const features: Feature[] = [];
   for (const item of project.items) {
     const placement = itemWorldPlacement(project, item);
     if (!placement) continue;
     const { width, depth } = itemSize(project, item);
-    features.push(...itemFeatures(itemEntryOf(project, item), placement, width, depth, { label: width / resolution > 60 }));
+    features.push(...itemFeatures(itemEntryOf(project, item), placement, width, depth, {}));
   }
   source.addFeatures(features);
 }

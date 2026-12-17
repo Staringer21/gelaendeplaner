@@ -6,7 +6,8 @@ import { materialize } from './cables';
 
 /**
  * Keeps the network consistent with the rest of the document after any change:
- * - consumers anchored to a deleted footprint become free (food-truck consumers go with it),
+ * - consumers anchored to a deleted footprint become free (food-truck and catalog consumers go
+ *   with it),
  * - every food-truck pitch has exactly one automatic CEE 16 A consumer,
  * - cables lose dangling ends, outlets and nodes feed/take at most one cable,
  * - parallel cables whose followed cables are gone keep their old line as own vertices.
@@ -20,7 +21,7 @@ export function normalizeNetwork(d: Project, before: Project, newId: () => strin
   // Anchored consumers whose footprint is gone.
   keep(d, 'nodes', (n) => {
     if (n.type !== 'consumer' || !n.anchor || fps.has(n.anchor.footprintId)) return true;
-    if (n.foodTruck) return false;
+    if (n.foodTruck || n.fromCatalog) return false;
     const pos = old().positions.get(n.id) ?? n.position;
     delete n.anchor;
     if (pos) n.position = [pos[0], pos[1]];
@@ -97,8 +98,11 @@ function standFootprintAt(project: Project, standId: string, at: Vec2): Footprin
   return members.find((f) => containsPoint(footprintShape(project, f), at)) ?? members.find((f) => f.id === stand.referenceFootprintId) ?? members[0];
 }
 
-/** A pitch a consumer can belong to on its own (stands are owners via their tents). */
-const isOwnerPitch = (f: Footprint) => f.kind === 'pitch' && !f.standId;
+/**
+ * A footprint a consumer can belong to on its own: pitches, special structures and loose stage
+ * areas (stands and stages are owners via their areas; loose tents are not owners).
+ */
+export const isOwnerFootprint = (f: Footprint) => f.kind !== 'tent' && !f.standId;
 
 /**
  * Assigns a consumer to an owner – a stand or a pitch (it then moves with it) – or makes it
@@ -106,7 +110,7 @@ const isOwnerPitch = (f: Footprint) => f.kind === 'pitch' && !f.standId;
  */
 export function assignConsumer(d: Project, nodeId: string, ownerId: string | null): void {
   const n = d.nodes.find((x) => x.id === nodeId);
-  if (n?.type !== 'consumer' || n.foodTruck || n.itemId) return;
+  if (n?.type !== 'consumer' || n.foodTruck || n.itemId || n.fromCatalog) return;
   const pos = nodePosition(d, n);
   if (!pos) return;
   if (!ownerId) {
@@ -114,8 +118,8 @@ export function assignConsumer(d: Project, nodeId: string, ownerId: string | nul
     n.position = [pos[0], pos[1]];
     return;
   }
-  const pitch = d.footprints.find((f) => f.id === ownerId && isOwnerPitch(f));
-  const fp = pitch ?? standFootprintAt(d, ownerId, pos);
+  const own = d.footprints.find((f) => f.id === ownerId && isOwnerFootprint(f));
+  const fp = own ?? standFootprintAt(d, ownerId, pos);
   if (!fp) return;
   n.anchor = { footprintId: fp.id, local: worldToLocal(fp.placement, pos) };
   delete n.position;
@@ -127,18 +131,18 @@ export function consumerStandId(project: Project, n: NetworkNode): string | unde
   return project.footprints.find((f) => f.id === n.anchor!.footprintId)?.standId;
 }
 
-/** Owner of a consumer: its stand, or the pitch it is anchored to. */
+/** Owner of a consumer: its stand, or the pitch / special structure / loose stage area it is anchored to. */
 export function consumerOwnerId(project: Project, n: NetworkNode): string | undefined {
   if (n.type !== 'consumer' || !n.anchor) return undefined;
   const fp = project.footprints.find((f) => f.id === n.anchor!.footprintId);
   if (!fp) return undefined;
-  return fp.standId ?? (isOwnerPitch(fp) ? fp.id : undefined);
+  return fp.standId ?? (isOwnerFootprint(fp) ? fp.id : undefined);
 }
 
-/** The owner at a point for placing a consumer: a stand (via its tent) before a pitch. */
+/** The owner at a point for placing a consumer: a stand (via its tent) before another footprint. */
 export function ownerAt(project: Project, at: Vec2): string | undefined {
   const under = project.footprints.filter((f) => containsPoint(footprintShape(project, f), at));
-  return under.find((f) => f.standId)?.standId ?? under.find(isOwnerPitch)?.id;
+  return under.find((f) => f.standId)?.standId ?? under.find(isOwnerFootprint)?.id;
 }
 
 /**

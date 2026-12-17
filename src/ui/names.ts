@@ -6,12 +6,25 @@ import type { Issue } from '../domain/validation';
 
 export const standName = (s: Stand | undefined) => (s?.name?.trim() ? `„${s.name}“` : 'ohne Namen');
 
+export const KIND_LABEL: Record<Footprint['kind'], string> = {
+  tent: 'Zelt',
+  pitch: 'Stellplatz',
+  stage: 'Bühnenfläche',
+  special: 'Sonderbau',
+};
+
+/** "Stand" or "Bühne". */
+export const standKindName = (s: Pick<Stand, 'kind'> | undefined) => (s?.kind === 'stage' ? 'Bühne' : 'Stand');
+
+/** Pitches and special structures carry a free label (operator, designation). */
+export const hasFootprintLabel = (kind: Footprint['kind']) => kind === 'pitch' || kind === 'special';
+
 /** "Zelt 3 × 3", "Stellplatz Foodtruck „Burger Bros“", plus the stand if any. */
 export function footprintName(project: Project, fp: Footprint, withStand = true): string {
-  const base = entryOf(project, fp).name + (fp.kind === 'pitch' && fp.label ? ` „${fp.label}“` : '');
+  const base = entryOf(project, fp).name + (hasFootprintLabel(fp.kind) && fp.label ? ` „${fp.label}“` : '');
   if (!withStand || !fp.standId) return base;
   const stand = project.stands.find((s) => s.id === fp.standId);
-  return `${base} (Stand ${standName(stand)})`;
+  return `${base} (${standKindName(stand)} ${standName(stand)})`;
 }
 
 /** German text for a validation issue. */
@@ -24,11 +37,19 @@ export function issueText(project: Project, issue: Issue): string {
       return `Überlappung: ${a ? footprintName(project, a) : '?'} und ${b ? footprintName(project, b) : '?'}`;
     }
     case 'stand-disconnected':
-      return `Stand ${standName(stand)} hängt nicht mehr zusammen`;
+      return `${standKindName(stand)} ${standName(stand)} hängt nicht mehr zusammen`;
     case 'stand-not-right-angled':
-      return `Stand ${standName(stand)}: Zelte stehen nicht rechtwinklig zueinander`;
-    case 'stand-unnamed':
-      return `Stand ohne Namen (${issue.footprintIds.length} ${issue.footprintIds.length === 1 ? 'Zelt' : 'Zelte'})`;
+      return `${standKindName(stand)} ${standName(stand)}: ${stand?.kind === 'stage' ? 'Flächen' : 'Zelte'} stehen nicht rechtwinklig zueinander`;
+    case 'stand-unnamed': {
+      const n = issue.footprintIds.length;
+      const parts = stand?.kind === 'stage' ? (n === 1 ? 'Fläche' : 'Flächen') : n === 1 ? 'Zelt' : 'Zelte';
+      return `${standKindName(stand)} ohne Namen (${n} ${parts})`;
+    }
+    case 'stage-no-power': {
+      const f = fp(issue.footprintIds[0]);
+      const what = stand ? `Bühne ${standName(stand)}` : f ? footprintName(project, f) : 'Bühne';
+      return `${what} hat keinen angeschlossenen Stromverbraucher`;
+    }
     case 'fence-crossing': {
       const f = fp(issue.footprintIds[0]);
       return `${f ? footprintName(project, f) : 'Objekt'} steht auf einem Zaun`;

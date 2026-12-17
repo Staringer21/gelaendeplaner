@@ -16,10 +16,10 @@ import {
 import { nodeUtilization } from '../../domain/network/report';
 import type { Medium, NetworkNode, Project } from '../../domain/types';
 import { formatDecimal, nodeName } from '../../ui/names';
-import { LABEL_MAX_RESOLUTION, SELECTION_COLOR } from './footprintLayer';
+import { visibleAt } from '../displaySettings';
+import { SELECTION_COLOR } from './footprintLayer';
 
 /** Cable length labels appear at or below this resolution (m/px). */
-export const CABLE_LABEL_MAX_RESOLUTION = 0.2;
 
 export const MEDIUM_COLOR: Record<Medium, string> = { power: '#f57c00', water: '#1e88e5' };
 const PATH_COLOR = 'rgba(255, 213, 79, 0.9)';
@@ -145,7 +145,7 @@ export function renderNetwork(source: VectorSource, project: Project, o: Network
     );
     f.set('segmentId', s.id);
     features.push(f);
-    if (o.labels && o.resolution <= CABLE_LABEL_MAX_RESOLUTION) {
+    if (o.labels && visibleAt('cableLabels', o.resolution)) {
       const route = ix.routes.get(s.id) ?? [];
       const own = route.slice(Math.max(0, route.length - s.vertices.length - 2));
       const mid = slicePolyline(own, polylineLength(own) / 2).at(-1)!;
@@ -176,9 +176,11 @@ export function renderNetwork(source: VectorSource, project: Project, o: Network
     );
     f.set('nodeId', n.id);
     features.push(f);
-    if (o.labels && o.resolution <= LABEL_MAX_RESOLUTION && !(n.type === 'consumer' && n.foodTruck)) {
+    if (o.labels && visibleAt('labels', o.resolution) && !(n.type === 'consumer' && n.foodTruck)) {
       const label = new Feature(new Point(at));
-      label.setStyle(textStyle(nodeName(project, n), n.type === 'consumer' ? 16 : 20));
+      // Water labels above the point, power labels below: both media may share a spot (toilet trailer).
+      const offset = (n.type === 'consumer' ? 16 : 20) * (o.medium === 'water' ? -1 : 1);
+      label.setStyle(textStyle(nodeName(project, n), offset));
       features.push(label);
     }
   }

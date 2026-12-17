@@ -18,15 +18,37 @@ const CATALOG_ERROR_TEXT: Record<CatalogFileError['reason'], string> = {
   'newer-version': 'Die Katalogdatei stammt aus einer neueren Version der App.',
 };
 
-/** Tents and pitches: pick an entry to place it, drag it onto the map, manage own entries. */
-export function CatalogPanel() {
+type Kind = FootprintCatalogEntry['kind'];
+
+const GROUP_TITLE: Record<Kind, string> = {
+  tent: 'Zelte',
+  pitch: 'Stellplätze',
+  stage: 'Bühnenflächen',
+  special: 'Sonderbauten',
+};
+
+const GROUP_HINT: Partial<Record<Kind, string>> = {
+  stage: 'Flächen fangen aneinander und lassen sich wie Zelte zu einer Bühne verbinden. Ihre Verbraucher entstehen an der Hinterkante.',
+  special: 'Sonderbauten verbinden sich nie zu einem Stand. Ihre Verbraucher entstehen an der Hinterkante.',
+};
+
+/** Summary of the consumers an entry brings along, e.g. "Ton 11 kW · Licht 22 kW". */
+function consumerSummary(e: FootprintCatalogEntry): string | null {
+  if (!e.consumers?.length) return null;
+  return e.consumers
+    .map((c) => (c.medium === 'water' ? `${c.name} (Wasser)` : `${c.name}${c.demandKw !== undefined ? ` ${formatDecimal(c.demandKw)} kW` : ''}`))
+    .join(' · ');
+}
+
+/** Catalog entries of some kinds: pick an entry to place it, drag it onto the map, manage own entries. */
+export function CatalogPanel({ kinds }: { kinds: readonly Kind[] }) {
   const project = useProjectStore((s) => s.project)!;
   const activeEntry = useTools((s) => s.placeEntryId);
   const [editing, setEditing] = useState<FootprintCatalogEntry | 'new' | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const entries = footprintEntries(project);
-  const own = project.catalogs.footprints;
+  const own = project.catalogs.footprints.filter((e) => kinds.includes(e.kind));
 
   const pick = (id: string) => {
     if (activeEntry === id) useTools.getState().select();
@@ -56,13 +78,14 @@ export function CatalogPanel() {
     }
   };
 
-  const group = (kind: 'tent' | 'pitch') => entries.filter((e) => e.kind === kind);
+  const group = (kind: Kind) => entries.filter((e) => e.kind === kind);
 
   return (
     <div className="catalog">
-      {(['tent', 'pitch'] as const).map((kind) => (
+      {kinds.map((kind) => (
         <div key={kind}>
-          <h4>{kind === 'tent' ? 'Zelte' : 'Stellplätze'}</h4>
+          <h4>{GROUP_TITLE[kind]}</h4>
+          {GROUP_HINT[kind] && <p className="hint">{GROUP_HINT[kind]}</p>}
           <ul className="catalog-list">
             {group(kind).map((e) => (
               <li key={e.id}>
@@ -80,6 +103,7 @@ export function CatalogPanel() {
                   <span className="muted">
                     {formatDecimal(e.width)} × {formatDecimal(e.depth)} m
                   </span>
+                  {consumerSummary(e) && <span className="catalog-consumers muted">{consumerSummary(e)}</span>}
                 </button>
                 {!isBuiltinEntryId(e.id) && (
                   <button type="button" className="icon" onClick={() => setEditing(e)} aria-label={`${e.name} bearbeiten`}>
@@ -105,7 +129,7 @@ export function CatalogPanel() {
         <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => void importFile(e)} />
       </div>
 
-      {editing && <EntryDialog entry={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && <EntryDialog entry={editing === 'new' ? undefined : editing} kinds={kinds} onClose={() => setEditing(null)} />}
     </div>
   );
 }

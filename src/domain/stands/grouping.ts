@@ -1,4 +1,5 @@
 import { nextStandColor } from './colors';
+import { isStandKind, STAGE_COLOR } from '../catalog/footprints';
 import { TOLERANCES } from '../config';
 import { polygonDistance } from '../geometry/polygons';
 import { angleDiffMod90, isRightAngled } from '../geometry/vec';
@@ -79,7 +80,7 @@ function largest(shapes: Shape[]): Shape | undefined {
 // ---------------------------------------------------------------------------------------------
 // Join
 
-export type JoinProblem = 'empty' | 'not-tent' | 'not-right-angled' | 'not-connected';
+export type JoinProblem = 'empty' | 'not-tent' | 'mixed' | 'not-right-angled' | 'not-connected';
 
 export interface JoinPlan {
   /** All tents of the new stand (selected tents plus the full stands they belong to). */
@@ -88,6 +89,8 @@ export interface JoinPlan {
   standIds: string[];
   /** Named stands among them; with two or more the user chooses the name. */
   named: { id: string; name: string }[];
+  /** Tents form a stand, stage areas a stage. */
+  kind: Stand['kind'];
 }
 
 export type JoinCheck = { ok: true; plan: JoinPlan } | { ok: false; problem: JoinProblem };
@@ -101,7 +104,9 @@ export function checkJoin(project: Project, selectedIds: string[]): JoinCheck {
   const fps = byId(project.footprints);
   const selected = selectedIds.map((id) => fps.get(id)).filter((f): f is Footprint => !!f);
   if (selected.length === 0) return { ok: false, problem: 'empty' };
-  if (selected.some((f) => f.kind !== 'tent')) return { ok: false, problem: 'not-tent' };
+  if (selected.some((f) => !isStandKind(f.kind))) return { ok: false, problem: 'not-tent' };
+  if (selected.some((f) => f.kind !== selected[0]!.kind)) return { ok: false, problem: 'mixed' };
+  const kind: Stand['kind'] = selected[0]!.kind === 'stage' ? 'stage' : 'stand';
 
   const stands = byId(project.stands);
   const standIds = [...new Set(selected.map((f) => f.standId).filter((id): id is string => !!id && stands.has(id)))];
@@ -121,7 +126,7 @@ export function checkJoin(project: Project, selectedIds: string[]): JoinCheck {
     .map((id) => stands.get(id)!)
     .filter((s) => s.name && s.name.trim() !== '')
     .map((s) => ({ id: s.id, name: s.name! }));
-  return { ok: true, plan: { footprintIds, standIds, named } };
+  return { ok: true, plan: { footprintIds, standIds, named, kind } };
 }
 
 /**
@@ -144,7 +149,8 @@ export function applyJoin(project: Project, plan: JoinPlan, newStandId: string, 
   let stand = survivor;
   if (!stand) {
     // Reference is chosen below, once the members are known.
-    stand = { id: newStandId, kind: 'stand', footprintIds: [], referenceFootprintId: '', color: nextStandColor(project.stands) };
+    const color = plan.kind === 'stage' ? STAGE_COLOR : nextStandColor(project.stands);
+    stand = { id: newStandId, kind: plan.kind, footprintIds: [], referenceFootprintId: '', color };
     project.stands.push(stand);
   }
   stand.footprintIds = [...plan.footprintIds];
@@ -199,7 +205,7 @@ export function applyDetach(project: Project, footprintIds: string[], newStandId
         kind: stand.kind,
         footprintIds: part,
         referenceFootprintId: largest(partShapes)!.id,
-        color: nextStandColor(project.stands),
+        color: stand.kind === 'stage' ? stand.color : nextStandColor(project.stands),
       });
       for (const f of project.footprints) if (part.includes(f.id)) f.standId = id;
       created.push(id);
@@ -244,7 +250,7 @@ export interface AttachSuggestion {
  */
 export function suggestAttach(project: Project, footprintId: string): AttachSuggestion | null {
   const fp = project.footprints.find((f) => f.id === footprintId);
-  if (!fp || fp.kind !== 'tent' || fp.standId) return null;
+  if (!fp || !isStandKind(fp.kind) || fp.standId) return null;
   const index = projectShapeIndex(project);
   const shape = index.byId.get(fp.id);
   if (!shape) return null;
@@ -254,7 +260,7 @@ export function suggestAttach(project: Project, footprintId: string): AttachSugg
     if (!standId || n.id === fp.id) continue;
     if (polygonDistance(shapePolygon(shape), shapePolygon(n)) > TOLERANCES.touchDistance) continue;
     const stand = project.stands.find((s) => s.id === standId);
-    if (!stand) continue;
+    if (!stand || (stand.kind === 'stage') !== (fp.kind === 'stage')) continue;
     const ref = index.byId.get(stand.referenceFootprintId) ?? n;
     const delta = angleDiffMod90(ref.placement.rotation, shape.placement.rotation);
     return { standId, rotationDelta: Math.abs(delta) <= RIGHT_ANGLE_EPS ? 0 : delta };

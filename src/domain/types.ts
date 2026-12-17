@@ -22,8 +22,6 @@ export interface MapViewState {
 export interface ProjectSettings {
   /** Length of one construction-fence element in metres (3.5). */
   fenceElementLength: number;
-  /** Items are shown on the main map only at or below this resolution (m/px). */
-  itemMinZoomResolution: number;
   /** View the map opens with. Addition to PLAN.md, agreed in stage 1. */
   homeView: MapViewState;
 }
@@ -58,15 +56,23 @@ export interface ConsumerTemplate {
   plug?: CeeRating; // power only
 }
 
+/** Map symbol drawn on a footprint: `arrow` shows the walking direction (local +y). Schema 5. */
+export type FootprintSymbol = 'arrow';
+
 export interface FootprintCatalogEntry {
   id: string;
   name: string;
-  kind: 'tent' | 'pitch';
+  /** Stages and special structures share this catalog since schema 5. */
+  kind: 'tent' | 'pitch' | 'stage' | 'special';
   width: number;
   depth: number;
   color: string;
   /** Pitches only: brings an automatic CEE 16 A consumer (food truck). Schema 3. */
   foodTruck?: boolean;
+  /** Stages and special structures: consumers created with every placed object. Schema 5. */
+  consumers?: ConsumerTemplate[];
+  /** Special structures: symbol on the map. Schema 5. */
+  symbol?: FootprintSymbol;
 }
 
 export interface ItemCatalogEntry {
@@ -80,28 +86,10 @@ export interface ItemCatalogEntry {
   clearance?: boolean;
 }
 
-export interface StageCatalogEntry {
-  id: string;
-  name: string;
-  width: number;
-  depth: number;
-  consumers: ConsumerTemplate[];
-}
-
-export interface SpecialCatalogEntry {
-  id: string;
-  name: string;
-  width: number;
-  depth: number;
-  symbol: string;
-  consumers: ConsumerTemplate[];
-}
-
 export interface Catalogs {
+  /** Tents, pitches, stages and special structures. */
   footprints: FootprintCatalogEntry[];
   items: ItemCatalogEntry[];
-  stages: StageCatalogEntry[];
-  specials: SpecialCatalogEntry[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -116,7 +104,7 @@ export interface Footprint {
   /** Per-object override, e.g. one specific food truck. */
   size?: { width: number; depth: number };
   placement: Placement;
-  /** Only tent/stage footprints may have one. */
+  /** Only tent/stage footprints may have one; tents and stages never share a stand. */
   standId?: string;
   /** E.g. food truck operator on a pitch. */
   label?: string;
@@ -202,6 +190,11 @@ export interface ConsumerNode {
   /** Switched off: no load, not reported as unconnected (e.g. truck with its own generator). */
   off?: boolean;
   itemId?: string;
+  /**
+   * Created from the catalog entry of its footprint (stage, special structure): belongs to that
+   * object, is copied and deleted with it, cannot change owner. Schema 5.
+   */
+  fromCatalog?: boolean;
 }
 
 export type NetworkNode = SourceNode | DistributorNode | ConsumerNode;
@@ -249,4 +242,6 @@ export interface FenceRun {
   /** Mirror of the next run's `startJoinsFenceId`, for display and navigation. */
   endJoinsFenceId?: string;
   rollers: FenceRoller[];
+  /** Position lock, set on all runs of a chain: no moving, rotating or reshaping. Schema 5. */
+  locked?: boolean;
 }

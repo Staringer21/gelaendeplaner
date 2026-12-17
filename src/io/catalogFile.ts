@@ -1,5 +1,5 @@
-import { validateEntry } from '../domain/catalog/footprints';
-import type { FootprintCatalogEntry } from '../domain/types';
+import { cleanEntry, validateEntry } from '../domain/catalog/footprints';
+import type { ConsumerTemplate, FootprintCatalogEntry } from '../domain/types';
 
 /** Exchange file for own catalog entries (PLAN.md, "Kataloge"). */
 export const CATALOG_FORMAT = 'gelaendeplaner-catalog';
@@ -54,8 +54,20 @@ function toEntry(e: unknown): FootprintCatalogEntry | null {
   if (!e || typeof e !== 'object') return null;
   const x = e as Record<string, unknown>;
   if (typeof x.id !== 'string' || typeof x.name !== 'string') return null;
-  if (x.kind !== 'tent' && x.kind !== 'pitch') return null;
+  if (x.kind !== 'tent' && x.kind !== 'pitch' && x.kind !== 'stage' && x.kind !== 'special') return null;
   if (typeof x.width !== 'number' || typeof x.depth !== 'number' || typeof x.color !== 'string') return null;
-  const entry: FootprintCatalogEntry = { id: x.id, name: x.name, kind: x.kind, width: x.width, depth: x.depth, color: x.color };
+  const isTemplate = (c: unknown) => !!c && typeof c === 'object' && typeof (c as { name?: unknown }).name === 'string';
+  if (x.consumers !== undefined && !(Array.isArray(x.consumers) && x.consumers.every(isTemplate))) return null;
+  const entry: FootprintCatalogEntry = cleanEntry({
+    id: x.id,
+    name: x.name,
+    kind: x.kind,
+    width: x.width,
+    depth: x.depth,
+    color: x.color,
+    ...(x.foodTruck === true ? { foodTruck: true } : {}),
+    ...(x.consumers ? { consumers: x.consumers as ConsumerTemplate[] } : {}),
+    ...(x.symbol === 'arrow' ? { symbol: 'arrow' as const } : {}),
+  });
   return validateEntry(entry).length === 0 ? entry : null;
 }

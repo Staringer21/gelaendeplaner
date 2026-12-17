@@ -1,4 +1,5 @@
 import Feature from 'ol/Feature';
+import MultiLineString from 'ol/geom/MultiLineString';
 import MultiPolygon from 'ol/geom/MultiPolygon';
 import Point from 'ol/geom/Point';
 import Polygon from 'ol/geom/Polygon';
@@ -6,15 +7,14 @@ import type VectorSource from 'ol/source/Vector';
 import { Fill, Stroke, Style, Text } from 'ol/style';
 import type { FeatureLike } from 'ol/Feature';
 import { entryOf } from '../../domain/catalog/footprints';
-import { projectShapeIndex } from '../../domain/footprints/shapes';
+import { projectShapeIndex, type Shape } from '../../domain/footprints/shapes';
+import { localToWorld } from '../../domain/geometry/rect';
 import { LOOSE_TENT_COLOR } from '../../domain/stands/colors';
 import { standShapes } from '../../domain/stands/grouping';
 import { unionOutline } from '../../domain/stands/outline';
 import { centroidOf } from '../../domain/stands/snapping';
 import type { Project } from '../../domain/types';
-
-/** Stand names and object labels appear at or below this resolution (m/px). */
-export const LABEL_MAX_RESOLUTION = 0.5;
+import { visibleAt } from '../displaySettings';
 
 export const SELECTION_COLOR = '#1565c0';
 const CONFLICT_COLOR = '#d32f2f';
@@ -79,9 +79,12 @@ export function footprintStyle(labelsOn: () => boolean) {
             }),
           }),
       );
+      const styles: Style[] = [shape];
+      const arrow = feature.get('arrow') as MultiLineString | undefined;
+      if (arrow) styles.push(arrowStyle(arrow, selected));
       const label = feature.get('label') as string | undefined;
-      if (!label || !labelsOn() || resolution > LABEL_MAX_RESOLUTION) return shape;
-      return [shape, cached(`label|${label}`, () => labelStyle(label, false))];
+      if (label && labelsOn() && visibleAt('labels', resolution)) styles.push(cached(`label|${label}`, () => labelStyle(label, false)));
+      return styles.length === 1 ? shape : styles;
     }
     if (type === 'stand-outline') {
       const selected = !!feature.get('selected');
@@ -95,12 +98,32 @@ export function footprintStyle(labelsOn: () => boolean) {
       );
     }
     if (type === 'stand-label') {
-      if (!labelsOn() || resolution > LABEL_MAX_RESOLUTION) return undefined;
+      if (!labelsOn() || !visibleAt('labels', resolution)) return undefined;
       const name = feature.get('name') as string;
       return cached(`stand-label|${name}`, () => labelStyle(name, true));
     }
     return undefined;
   };
+}
+
+/** Walking-direction arrow (special structures with `symbol: 'arrow'`); geometry per feature. */
+function arrowStyle(geometry: MultiLineString, selected: boolean): Style {
+  return new Style({
+    zIndex: 2,
+    geometry,
+    stroke: new Stroke({ color: selected ? SELECTION_COLOR : 'rgba(20,30,25,0.85)', width: 2.5, lineCap: 'round', lineJoin: 'round' }),
+  });
+}
+
+/** Arrow along the local +y axis of a shape: shaft plus head, sized to fit the rectangle. */
+export function arrowGeometry(shape: Shape): MultiLineString {
+  const len = shape.depth * 0.7;
+  const head = Math.min(len * 0.35, shape.width * 0.3);
+  const w = (local: [number, number]) => localToWorld(shape.placement, local);
+  return new MultiLineString([
+    [w([0, -len / 2]), w([0, len / 2])],
+    [w([-head, len / 2 - head]), w([0, len / 2]), w([head, len / 2 - head])],
+  ]);
 }
 
 function setIfChanged(feature: Feature, key: string, value: unknown) {
@@ -130,7 +153,7 @@ export class FootprintRenderer {
       seen.add(fp.id);
       const entry = entryOf(project, fp);
       const shape = index.byId.get(fp.id)!;
-      const key = [fp, entry];
+      const key: unknown[] = [fp, entry];
       let item = this.footprints.get(fp.id);
       if (!item) {
         const feature = new Feature({ type: 'footprint', geometry: new Polygon([shape.corners]) });
@@ -143,10 +166,20 @@ export class FootprintRenderer {
         item.key = key;
       }
       const f = item.feature;
+      if (entry.symbol === 'arrow') {
+        if (f.get('arrowKey') !== shape) {
+          f.set('arrow', arrowGeometry(shape));
+          f.set('arrowKey', shape);
+        }
+      } else if (f.get('arrow')) {
+        f.unset('arrow');
+        f.unset('arrowKey');
+      }
       const stand = fp.standId ? standsById.get(fp.standId) : undefined;
-      setIfChanged(f, 'color', fp.kind === 'tent' ? (stand?.color ?? LOOSE_TENT_COLOR) : entry.color);
-      // Only pitches show a label (operator); tents have none (stage 3).
-      setIfChanged(f, 'label', fp.kind === 'pitch' ? fp.label : undefined);
+      setIfChanged(f, 'color', stand ? stand.color : fp.kind === 'tent' ? LOOSE_TENT_COLOR : entry.color);
+      // Pitches show their operator, special structures their designation or type; tents and
+      // stage areas have none (their stand carries the name).
+      setIfChanged(f, 'label', fp.kind === 'pitch' ? fp.label : fp.kind === 'special' ? fp.label?.trim() || entry.name : undefined);
       setIfChanged(f, 'conflict', state.conflicts.has(fp.id));
       setIfChanged(f, 'selected', state.selectedFootprints.has(fp.id));
       setIfChanged(f, 'moving', state.moving.has(fp.id));
@@ -180,7 +213,8 @@ export class FootprintRenderer {
         }
       }
       setIfChanged(item!.outline, 'selected', state.selectedStands.has(stand.id));
-      setIfChanged(item!.label, 'name', stand.locked ? `🔒 ${stand.name ?? ''}`.trim() : (stand.name ?? ''));
+      const name = stand.kind === 'stage' && stand.name ? `♪ ${stand.name}` : (stand.name ?? '');
+      setIfChanged(item!.label, 'name', stand.locked ? `🔒 ${name}`.trim() : name);
     }
     for (const [id, item] of this.stands) {
       if (seenStands.has(id)) continue;

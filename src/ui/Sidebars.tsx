@@ -7,19 +7,17 @@ import { openStandEditor } from '../store/route';
 import { useSelection } from '../store/selection';
 import { PowerPanel, PowerReport, WaterPanel, WaterReport } from './NetworkPanel';
 import { PropertiesPanel } from './PropertiesPanel';
+import { SettingsPanel } from './SettingsPanel';
 import { ValidationPanel } from './ValidationPanel';
-
-/** Catalog tabs; the others follow stage by stage. */
-const LATER_TABS: [string, string][] = [
-  ['Bühnen', 'Etappe 8'],
-  ['Sonderbauten', 'Etappe 8'],
-];
 
 const TABS = [
   ['footprints', 'Zelte & Stellplätze'],
+  ['stages', 'Bühnen'],
+  ['specials', 'Sonderbauten'],
   ['fence', 'Zaun'],
   ['power', 'Strom'],
   ['water', 'Wasser'],
+  ['settings', 'Einstellungen'],
 ] as const;
 
 type TabId = (typeof TABS)[number][0];
@@ -43,23 +41,26 @@ export function LeftSidebar() {
               {name}
             </button>
           ))}
-          {LATER_TABS.map(([name, stage]) => (
-            <button key={name} type="button" role="tab" aria-selected="false" className="tab" disabled title={`Folgt in ${stage}`}>
-              {name}
-            </button>
-          ))}
         </div>
-        <fieldset className="read-only-guard" disabled={readOnly}>
-          {tab === 'footprints' ? (
-            <CatalogPanel />
-          ) : tab === 'fence' ? (
-            <FencePanel />
-          ) : tab === 'power' ? (
-            <PowerPanel />
-          ) : (
-            <WaterPanel />
-          )}
-        </fieldset>
+        {tab === 'settings' ? (
+          <SettingsPanel />
+        ) : (
+          <fieldset className="read-only-guard" disabled={readOnly}>
+            {tab === 'footprints' ? (
+              <CatalogPanel kinds={['tent', 'pitch']} />
+            ) : tab === 'stages' ? (
+              <CatalogPanel kinds={['stage']} />
+            ) : tab === 'specials' ? (
+              <CatalogPanel kinds={['special']} />
+            ) : tab === 'fence' ? (
+              <FencePanel />
+            ) : tab === 'power' ? (
+              <PowerPanel />
+            ) : (
+              <WaterPanel />
+            )}
+          </fieldset>
+        )}
         {tab === 'power' && <PowerReport />}
         {tab === 'water' && <WaterReport />}
       </section>
@@ -87,7 +88,7 @@ function ViewStandButton() {
   const targets = useSelection((s) => s.targets);
   const t = targets.length === 1 && targets[0]!.type === 'stand' ? targets[0]! : null;
   const stand = t && project?.stands.find((s) => s.id === t.id);
-  if (!stand?.name?.trim()) return null;
+  if (!stand?.name?.trim() || stand.kind !== 'stand') return null;
   return (
     <div className="props-actions view-stand">
       <button type="button" onClick={() => openStandEditor(stand.id)}>

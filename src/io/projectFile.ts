@@ -76,7 +76,7 @@ const isVec2 = (v: unknown) =>
   Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
 const ARRAY_FIELDS = ['footprints', 'stands', 'items', 'nodes', 'segments', 'fences'] as const;
-const CATALOG_FIELDS = ['footprints', 'items', 'stages', 'specials'] as const;
+const CATALOG_FIELDS = ['footprints', 'items'] as const;
 
 /** Structural check of the top level. Returns a description of the first problem, or null. */
 function findShapeProblem(doc: RawDocument): string | null {
@@ -87,7 +87,6 @@ function findShapeProblem(doc: RawDocument): string | null {
   const s = doc.settings;
   if (!isObject(s)) return 'settings';
   if (typeof s.fenceElementLength !== 'number' || s.fenceElementLength <= 0) return 'settings.fenceElementLength';
-  if (typeof s.itemMinZoomResolution !== 'number') return 'settings.itemMinZoomResolution';
   const hv = s.homeView;
   if (!isObject(hv) || !isVec2(hv.center) || typeof hv.resolution !== 'number' || hv.resolution <= 0) {
     return 'settings.homeView';

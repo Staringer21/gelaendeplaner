@@ -94,3 +94,18 @@ describe('migration 3 → 4', () => {
     expect(doc).toEqual({ schemaVersion: 4, items: [{ id: 'i1', catalogId: 'x' }] });
   });
 });
+
+describe('migration 4 → 5', () => {
+  it('drops the separate stage/special catalogs and the item zoom setting', () => {
+    const doc = MIGRATIONS[4]!({
+      schemaVersion: 4,
+      catalogs: { footprints: [{ id: 'e' }], items: [], stages: [], specials: [] },
+      settings: { fenceElementLength: 3.5, itemMinZoomResolution: 0.05, homeView: { center: [0, 0], resolution: 1 } },
+    });
+    expect(doc).toEqual({
+      schemaVersion: 5,
+      catalogs: { footprints: [{ id: 'e' }], items: [] },
+      settings: { fenceElementLength: 3.5, homeView: { center: [0, 0], resolution: 1 } },
+    });
+  });
+});

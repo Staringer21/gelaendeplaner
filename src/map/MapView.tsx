@@ -21,6 +21,7 @@ import { renderNetwork, selectionPath } from './layers/networkLayer';
 import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
+import { useDisplaySettings } from './displaySettings';
 import { registerMap, takeLastView } from './mapBridge';
 import { useMapStatus } from './mapStatus';
 import { getMapProjection } from './projection';
@@ -99,6 +100,7 @@ export function MapView() {
           element: element ? { runId: element.id, index: element.index } : undefined,
           faded: new Set(preview.fadedFenceIds),
           labels: useLayerSettings.getState().overlays.labels,
+          resolution,
         });
         const nodeIds = selectedNodeIds(targets);
         const segmentIds = selectedSegmentIds(targets);
@@ -148,6 +150,10 @@ export function MapView() {
       useTools.subscribe(redraw),
       useCableChoice.subscribe(redraw),
       useLayerSettings.subscribe(() => {
+        layers.overlays.stands.changed();
+        redraw();
+      }),
+      useDisplaySettings.subscribe(() => {
         layers.overlays.stands.changed();
         redraw();
       }),

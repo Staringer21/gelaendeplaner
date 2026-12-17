@@ -2,7 +2,7 @@ import { DEFAULTS } from './config';
 import type { Project } from './types';
 
 /** Current schema version of the project document. Bump together with a migration. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** A new, empty project. The caller supplies the id so this stays pure and testable. */
 export function createEmptyProject(id: string, name: string): Project {
@@ -13,10 +13,9 @@ export function createEmptyProject(id: string, name: string): Project {
     crs: 'EPSG:25832',
     settings: {
       fenceElementLength: DEFAULTS.fenceElementLength,
-      itemMinZoomResolution: DEFAULTS.itemMinZoomResolution,
       homeView: { center: [...DEFAULTS.homeView.center], resolution: DEFAULTS.homeView.resolution },
     },
-    catalogs: { footprints: [], items: [], stages: [], specials: [] },
+    catalogs: { footprints: [], items: [] },
     footprints: [],
     stands: [],
     items: [],

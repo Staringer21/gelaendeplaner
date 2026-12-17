@@ -3,6 +3,7 @@ import { fenceCrossings } from '../fences/crossings';
 import { overlaps } from '../geometry/polygons';
 import { projectShapeIndex, shapePolygon } from '../footprints/shapes';
 import { distributorUtilization, needsAdapter, networkIndex, outletLoads, reachesSource } from '../network/graph';
+import { consumerOwnerId } from '../network/editing';
 import { standIntegrity } from '../stands/grouping';
 import { ITEMS } from '../config';
 import { fromStand, standFrame, standItems, tentBoxes, type Box } from '../items/frame';
@@ -16,6 +17,7 @@ export type IssueCode =
   | 'stand-disconnected'
   | 'stand-not-right-angled'
   | 'stand-unnamed'
+  | 'stage-no-power'
   | 'fence-gap'
   | 'fence-crossing'
   | 'consumer-unconnected'
@@ -52,6 +54,7 @@ const LEVEL: Record<IssueCode, IssueLevel> = {
   'stand-disconnected': 'error',
   'stand-not-right-angled': 'error',
   'stand-unnamed': 'warning',
+  'stage-no-power': 'error',
   'fence-gap': 'info',
   'fence-crossing': 'error',
   'consumer-unconnected': 'warning',
@@ -125,10 +128,39 @@ export function validateProject(project: Project): Issue[] {
       value: j.gap,
     });
   }
+  issues.push(...stageIssues(project));
   issues.push(...networkIssues(project));
   issues.push(...itemIssues(project));
   const rank: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((x, y) => rank[x.level] - rank[y.level]);
+}
+
+/**
+ * Every stage (a stage stand, or a loose stage area) needs at least one switched-on power
+ * consumer of its own that is connected to a source.
+ */
+export function stageIssues(project: Project): Issue[] {
+  const ix = networkIndex(project);
+  const powered = new Set<string>();
+  for (const n of project.nodes) {
+    if (n.type !== 'consumer' || n.medium !== 'power' || n.off || !reachesSource(ix, n.id)) continue;
+    const owner = consumerOwnerId(project, n);
+    if (owner) powered.add(owner);
+  }
+  const issues: Issue[] = [];
+  const add = (ownerId: string, footprintIds: string[], standId?: string) => {
+    if (powered.has(ownerId)) return;
+    issues.push({
+      key: `stage-no-power:${ownerId}`,
+      code: 'stage-no-power',
+      level: LEVEL['stage-no-power'],
+      footprintIds,
+      ...(standId ? { standId } : {}),
+    });
+  };
+  for (const s of project.stands) if (s.kind === 'stage') add(s.id, s.footprintIds, s.id);
+  for (const f of project.footprints) if (f.kind === 'stage' && !f.standId) add(f.id, [f.id]);
+  return issues;
 }
 
 /** Power network rules: unconnected consumers, missing demand, overloads, adapters. */

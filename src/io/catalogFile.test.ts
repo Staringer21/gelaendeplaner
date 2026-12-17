@@ -12,9 +12,26 @@ describe('catalog file', () => {
     const text = JSON.stringify({
       format: 'gelaendeplaner-catalog',
       version: 1,
-      footprints: [entry, { ...entry, width: -1 }, { ...entry, kind: 'stage' }, 'nonsense'],
+      footprints: [
+        entry,
+        { ...entry, width: -1 },
+        { ...entry, kind: 'tower' },
+        { ...entry, kind: 'stage', consumers: [{ name: '', medium: 'power' }] },
+        'nonsense',
+      ],
     });
-    expect(parseCatalog(text)).toEqual({ footprints: [entry], skipped: 3 });
+    expect(parseCatalog(text)).toEqual({ footprints: [entry], skipped: 4 });
+  });
+
+  it('keeps stages and special structures with their consumers and symbol', () => {
+    const stage = { ...entry, id: 'st', kind: 'stage', consumers: [{ name: ' Ton ', medium: 'power', demandKw: 11, plug: 32 }] };
+    const gate = { ...entry, id: 'g', kind: 'special', symbol: 'arrow', foodTruck: true, consumers: [{ name: 'WC', medium: 'water', plug: 16 }] };
+    const text = JSON.stringify({ format: 'gelaendeplaner-catalog', version: 1, footprints: [stage, gate] });
+    expect(parseCatalog(text).footprints).toEqual([
+      { ...entry, id: 'st', kind: 'stage', consumers: [{ name: 'Ton', medium: 'power', demandKw: 11, plug: 32 }] },
+      // Fields of other kinds are dropped; water consumers carry no plug.
+      { ...entry, id: 'g', kind: 'special', symbol: 'arrow', consumers: [{ name: 'WC', medium: 'water' }] },
+    ]);
   });
 
   it.each([

@@ -175,7 +175,6 @@ interface Project {
   crs: 'EPSG:25832';
   settings: {
     fenceElementLength: number;       // 3.5
-    itemMinZoomResolution: number;
     homeView: { center: Vec2; resolution: number }; // start view of the map (added in stage 1)
   };
   catalogs: Catalogs;                 // built-in + user entries
@@ -196,7 +195,7 @@ interface Footprint {
   size?: { width: number; depth: number }; // per-object override, e.g. one specific food truck
   placement: Placement;
   standId?: string;                   // only tent/stage footprints may have one
-  label?: string;                     // e.g. food truck operator on a pitch
+  label?: string;                     // pitch: operator; special structure: designation
 }
 
 interface Stand {
@@ -232,7 +231,8 @@ type NetworkNode =
       demandKw?: number; plug?: CeeRating;
       foodTruck?: boolean;            // the consumer a food-truck pitch brings along (only switchable)
       off?: boolean;                  // switched off: no load, no "unconnected" warning
-      itemId?: string };
+      itemId?: string;
+      fromCatalog?: boolean };        // brought along by a stage/special entry (schema 5)
 
 interface NetworkSegment {
   id: string;
@@ -253,8 +253,11 @@ interface FenceRun {
   startJoinsFenceId?: string;         // shares a foot with another run's end
   endJoinsFenceId?: string;
   rollers: { elementIndex: number; side: 'start' | 'end' }[];
+  locked?: boolean;                   // position lock, set on all runs of a chain (schema 5)
 }
 ```
+
+Seit Schema 5 (Etappe 8) liegen Bühnenflächen und Sonderbauten im selben Flächenkatalog wie Zelte und Stellplätze (`kind: 'stage' | 'special'`); ein Eintrag kann `consumers` (Standard-Verbraucher) und `symbol: 'arrow'` tragen. Die getrennten, nie benutzten Kataloge `stages`/`specials` und die Projekteinstellung `itemMinZoomResolution` entfallen (die Anzeigeschwellen sind jetzt Geräteeinstellungen).
 
 Seit Schema 3 (Etappe 5) trägt ein Katalogeintrag für Stellplätze optional `foodTruck: true`; jeder Stellplatz mit so einem Eintrag hat genau einen Foodtruck-Verbraucher (CEE 16 A, Mitte des Stellplatzes). Die Migration legt ihn für bestehende Stellplätze an.
 
@@ -264,14 +267,14 @@ Ein mehrteiliger Zaunzug (mit Knicken) besteht aus mehreren `FenceRun`s, die üb
 
 ## Kataloge
 
-Vier Kataloge, alle nach demselben Muster: mitgelieferte Standardeinträge, die nicht gelöscht werden können, plus eigene Einträge im Projekt. Eigene Einträge lassen sich zusätzlich als Katalogdatei (JSON) exportieren und in andere Projekte importieren.
+Vier Kataloge (technisch zwei: Flächen und Items; Bühnen und Sonderbauten sind Arten im Flächenkatalog mit eigenem Reiter), alle nach demselben Muster: mitgelieferte Standardeinträge, die nicht gelöscht werden können, plus eigene Einträge im Projekt. Eigene Einträge lassen sich zusätzlich als Katalogdatei (JSON) exportieren und in andere Projekte importieren.
 
 | Katalog | Felder | Standardeinträge |
 | --- | --- | --- |
 | Zelte & Stellplätze | Name, Breite × Tiefe (m), Art (Zelt/Stellplatz), Farbe und Foodtruck ja/nein (nur Stellplätze) | Zelt 3 × 3, 6 × 3, 1,5 × 3, 4 × 8; Stellplatz Foodtruck |
 | Items | Name, Breite × Tiefe (m), Symbol, optional Verbraucher (kW, Stecker) | Biertisch 2,20 × 0,50; Bierzeltgarnitur 2,20 × 1,50 (Tisch + 2 Bänke); Kühlschrank 0,60 × 0,60 (0,5 kW, CEE 16 A); Freiraum 1 × 3 (Größe pro Objekt) |
-| Bühnen | Name, Breite × Tiefe (m), Standard-Verbraucher (kW, Stecker) | Bühne |
-| Sonderbauten | Name, Breite × Tiefe (m), Symbol, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse, Kühlanhänger, Toilettenwagen |
+| Bühnen | Name, Breite × Tiefe (m), Farbe, Standard-Verbraucher (Name, Strom/Wasser, kW, Stecker) | Bühne 8 × 6 (Ton 11 kW und Licht 22 kW, je CEE 32 A); Bühnenpodest 2 × 1 |
+| Sonderbauten | Name, Breite × Tiefe (m), Farbe, Pfeil ja/nein, optionale Standard-Verbraucher (Strom/Wasser) | Eingangsschleuse 4 × 2 (Pfeil); Kühlanhänger 6 × 2,5 (3 kW, CEE 16 A); Toilettenwagen 6 × 2,5 (2 kW, CEE 16 A, und Wasser) |
 
 **Individuelle Maße:** Stellplätze, Bühnen und Sonderbauten bekommen ihre Maße pro Objekt (Zelte nicht; sie behalten immer ihr Katalogmaß). Beim Setzen schlägt der Katalog Maße vor; im Eigenschafts-Panel lassen sie sich für genau dieses Objekt ändern, ohne neuen Katalogeintrag. So hat jeder Foodtruck seine echte Größe.
 
@@ -322,12 +325,13 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 
 ## Stand-Detaileditor und Items
 
-Ein benannter Stand öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem, ohne Luftbild. Items stehen dort nur rechtwinklig zum Zelt.
+Ein benannter Stand öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem. Items stehen dort nur rechtwinklig zum Zelt.
 
 **Ansicht**
 
 - Eigene OpenLayers-Map mit einer lokalen Projektion (`units: 'm'`). Der Ursprung liegt in der Mitte des Referenzzelts, die Drehung ist herausgerechnet, sodass das Referenzzelt achsparallel liegt.
 - Angezeigt werden die Zeltumrisse des Stands, ein 10-cm-Raster und Maßketten an den Zeltkanten.
+- Darunter liegt blass der Kartenhintergrund der Hauptkarte (Luftbild oder OSM), mitgedreht, sodass die Umgebung und die Ausrichtung des Stands erkennbar sind; ein Nordpfeil zeigt die Himmelsrichtung (Festlegung vor Etappe 8). Technisch ist das eine zweite, gedrehte Karte in EPSG:25832, die der Editor-Ansicht folgt.
 - Öffnet als Vollbild-Ansicht mit eigener Adresse (`#/stand/<id>`), „Zurück zur Karte“ kehrt zur letzten Kartenposition zurück.
 
 **Items setzen**
@@ -360,7 +364,7 @@ function tentToWorld(tent: Placement, local: Vec2): Vec2 {
 const itemWorldRotation = (tent: Placement, q: 0 | 1 | 2 | 3) => tent.rotation + (q * Math.PI) / 2;
 ```
 
-**Auf der Hauptkarte** erscheinen Items erst ab einem einstellbaren Maßstab (Standard: Auflösung ≤ 0,05 m/px, am Bildschirm etwa 1:200; einstellbar im Ebenen-Panel unter „Items ab“). Darüber zeigt der Stand nur Umriss und Name.
+**Auf der Hauptkarte** erscheinen Items erst ab einem einstellbaren Maßstab (Standard: Auflösung ≤ 0,05 m/px, am Bildschirm etwa 1:200; einstellbar im Reiter „Einstellungen“). Darüber zeigt der Stand nur Umriss und Name. Items sind auf der Hauptkarte nicht beschriftet (Festlegung vor Etappe 8).
 
 ## Strom- und Wassernetz
 
@@ -487,7 +491,9 @@ Damit jeder gemeinsame Fuß genau einmal zählt, zieht nur das Ende mit `startJo
 
 **Zelte und Zäune** (Festlegung vor Etappe 4): Zäune funktionieren unabhängig von Zelten; zwischen beiden wird nicht gefangen. Steht ein Zelt oder Stellplatz auf einem Zaun, wird die Vorschau rot, Setzen bleibt möglich, und die Prüfliste meldet einen Fehler. Berühren ist erlaubt.
 
-**Nachträgliche Änderungen** (Festlegung Etappe 3): Freie Enden ziehen ändert Richtung und Elementzahl live, das andere Ende bleibt. Knicke ziehen passt beide angrenzenden Abschnitte an; der folgende Abschnitt zielt weiter auf sein altes Ende, das sich durch das Runden um höchstens ein halbes Element verschieben kann. Der ganze Zaunzug lässt sich verschieben, mit dem Griff drehen und mit `Strg+D` duplizieren. `Shift` rastet die Richtung auch beim Ziehen auf 15°-Schritte. Abschnitt löschen trennt die Verbindungen, die Füße der Nachbarn werden neu gezählt.
+**Nachträgliche Änderungen** (Festlegung Etappe 3): Freie Enden ziehen ändert Richtung und Elementzahl live, das andere Ende bleibt. Knicke ziehen passt beide angrenzenden Abschnitte an; der folgende Abschnitt zielt weiter auf sein altes Ende, das sich durch das Runden um höchstens ein halbes Element verschieben kann. Der ganze Zaunzug lässt sich verschieben, mit dem Griff drehen und mit `Strg+D` duplizieren.
+
+**Lagesperre** (Festlegung vor Etappe 8): Ein Zaunzug lässt sich wie ein Stand sperren („Lage gesperrt“ im Eigenschafts-Panel). Gesperrt lässt er sich weder verschieben noch drehen, und Enden und Knicke lassen sich nicht ziehen; Elemente anklicken, Rollen setzen und Löschen bleiben möglich. Ist ein gesperrter Zaun oder Stand Teil einer Mehrfachauswahl, bewegt sich die ganze Auswahl nicht. Kopien sind nicht gesperrt. `Shift` rastet die Richtung auch beim Ziehen auf 15°-Schritte. Abschnitt löschen trennt die Verbindungen, die Füße der Nachbarn werden neu gezählt.
 
 ## Bühnen und Sonderbauten
 
@@ -495,10 +501,13 @@ Bühnen werden genau wie Stände gebaut: Bühnenflächen aus dem Katalog setzen,
 
 **Bühnen**
 
-- Stand mit `kind: 'stage'`, eigene Farbe und eigenes Symbol.
-- Jede Bühne hat mindestens einen Verbraucher (Ton, Licht, Backline) mit Leistung und Stecker. Beim Setzen werden die Standard-Verbraucher aus dem Katalog angelegt und an der Bühnenkante platziert.
-- Validierung: Bühne ohne angeschlossenen Verbraucher = Fehler; Verbraucher ohne Leistung = Warnung.
+- Stand mit `kind: 'stage'`, eigene Farbe (Standard Violett, änderbar) und eigenes Symbol (♪ vor dem Namen).
+- Bühnenflächen (`kind: 'stage'`) fangen wie Zelte und verbinden sich nur untereinander zu einer Bühne („Als Bühne anlegen“, „Zu Bühne verbinden“, Name Pflicht); Zelte und Bühnenflächen lassen sich nicht mischen (Festlegung Etappe 8).
+- Jede Bühne hat mindestens einen Verbraucher (Ton, Licht, Backline) mit Leistung und Stecker. Beim Setzen werden die Standard-Verbraucher aus dem Katalog angelegt und gleichmäßig an der Hinterkante der Fläche platziert (lokal −y; der Pfeil eines Sonderbaus zeigt nach +y).
+- Validierung: Bühne ohne angeschlossenen, eingeschalteten Stromverbraucher = Fehler; das gilt für jede Bühne und für jede lose Bühnenfläche. Verbraucher ohne Leistung = Warnung.
 - Kein Detaileditor in Version 1 (nicht gefordert).
+
+**Katalog-Verbraucher** (Festlegung Etappe 8): Verbraucher aus dem Katalog gehören fest zu ihrem Objekt (`fromCatalog`). Sie wandern mit, werden mit dem Objekt kopiert und gelöscht und lassen sich keinem anderen Besitzer zuordnen. Name, Leistung und Stecker sind änderbar, einzeln löschen geht auch. Ändert man den Katalogeintrag, behalten schon gesetzte Objekte ihre Verbraucher. Wie beim Foodtruck wählt der erste Klick das Objekt, der zweite den Verbraucher. Freie Verbraucher lassen sich auch Bühnen, losen Bühnenflächen und Sonderbauten zuordnen.
 
 **Sonderbauten**
 
@@ -506,6 +515,7 @@ Bühnen werden genau wie Stände gebaut: Bühnenflächen aus dem Katalog setzen,
 - Katalogeinträge können Standard-Verbraucher für Strom und Wasser enthalten. Beispiel: Kühlanhänger mit einem CEE-16-Verbraucher, Toilettenwagen mit Strom und Wasser.
 - Eingangsschleuse: als Rechteck mit Durchgangsrichtung (Pfeil), damit die Laufrichtung im Plan erkennbar ist.
 - Eigene Sonderbauten legt man wie Zelte im Katalog an.
+- Sonderbauten haben das Feld „Bezeichnung“ (z. B. „Eingang Nord“); auf der Karte steht die Bezeichnung, sonst der Katalogname.
 
 ## Oberfläche, Darstellung und Validierung
 
@@ -518,6 +528,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 - Rechts: Eigenschaften (Name, Maße, Leistung, Anschlüsse …) und darunter die Prüfliste
 - Fußzeile: Maßstab, Mauskoordinate, Hinweis zum aktiven Werkzeug (z. B. „Klick setzt Startpunkt · Esc bricht ab“)
 - Ebenen-Schalter: Luftbild, Stände, Items, Strom, Wasser, Zäune, Beschriftungen
+- Reiter „Einstellungen“ (links, Festlegung vor Etappe 8): ab welchem Maßstab Namen, Kabellängen, Zaun-Querstreben und Items erscheinen. Die Werte gelten pro Gerät (Browser), nicht pro Projekt, und lassen sich auf die Standardwerte zurücksetzen.
 
 **Tastatur:** `V` Auswahl · `R` drehen · `Entf` löschen · `Esc` abbrechen · `Strg+Z/Y` Undo/Redo · `Alt` Fangen aus · `Strg+D` duplizieren
 
@@ -525,11 +536,12 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 
 | Ebene | Sichtbar ab Auflösung | Darstellung |
 | --- | --- | --- |
-| Zelte, Stände, Bühnen, Sonderbauten | immer | Fläche + Umriss, Standname ab ≤ 0,5 m/px |
-| Items | ≤ 0,05 m/px (einstellbar) | Rechteck mit Symbol |
-| Kabel / Schläuche | immer | Strom orange, Wasser blau, Strichstärke nach Typ (32 A dicker) |
-| Kabellängen-Beschriftung | ≤ 0,2 m/px | Länge am Kabelstück |
+| Zelte, Stände, Bühnen, Sonderbauten | immer | Fläche + Umriss, Namen ab ≤ 0,5 m/px (einstellbar) |
+| Items | ≤ 0,05 m/px (einstellbar) | Rechteck mit Symbol, ohne Beschriftung |
+| Kabel / Schläuche | immer | Strom orange, Wasser blau, Strichstärke nach Typ (32 A dicker); Wasser-Beschriftungen über dem Punkt, Strom darunter |
+| Kabellängen-Beschriftung | ≤ 0,2 m/px (einstellbar) | Länge am Kabelstück |
 | Zaun | immer | Linie je Element (mit 5 cm Spiel am Fuß), Rolle als Kreis |
+| Zaun-Querstreben (Fußmarken) | ≤ 0,1 m/px (einstellbar) | kurzer Strich quer zum Zaun an jedem Elementstoß |
 
 **Prüfregeln**
 
@@ -542,7 +554,7 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 | Verbraucher ohne Leistung (zählt mit 0 kW) | Warnung |
 | Anschluss / Leitung überlastet | Fehler |
 | Adapter nötig (Stecker ≠ Leitung) | Hinweis |
-| Bühne ohne Stromanschluss | Fehler |
+| Bühne (oder lose Bühnenfläche) ohne angeschlossenen Stromverbraucher | Fehler |
 | Item außerhalb der Zeltfläche | Warnung |
 | Items überlappen / Item steht im Freiraum | Warnung |
 | Stand ohne Namen | Warnung |
@@ -682,6 +694,8 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
    - Verbraucher-Items mit Anschluss an das Stromnetz
    - Maßstabsabhängige Anzeige der Items auf der Hauptkarte
 8. **Bühnen und Sonderbauten** (2–3 Abende)
+   - Bühnenflächen und Sonderbauten im Flächenkatalog, Bühnen als eigene Stand-Art, Katalog-Verbraucher, Pflicht-Stromanschluss
+   - Vorab: Einstellungen-Reiter für Maßstabsschwellen, Lagesperre für Zäune, Luftbild im Stand-Editor
 9. **Auswertungen und Export** (3–4 Abende)
    - Alle Listen als CSV, GeoJSON-ZIP, QGIS-Projektvorlage mit Layout und Atlas
 10. **Tablet-Ansicht mit Live-Standort** (3–4 Abende)

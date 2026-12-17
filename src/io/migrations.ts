@@ -48,6 +48,17 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
       }),
     };
   },
+  // Schema 5 (stage 8): stages and special structures join the footprint catalog (the separate,
+  // never used `stages`/`specials` catalogs go); the item display threshold became a per-device
+  // setting. Entries may bring consumers, consumers may come from the catalog, fences can be locked.
+  4: (doc) => {
+    const { stages: _stages, specials: _specials, ...catalogs } = (doc.catalogs ?? {}) as RawDocument;
+    const { itemMinZoomResolution: _zoom, ...settings } = (doc.settings ?? {}) as RawDocument;
+    void _stages;
+    void _specials;
+    void _zoom;
+    return { ...doc, schemaVersion: 5, catalogs, settings };
+  },
 };
 
 export type MigrationErrorReason = 'missing-version' | 'newer-version' | 'missing-migration';
