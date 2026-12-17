@@ -37,7 +37,12 @@ window.addEventListener('pagehide', () => {
   void session.flush();
   cloud?.onPageHide();
 });
-document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flush();
+  else void cloud?.reconnect();
+});
+// An offline copy is replaced by the server state as soon as the connection is back.
+window.addEventListener('online', () => void cloud?.reconnect());
 
 initCloud()
   .then(() => session.start(cloud ? (id) => cloud.reopen(id) : undefined))

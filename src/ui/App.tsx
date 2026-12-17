@@ -5,6 +5,7 @@ import { useProjectStore } from '../store/projectStore';
 import { useSessionStore, type Session } from '../store/session';
 import { CloudBar } from './CloudBar';
 import { StandEditor } from '../editor/StandEditor';
+import { FieldView } from '../field/FieldView';
 import { useRoute } from '../store/route';
 import { Header } from './Header';
 import { ReportsView } from './ReportsView';
@@ -17,10 +18,20 @@ export function App({ session, cloud }: { session: Session; cloud: CloudSession 
   const fatalError = useSessionStore((s) => s.fatalError);
   const standId = useRoute((s) => s.standId);
   const reports = useRoute((s) => s.reports);
+  const field = useRoute((s) => s.field);
   useUndoShortcuts();
 
   if (fatalError) return <div className="loading" role="alert">{fatalError}</div>;
   if (!ready) return <div className="loading">Projekt wird geladen …</div>;
+
+  if (field) {
+    return (
+      <div className="app app--field">
+        <NoticeBar />
+        <FieldView cloud={cloud} />
+      </div>
+    );
+  }
 
   return (
     <div className="app">

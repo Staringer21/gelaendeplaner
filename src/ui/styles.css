@@ -245,8 +245,17 @@ input {
   position: absolute;
   top: 8px;
   right: 8px;
+  /* Narrow maps (tablets): wrap instead of covering the zoom buttons on the left. */
+  left: 48px;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  pointer-events: none;
+}
+
+.map-buttons > * {
+  pointer-events: auto;
 }
 
 .map-buttons button {
@@ -1053,4 +1062,155 @@ button.primary {
 
 .report-table tbody tr:not(.total):hover td {
   background: var(--accent-soft);
+}
+
+/* Stage 10: on-site view for tablets */
+.app--field {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'notice'
+    'main';
+}
+
+.field-main {
+  display: flex;
+  flex-direction: column;
+  /* Room for the iPad's rounded corners and home bar when installed as a web app. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.field-main button,
+.field-main input,
+.field-main select {
+  min-height: 44px;
+  font-size: 16px; /* also keeps iOS from zooming into inputs */
+}
+
+.field-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.field-title {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+}
+
+.field-search {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.field-search input {
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.field-hits {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+.field-hits li.muted {
+  padding: 10px 12px;
+}
+
+.field-hits button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  text-align: left;
+  background: transparent;
+}
+
+.field-hits button:hover,
+.field-hits button:focus-visible {
+  background: var(--accent-soft);
+}
+
+.field-note {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.field-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.field-popover {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 10px;
+  width: 280px;
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--panel);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+.field-location {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  bottom: 34px;
+  padding: 8px 12px;
+  border-radius: 18px;
+  font-size: 14px;
+  background: rgb(255 255 255 / 0.95);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+}
+
+.field-location--warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.field-panel {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: min(380px, calc(100% - 20px));
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  background: var(--panel);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
+}
+
+.field-panel-head {
+  display: flex;
+  justify-content: flex-end;
 }

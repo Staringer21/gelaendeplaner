@@ -590,7 +590,7 @@ Alle Listen werden live aus dem Plan berechnet und lassen sich als CSV herunterl
 
 - Cloud-Projekte liegen in Supabase (siehe „Benutzer, Rechte und Bearbeitungssperre“). Wer die Sperre hält, speichert automatisch etwa 1,5 Sekunden nach jeder Änderung. Lokale Projekte bleiben im Browser (IndexedDB).
 - Gespeichert wird mit Versionszähler: Ein Speichern gelingt nur, wenn die Version auf dem Server noch die erwartete ist. So kann nie unbemerkt etwas überschrieben werden.
-- IndexedDB hält eine lokale Kopie, damit das iPad den Plan auch ohne Netz anzeigt und ungespeicherte Änderungen einen Verbindungsabbruch überstehen. (Offline-Kopie von Cloud-Projekten folgt mit der Tablet-Ansicht in Etappe 10.)
+- IndexedDB hält eine lokale Kopie, damit das iPad den Plan auch ohne Netz anzeigt und ungespeicherte Änderungen einen Verbindungsabbruch überstehen. Von Cloud-Projekten liegt der zuletzt vom Server gesehene Stand als Offline-Kopie vor (siehe „Tablet-Ansicht mit Live-Standort“).
 - „Als Datei sichern“ erzeugt eine `.festplan.json` als Backup; „Aus Datei laden“ legt daraus ein Projekt an.
 - Jede Datei und jeder Datensatz trägt `schemaVersion`. Beim Laden älterer Stände laufen Migrationen Schritt für Schritt.
 - Undo/Redo-Historie bleibt nur während der Sitzung erhalten.
@@ -665,10 +665,16 @@ Row Level Security: Lesen dürfen alle Mitglieder. Schreiben auf `projects` darf
 
 Auf dem iPad läuft dieselbe App in einer vereinfachten Vor-Ort-Ansicht mit dem eigenen Standort auf dem Plan. Sie ist standardmäßig nur zum Ansehen da; wer die Sperre holt, kann auch dort kleine Korrekturen machen.
 
-- **Oberfläche:** große Touch-Ziele, Suche nach Stand oder Verbraucher, Antippen zeigt Name, Zelte, Anschluss und Kabelweg. Ebenen-Schalter wie am Rechner.
-- **Live-Standort:** `navigator.geolocation.watchPosition`, Umrechnung von WGS84 nach EPSG:25832 mit proj4, Punkt mit Genauigkeitskreis und Knopf „Mir folgen“. Der Browser fragt beim ersten Mal nach der Freigabe.
+- **Einstieg:** Auf Touch-Geräten (Media-Query `any-pointer: coarse`) steht über der Karte der Knopf „Vor-Ort-Ansicht“ (Adresse `#/vor-ort`). Er wechselt in die vereinfachte Ansicht und schaltet dabei den Live-Standort ein; „Volle Ansicht“ führt zurück. Am Rechner ohne Touch gibt es den Knopf nicht.
+- **Oberfläche:** Kopfleiste mit Projektname, Suche, „Mein Standort“, „Mir folgen“, „Ebenen“, „Luftbild offline …“, Bearbeiten und „Volle Ansicht“; darunter nur die Karte. Touch-Ziele mindestens 44 px, Schrift 16 px. Keine Kataloge und keine Werkzeuge zum Platzieren.
+- **Antippen** öffnet rechts das Eigenschaften-Panel des Objekts (Name, Zelte, Anschluss, Last). Der Kabel- bzw. Schlauchweg bis zur Steckdose/Zapfstelle wird hervorgehoben, bei einem Stand oder einer Fläche für alle ihre Verbraucher (gilt auch in der vollen Ansicht).
+- **Suche** (`src/domain/search.ts`): Stände und Bühnen mit Namen, Stellplätze, Sonderbauten, Bühnenflächen außerhalb von Bühnen, Steckdosen, Verteiler, Zapfstellen und Verbraucher. Groß-/Kleinschreibung und Akzente egal („crepes“ findet „Crêpes“), jedes Wort muss im Namen oder in der Art vorkommen („strom bierstand“). Namen, die mit dem Suchtext beginnen, stehen vorn. Ein Treffer wählt das Objekt aus und zoomt hin.
+- **Bearbeiten (Festlegung Etappe 10):** standardmäßig nur ansehen. Cloud-Projekte: „Bearbeiten starten/beenden“ mit der Sperre. Lokale Projekte: Schalter „Korrigieren“. Erlaubt sind Verschieben/Drehen und Eigenschaften ändern, nichts Neues platzieren.
+- **Live-Standort:** `navigator.geolocation.watchPosition` (hohe Genauigkeit), Umrechnung von WGS84 nach EPSG:25832 mit proj4, Punkt mit Genauigkeitskreis, bei Bewegung ein Richtungspfeil (aus GPS, kein Kompass; Karte bleibt nach Norden ausgerichtet). „Mir folgen“ hält den Standort in der Mitte, bis die Karte von Hand verschoben oder ein Suchtreffer gewählt wird. Anzeige unten links: „Standort ± 4 m“, ab ± 30 m mit Hinweis „ungenau (ohne GPS?)“, sonst Meldungen für verweigerte Freigabe, fehlendes Signal oder fehlende Unterstützung.
 - **Genauigkeit:** Nur iPads mit Mobilfunk haben GPS. Ein reines WLAN-iPad schätzt den Standort grob und ist für die Orientierung auf dem Gelände kaum brauchbar.
-- **Installation:** Als Web-App zum Home-Bildschirm hinzufügen (PWA). Der zuletzt geladene Plan ist offline verfügbar; das Luftbild braucht Netz, außer für bereits angesehene Kacheln.
+- **Installation:** Als Web-App zum Home-Bildschirm hinzufügen (PWA mit `vite-plugin-pwa`: Manifest, Icons, Service Worker). Die App-Dateien liegen offline vor; neue Versionen werden beim nächsten Start geladen.
+- **Offline-Plan:** Von Cloud-Projekten hält das Gerät den zuletzt vom Server gesehenen Stand (nur das zuletzt geöffnete Projekt; bei Abmelden gelöscht). Ist der Server beim Start nicht erreichbar, öffnet sich diese Kopie nur zum Ansehen mit dem Hinweis „Offline · Stand vom …“; Bearbeiten geht offline nicht. Kommt die Verbindung zurück, lädt die App den aktuellen Stand („Neu verbinden“ oder automatisch). Lokale Projekte liegen ohnehin im Browser.
+- **Luftbild offline:** Angesehene Luftbild-Kacheln bleiben im Zwischenspeicher des Geräts (bis 6000 Kacheln, 120 Tage). „Luftbild offline …“ lädt vorab alle Kacheln des Planbereichs mit 50 m Rand von etwa 2 m/px bis zur vollen Auflösung, mit Anzeige von Anzahl, Größe und Fortschritt. OpenStreetMap-Kacheln werden nur beim Ansehen zwischengespeichert.
 
 ## Etappenplan
 
@@ -708,6 +714,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
    - Festgelegt: eigene Ansicht „Auswertungen“, CSV für Excel (deutsch), Gesamtplan A3 quer und Atlas A4 quer mit Luftbild, PNG-Ausschnitt aus der Karte
 10. **Tablet-Ansicht mit Live-Standort** (3–4 Abende)
     - Vor-Ort-Oberfläche, Suche, Standort mit Genauigkeitskreis, Installation als Web-App, Offline-Ansicht
+    - Festgelegt: eigene Ansicht über einen Knopf auf Touch-Geräten (schaltet den Standort ein), Korrekturen = Verschieben + Eigenschaften, Luftbild zum Vorladen, Karte nach Norden ausgerichtet
 
 **Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
 

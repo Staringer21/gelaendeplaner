@@ -276,3 +276,80 @@ describe('cloud session', () => {
     expect(useSessionStore.getState().source).toBe('local');
   });
 });
+
+describe('offline copy', () => {
+  /** A backend that fails like a lost connection while `offline` is set. */
+  function unreliable(inner: Backend) {
+    const state = { offline: false };
+    const backend = new Proxy(inner, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown;
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          if (state.offline && key !== 'subscribe' && key !== 'onAuthChange') return Promise.reject(new Error('Failed to fetch'));
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    return { backend, state };
+  }
+
+  /** Signs up, creates "Festival" in the cloud and leaves it saved; returns what a restart needs. */
+  async function firstVisit() {
+    const { cloud, server, repo } = await setup();
+    await cloud.signUp('ich@example.org', 'geheim123');
+    const id = await cloud.createProject('Festival');
+    renameProject('Festival offline');
+    await cloud.flush();
+    await cloud.stopEditing();
+    return { server, repo, id };
+  }
+
+  async function restart(server: FakeServer, repo: ReturnType<typeof createLocalProjectRepository>, offline: boolean) {
+    const { backend, state } = unreliable(createFakeBackend(server));
+    await backend.signIn('ich@example.org', 'geheim123');
+    state.offline = offline;
+    const session = createSession({ repo, autosaveDelayMs: 5 });
+    useCloud.setState({ available: false, user: null, projects: [], current: null });
+    const cloud = createCloudSession({ backend, session, notify: () => {}, autosaveDelayMs: 5, heartbeatMs: 60_000, pollMs: 60_000 });
+    disposers.push(() => {
+      cloud.dispose();
+      session.dispose();
+    });
+    await cloud.init().catch(() => {});
+    await session.start((id) => cloud.reopen(id));
+    return { cloud, state };
+  }
+
+  it('shows the last server state read-only without a connection', async () => {
+    const { server, repo, id } = await firstVisit();
+    const { cloud, state } = await restart(server, repo, true);
+    expect(project().name).toBe('Festival offline');
+    expect(current()).toMatchObject({ id, mode: 'view', version: 2 });
+    expect(current().offline?.savedAt).toBeTruthy();
+    expect(useProjectStore.getState().readOnly).toBe(true);
+    expect(await cloud.startEditing()).toEqual({ ok: false, reason: 'offline' });
+
+    expect(await cloud.reconnect()).toBe(false);
+    state.offline = false;
+    expect(await cloud.reconnect()).toBe(true);
+    expect(current().offline).toBeUndefined();
+    expect(await cloud.startEditing()).toEqual({ ok: true });
+  });
+
+  it('opens the server state when online', async () => {
+    const { server, repo, id } = await firstVisit();
+    await restart(server, repo, false);
+    expect(current()).toMatchObject({ id, mode: 'view' });
+    expect(current().offline).toBeUndefined();
+  });
+
+  it('forgets the copy on sign-out', async () => {
+    const { cloud, repo } = await setup();
+    await cloud.signUp('ich@example.org', 'geheim123');
+    const id = await cloud.createProject('Festival');
+    expect(await repo.loadCloudCopy(id)).toMatchObject({ id, version: 1, role: 'owner' });
+    await cloud.signOut();
+    expect(await repo.loadCloudCopy(id)).toBeUndefined();
+  });
+});

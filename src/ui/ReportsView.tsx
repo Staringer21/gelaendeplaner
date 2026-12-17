@@ -1,15 +1,12 @@
 import { useMemo, useState } from 'react';
-import { chainOf, chainPoints } from '../domain/fences/chains';
-import { projectShapeIndex } from '../domain/footprints/shapes';
-import { networkIndex } from '../domain/network/graph';
 import { buildReports } from '../domain/reports/reports';
 import type { Cell, Column, Report, ReportId, RowRef } from '../domain/reports/table';
-import type { Project, Vec2 } from '../domain/types';
 import { reportCsv } from '../io/export/csv';
 import { fitPoints } from '../map/mapBridge';
 import { closeReports } from '../store/route';
 import { useProjectStore } from '../store/projectStore';
-import { targetForFootprint, useSelection, type Target } from '../store/selection';
+import { useSelection } from '../store/selection';
+import { locate } from './locate';
 import { fileSlug } from '../io/projectFile';
 import { downloadBlob } from './download';
 import { showNotice } from './notices';
@@ -20,30 +17,6 @@ const display = (v: Cell, c: Column) =>
     : typeof v === 'number'
       ? v.toLocaleString('de-DE', { minimumFractionDigits: c.digits ?? 0, maximumFractionDigits: c.digits ?? 0 })
       : v;
-
-/** Map target and points of a report row, for "Auf der Karte zeigen". */
-function locate(project: Project, ref: RowRef): { target: Target; points: Vec2[] } | null {
-  const shapes = projectShapeIndex(project);
-  switch (ref.type) {
-    case 'stand': {
-      const stand = project.stands.find((s) => s.id === ref.id);
-      if (!stand) return null;
-      return { target: { type: 'stand', id: stand.id }, points: stand.footprintIds.flatMap((id) => shapes.byId.get(id)?.corners ?? []) };
-    }
-    case 'footprint':
-      return { target: targetForFootprint(project, ref.id), points: shapes.byId.get(ref.id)?.corners ?? [] };
-    case 'node': {
-      const at = networkIndex(project).positions.get(ref.id);
-      return { target: { type: 'node', id: ref.id }, points: at ? [at] : [] };
-    }
-    case 'segment':
-      return { target: { type: 'segment', id: ref.id }, points: networkIndex(project).routes.get(ref.id) ?? [] };
-    case 'fence': {
-      const chain = chainOf(project, ref.id);
-      return chain ? { target: { type: 'fence', id: chain.id }, points: chainPoints(project, chain) } : null;
-    }
-  }
-}
 
 /** Full-screen reports with CSV downloads and the QGIS export (PLAN, "Auswertungen"). */
 export function ReportsView() {

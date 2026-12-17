@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { chainOf, fenceIndex } from '../domain/fences/chains';
+import { consumerOwnerId } from '../domain/network/editing';
 import type { FenceSide, Project } from '../domain/types';
 import { useProjectStore } from './projectStore';
 
@@ -112,3 +113,10 @@ useProjectStore.subscribe((state, prev) => {
 
 export const selectedNodeIds = (targets: Target[]) => targets.filter((t) => t.type === 'node').map((t) => t.id);
 export const selectedSegmentIds = (targets: Target[]) => targets.filter((t) => t.type === 'segment').map((t) => t.id);
+
+/** Consumers belonging to the selected stands and areas (their supply is highlighted). */
+export function ownedConsumerIds(project: Project, targets: Target[]): string[] {
+  const owners = new Set(targets.filter((t) => t.type === 'stand' || t.type === 'footprint').map((t) => t.id));
+  if (owners.size === 0) return [];
+  return project.nodes.filter((n) => n.type === 'consumer' && owners.has(consumerOwnerId(project, n) ?? '')).map((n) => n.id);
+}

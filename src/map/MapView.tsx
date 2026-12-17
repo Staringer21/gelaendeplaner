@@ -1,4 +1,4 @@
-import { useEffect, useRef, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import OlMap from 'ol/Map';
 import View from 'ol/View';
 import { defaults as defaultControls, ScaleLine } from 'ol/control';
@@ -10,12 +10,14 @@ import type { Vec2 } from '../domain/types';
 import { overlappingIds } from '../domain/validation';
 import { setHomeView } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
-import { selectedFenceRunIds, selectedNodeIds, selectedSegmentIds, useSelection } from '../store/selection';
+import { ownedConsumerIds, selectedFenceRunIds, selectedNodeIds, selectedSegmentIds, useSelection } from '../store/selection';
 import { useCableChoice } from '../store/cableChoice';
 import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
 import { CableChoiceCard } from '../ui/CableChoiceCard';
 import { fileSlug } from '../io/projectFile';
 import { downloadBlob } from '../ui/download';
+import { isTouchDevice } from '../ui/touch';
+import { openField } from '../store/route';
 import { showNotice } from '../ui/notices';
 import { baseAttributionText, createMapLayers, type MapLayers } from './layers';
 import { renderFences } from './layers/fenceLayer';
@@ -25,6 +27,7 @@ import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { useLayerSettings } from './layerSettings';
 import { useDisplaySettings } from './displaySettings';
+import { attachLocationLayer } from './layers/locationLayer';
 import { registerMap, takeLastView } from './mapBridge';
 import { renderMapImage } from './mapImage';
 import { useMapStatus } from './mapStatus';
@@ -41,7 +44,8 @@ const MAX_RESOLUTION = 500;
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
-export function MapView() {
+/** `field`: the on-site view (live position, no planning buttons). */
+export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
   const targetRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<OlMap | null>(null);
   const layersRef = useRef<MapLayers | null>(null);
@@ -49,6 +53,9 @@ export function MapView() {
   const restoredRef = useRef(false);
   const projectId = useProjectStore((s) => s.project?.id);
   const multi = useSelection((s) => s.multi);
+  const [touch] = useState(isTouchDevice);
+  // Fixed for the life of the map.
+  const fieldRef = useRef(variant === 'field');
 
   // Create the map, its layers and the tool bridge once.
   useEffect(() => {
@@ -108,7 +115,8 @@ export function MapView() {
         });
         const nodeIds = selectedNodeIds(targets);
         const segmentIds = selectedSegmentIds(targets);
-        const path = selectionPath(project, nodeIds, segmentIds);
+        // A selected stand or area shows the cable and hose ways of its consumers.
+        const path = selectionPath(project, [...nodeIds, ...ownedConsumerIds(project, targets)], segmentIds);
         for (const medium of ['power', 'water'] as const) {
           renderNetwork(layers.overlays[medium].getSource()!, project, {
             medium,
@@ -163,6 +171,8 @@ export function MapView() {
       }),
     ];
     redraw();
+
+    if (fieldRef.current) unsubscribers.push(attachLocationLayer(map));
 
     mapRef.current = map;
     layersRef.current = layers;
@@ -297,26 +307,33 @@ export function MapView() {
   return (
     <div className="map-wrap" onDragOver={onDragOver} onDrop={onDrop}>
       <div ref={targetRef} className="map" data-testid="map" tabIndex={0} />
-      <div className="map-buttons">
-        <button type="button" onClick={() => goHome(mapRef.current)} title="Zur Startansicht des Projekts">
-          Startansicht
-        </button>
-        <button type="button" onClick={saveHome} title="Aktuellen Kartenausschnitt als Startansicht speichern">
-          Als Startansicht setzen
-        </button>
-        <button
-          type="button"
-          aria-pressed={multi}
-          className={multi ? 'active' : undefined}
-          onClick={() => useSelection.getState().setMulti(!multi)}
-          title="Jeder Klick fügt zur Auswahl hinzu oder entfernt; Ziehen auf freier Fläche wählt per Rahmen (auch Strg/Umschalt+Klick)"
-        >
-          Mehrfachauswahl
-        </button>
-        <button type="button" onClick={() => void saveImage()} title="Sichtbaren Kartenausschnitt als PNG-Bild speichern">
-          Ausschnitt als Bild
-        </button>
-      </div>
+      {variant === 'plan' && (
+        <div className="map-buttons">
+          {touch && (
+            <button type="button" onClick={openField} title="Vereinfachte Ansicht für das Tablet mit Live-Standort">
+              Vor-Ort-Ansicht
+            </button>
+          )}
+          <button type="button" onClick={() => goHome(mapRef.current)} title="Zur Startansicht des Projekts">
+            Startansicht
+          </button>
+          <button type="button" onClick={saveHome} title="Aktuellen Kartenausschnitt als Startansicht speichern">
+            Als Startansicht setzen
+          </button>
+          <button
+            type="button"
+            aria-pressed={multi}
+            className={multi ? 'active' : undefined}
+            onClick={() => useSelection.getState().setMulti(!multi)}
+            title="Jeder Klick fügt zur Auswahl hinzu oder entfernt; Ziehen auf freier Fläche wählt per Rahmen (auch Strg/Umschalt+Klick)"
+          >
+            Mehrfachauswahl
+          </button>
+          <button type="button" onClick={() => void saveImage()} title="Sichtbaren Kartenausschnitt als PNG-Bild speichern">
+            Ausschnitt als Bild
+          </button>
+        </div>
+      )}
       <AttachSuggestionCard />
       <CableChoiceCard />
     </div>

@@ -25,6 +25,8 @@ export interface CloudCurrent {
   mode: CloudMode;
   lock: LockInfo | null;
   saveStatus: SaveStatus;
+  /** Shown from the offline copy because the server is not reachable (read-only). */
+  offline?: { savedAt: string };
 }
 
 export interface CloudState {
@@ -70,6 +72,8 @@ export function createCloudSession({
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
   let saving: Promise<void> = Promise.resolve();
+  /** The server could not be reached at startup: the offline copy may stand in. */
+  let unreachable = false;
 
   const current = () => useCloud.getState().current;
   const patch = (p: Partial<CloudCurrent>) => {
@@ -92,10 +96,19 @@ export function createCloudSession({
     if (claimed > 0) notify('info', `Du wurdest zu ${claimed === 1 ? 'einem Projekt' : `${claimed} Projekten`} eingeladen.`);
   };
 
-  const init = async () => {
-    useCloud.setState({ available: true });
+  const restoreUser = async () => {
     const user = await backend.currentUser();
     if (user) await afterSignIn(user);
+  };
+
+  const init = async () => {
+    useCloud.setState({ available: true });
+    try {
+      await restoreUser();
+    } catch (e) {
+      unreachable = true;
+      throw e;
+    }
     backend.onAuthChange((u) => {
       const before = useCloud.getState().user;
       if (u?.id === before?.id) return;
@@ -111,6 +124,7 @@ export function createCloudSession({
       await close();
       await session.openLatestLocal();
     }
+    await session.cloudCopies.clear();
     await backend.signOut();
     useCloud.setState({ user: null, projects: [] });
   };
@@ -135,6 +149,7 @@ export function createCloudSession({
         });
         if (r.ok) {
           patch({ version: r.version, saveStatus: dirty ? 'pending' : 'saved' });
+          keepCopy(c.id, project, r.version, c.role);
         } else {
           await lockLost(r.reason === 'conflict' ? 'conflict' : 'lock');
         }
@@ -169,11 +184,18 @@ export function createCloudSession({
   // ---------------------------------------------------------------------------------------------
   // Opening and live updates
 
+  /** Keeps the server state for offline viewing; failures only cost the offline copy. */
+  const keepCopy = (id: string, project: Project, version: number, role: Role) => {
+    session.cloudCopies.save({ id, project, version, role }).catch((e: unknown) => console.error('Offline copy failed', e));
+  };
+
   const loadDocument = async (id: string) => {
     const cp = await backend.loadProject(id);
     const project = loadProjectDocument(cp.data);
     // The cloud row id is authoritative.
-    return { project: project.id === id ? project : { ...project, id }, version: cp.version, role: cp.role };
+    const loaded = { project: project.id === id ? project : { ...project, id }, version: cp.version, role: cp.role };
+    keepCopy(id, loaded.project, loaded.version, loaded.role);
+    return loaded;
   };
 
   const refreshLock = async () => {
@@ -230,15 +252,61 @@ export function createCloudSession({
     await session.setLastOpened(CLOUD_MARKER + id);
   };
 
-  /** For startup: reopens a cloud project if signed in and still a member. */
+  /** Shows the offline copy of a cloud project, read-only; false if there is none. */
+  const openOffline = async (id: string): Promise<boolean> => {
+    const copy = await session.cloudCopies.load(id);
+    if (!copy) return false;
+    await close();
+    useProjectStore.getState().setReadOnly(true);
+    useProjectStore.getState().load(copy.project);
+    useSessionStore.setState({ source: 'cloud' });
+    useCloud.setState({
+      current: {
+        id,
+        role: copy.role,
+        version: copy.version,
+        mode: 'view',
+        lock: null,
+        saveStatus: 'saved',
+        offline: { savedAt: copy.savedAt },
+      },
+    });
+    return true;
+  };
+
+  /**
+   * For startup: reopens a cloud project if signed in and still a member. Without a connection
+   * the offline copy stands in.
+   */
   const reopen = async (id: string): Promise<boolean> => {
-    if (!useCloud.getState().user) return false;
+    if (!useCloud.getState().user) return unreachable ? openOffline(id) : false;
     try {
       await open(id);
       return true;
     } catch (e) {
-      if (e instanceof BackendError && e.code === 'not-found') return false;
+      if (e instanceof BackendError && (e.code === 'not-found' || e.code === 'not-allowed')) {
+        await session.cloudCopies.clear();
+        return false;
+      }
+      if (await openOffline(id)) return true;
       throw e;
+    }
+  };
+
+  /** Back online: replaces the offline copy with the server state (stays offline on failure). */
+  const reconnect = async (): Promise<boolean> => {
+    const c = current();
+    if (!c?.offline) return false;
+    try {
+      if (!useCloud.getState().user) await restoreUser();
+      if (!useCloud.getState().user) return false;
+      await open(c.id);
+      unreachable = false;
+      notify('info', 'Wieder verbunden: Der Plan ist auf dem Stand des Servers.');
+      return true;
+    } catch (e) {
+      console.error('Still offline', e);
+      return false;
     }
   };
 
@@ -260,6 +328,7 @@ export function createCloudSession({
   const startEditing = async (force = false): Promise<AcquireResult> => {
     const c = current();
     if (!c || !canEdit(c.role)) return { ok: false, reason: 'not-allowed' };
+    if (c.offline) return { ok: false, reason: 'offline' };
     const r = await backend.acquireLock(c.id, force);
     if (!r.ok) {
       await refreshLock();
@@ -361,6 +430,7 @@ export function createCloudSession({
   };
 
   const deleteProject = async (id: string) => {
+    await session.cloudCopies.clear();
     if (current()?.id === id) {
       await close();
       await backend.deleteProject(id);
@@ -375,6 +445,7 @@ export function createCloudSession({
   const leaveProject = async (id: string) => {
     const user = useCloud.getState().user;
     if (!user) return;
+    await session.cloudCopies.clear();
     if (current()?.id === id) {
       await close();
       await session.openLatestLocal();
@@ -406,6 +477,7 @@ export function createCloudSession({
     refreshProjects,
     open,
     reopen,
+    reconnect,
     close,
     startEditing,
     stopEditing,

@@ -1,3 +1,4 @@
+import { planExtent } from '../../domain/planExtent';
 import { entryOf, footprintSize } from '../../domain/catalog/footprints';
 import { chainRuns, fenceChains } from '../../domain/fences/chains';
 import { elementSegments } from '../../domain/fences/geometry';
@@ -56,9 +57,6 @@ export const EXPORT_LAYERS = [
   'strom_knoten',
 ] as const;
 export type ExportLayer = (typeof EXPORT_LAYERS)[number];
-
-/** Margin around everything in the plan for the overview map (metres). */
-export const PLAN_MARGIN = 10;
 
 /** Millimetre precision keeps the files small. */
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -256,35 +254,20 @@ export function exportLayers(project: Project): Record<ExportLayer, FeatureColle
     strom_kabel: collection('strom_kabel', cables('power')),
     strom_knoten: collection('strom_knoten', nodes('power')),
   };
-  return { planbereich: collection('planbereich', [planArea(project, Object.values(layers))]), ...layers };
+  return { planbereich: collection('planbereich', [planArea(project)]), ...layers };
 }
 
 /**
  * One rectangle around everything in the plan plus a margin: the QGIS overview layout takes its
  * map extent from it. Without content it falls back to the project's start view.
  */
-function planArea(project: Project, layers: FeatureCollection[]): Feature {
-  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-  const visit = (c: unknown): void => {
-    if (Array.isArray(c) && typeof c[0] === 'number') {
-      const [x, y] = c as Vec2;
-      x0 = Math.min(x0, x);
-      y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x);
-      y1 = Math.max(y1, y);
-    } else if (Array.isArray(c)) c.forEach(visit);
-  };
-  for (const l of layers) for (const f of l.features) visit(f.geometry.coordinates);
-  if (!Number.isFinite(x0)) {
-    const [cx, cy] = project.settings.homeView.center;
-    [x0, y0, x1, y1] = [cx - 50, cy - 50, cx + 50, cy + 50];
-  }
-  const m = PLAN_MARGIN;
+function planArea(project: Project): Feature {
+  const [x0, y0, x1, y1] = planExtent(project);
   const box: Vec2[] = [
-    [x0 - m, y0 - m],
-    [x1 + m, y0 - m],
-    [x1 + m, y1 + m],
-    [x0 - m, y1 + m],
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
   ];
   return feature({ type: 'Polygon', coordinates: [ring(box)] }, { name: project.name });
 }

@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { Role } from '../backend/types';
 import type { Project } from '../domain/types';
 import { loadProjectDocument } from './projectFile';
 
@@ -15,12 +16,28 @@ interface StoredProject extends LocalProjectInfo {
   data: unknown;
 }
 
+/** Offline copy of a cloud project: the last state seen from the server (stage 10). */
+export interface CloudCopy {
+  id: string;
+  /** Server version of the copy. */
+  version: number;
+  role: Role;
+  /** ISO timestamp of when the copy was taken. */
+  savedAt: string;
+  project: Project;
+}
+
+interface StoredCloudCopy extends Omit<CloudCopy, 'project'> {
+  data: unknown;
+}
+
 interface GelaendeplanerDb extends DBSchema {
   projects: { key: string; value: StoredProject };
   meta: { key: string; value: string };
+  cloudCopies: { key: string; value: StoredCloudCopy };
 }
 
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const LAST_OPENED_KEY = 'lastOpenedProjectId';
 
 /** Local projects in IndexedDB. Survives reloads and offline use; Supabase takes over in stage 4. */
@@ -33,6 +50,10 @@ export interface LocalProjectRepository {
   remove(id: string): Promise<void>;
   getLastOpenedId(): Promise<string | undefined>;
   setLastOpenedId(id: string): Promise<void>;
+  /** Keeps the latest server state of a cloud project for offline viewing (replaces older copies). */
+  saveCloudCopy(copy: Omit<CloudCopy, 'savedAt'>): Promise<void>;
+  loadCloudCopy(id: string): Promise<CloudCopy | undefined>;
+  clearCloudCopies(): Promise<void>;
 }
 
 export function createLocalProjectRepository(
@@ -42,9 +63,12 @@ export function createLocalProjectRepository(
   let dbPromise: Promise<IDBPDatabase<GelaendeplanerDb>> | undefined;
   const db = () =>
     (dbPromise ??= openDB<GelaendeplanerDb>(dbName, DB_VERSION, {
-      upgrade(database) {
-        database.createObjectStore('projects', { keyPath: 'id' });
-        database.createObjectStore('meta');
+      upgrade(database, oldVersion) {
+        if (oldVersion < 1) {
+          database.createObjectStore('projects', { keyPath: 'id' });
+          database.createObjectStore('meta');
+        }
+        if (oldVersion < 2) database.createObjectStore('cloudCopies', { keyPath: 'id' });
       },
     }));
 
@@ -79,6 +103,22 @@ export function createLocalProjectRepository(
     },
     async setLastOpenedId(id) {
       await (await db()).put('meta', id, LAST_OPENED_KEY);
+    },
+    async saveCloudCopy({ id, version, role, project }) {
+      // Only the project in use is kept offline.
+      const tx = (await db()).transaction('cloudCopies', 'readwrite');
+      await tx.store.clear();
+      await tx.store.put({ id, version, role, savedAt: now().toISOString(), data: project });
+      await tx.done;
+    },
+    async loadCloudCopy(id) {
+      const row = await (await db()).get('cloudCopies', id);
+      if (!row) return undefined;
+      const { data, ...info } = row;
+      return { ...info, project: loadProjectDocument(data) };
+    },
+    async clearCloudCopies() {
+      await (await db()).clear('cloudCopies');
     },
   };
 }

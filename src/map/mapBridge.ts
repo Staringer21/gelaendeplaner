@@ -25,10 +25,13 @@ export function takeLastView(projectId: string | undefined): { center: Vec2; res
 }
 
 /** Zooms to the given points with some padding, but not closer than 0.05 m/px. */
-export function fitPoints(points: Vec2[]) {
+export function fitPoints(points: Vec2[], padding: [number, number, number, number] = [80, 80, 80, 80]) {
   if (!map || points.length === 0) return;
-  map.getView().fit(bbox(points), { padding: [80, 80, 80, 80], minResolution: 0.05, duration: 300 });
+  map.getView().fit(bbox(points), { padding, minResolution: 0.05, duration: 300 });
 }
+
+/** The main map while it is shown (e.g. for offline tile URLs). */
+export const currentMap = (): OlMap | null => map;
 
 /** Centre of the current view, e.g. as a fallback position. */
 export function viewCenter(): Vec2 | null {

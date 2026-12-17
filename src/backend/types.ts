@@ -47,7 +47,12 @@ export interface Invite {
   role: Role;
 }
 
-export type AcquireResult = { ok: true } | { ok: false; reason: 'locked'; holder: string } | { ok: false; reason: 'not-allowed' };
+export type AcquireResult =
+  | { ok: true }
+  | { ok: false; reason: 'locked'; holder: string }
+  | { ok: false; reason: 'not-allowed' }
+  /** The app shows an offline copy; editing needs the server (stage 10). */
+  | { ok: false; reason: 'offline' };
 
 export type SaveResult = { ok: true; version: number } | { ok: false; reason: 'no-lock' | 'conflict' | 'not-allowed' };
 

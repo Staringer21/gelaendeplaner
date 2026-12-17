@@ -216,6 +216,12 @@ export function createSession({ repo, newId = () => crypto.randomUUID(), autosav
   const onLeaveCloud = (fn: () => Promise<void>) => {
     leaveCloud = fn;
   };
+  /** Offline copies of cloud projects (stage 10). */
+  const cloudCopies = {
+    save: repo.saveCloudCopy.bind(repo),
+    load: repo.loadCloudCopy.bind(repo),
+    clear: repo.clearCloudCopies.bind(repo),
+  };
 
   return {
     start,
@@ -228,6 +234,7 @@ export function createSession({ repo, newId = () => crypto.randomUUID(), autosav
     loadLocal,
     setLastOpened,
     onLeaveCloud,
+    cloudCopies,
     dispose,
   };
 }
