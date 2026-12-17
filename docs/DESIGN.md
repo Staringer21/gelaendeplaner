@@ -4,7 +4,7 @@ This file is the binding design spec for the Geländeplaner UI. Read it before
 changing or adding any UI. `design-tokens.css` is the single source of truth for
 values; `reference/app-shell.html` shows the target layout as plain HTML.
 
-> Add this to the repo's `CLAUDE.md`:
+> Added to the repo's `CLAUDE.md` (done):
 >
 > ```
 > ## UI / Design
@@ -176,7 +176,7 @@ new font families · put a status bar back under the map.
 5. **Header.** Project name as title + chevron, merge "Als Datei sichern"/"Aus Datei laden" into a `Datei` menu, primary `Anmelden`.
 6. **Werkzeugleiste.** Replace `.map-buttons` with the bottom-center `.toolbar` (modes + actions as in §2). Move zoom to bottom-right, scale/coordinates chip to top-left. Remove `.statusbar`; its hint text becomes toolbar tooltips.
 7. **Inspector.** Selected object header, `.metric-grid`, Prüfliste as `.alert`s, project meta at the bottom.
-8. **Map theme.** Add `src/map/theme.js` (§5) and use it in all OL style functions.
+8. **Map theme.** Add `src/map/theme.ts` (§5) and use it in all OL style functions.
 9. **Responsive + Vor-Ort view** per §2.
 10. **Cleanup.** Remove legacy aliases from `design-tokens.css` once unused.
 
@@ -189,3 +189,36 @@ After each step: run the app, compare against `reference/app-shell.html`, check 
 - [ ] New map object type gets a `--map-*` token + entry in `mapTheme`.
 - [ ] German copy, short; long text in tooltip.
 - [ ] Keyboard + screen-reader check (§6), works at 1024px and in the tablet view.
+
+## 10. Decisions made while implementing (December 2026)
+
+These refine or deviate from the sections above; they were agreed during the migration.
+
+- **Fonts are self-hosted** via `@fontsource/inter` and `@fontsource/space-grotesk`
+  (imported in `src/main.tsx`), no Google Fonts request. The app works offline.
+- **Map colours ("Mischform").** Outlines, light fills and amber selection as in §5, but
+  stands keep their own (user-chosen) colour as outline + light fill, and cables keep
+  their utilisation colour (green/amber/red). Power is dashed `[6, 5]`, water `[2, 4]`.
+  Fences are drawn **solid** in `--map-zaun`, because dashed fence segments already mark
+  movable elements. Stand/template colours are project data, not tokens.
+- **`mapTheme()`** in `src/map/theme.ts` is a function that reads the CSS variables
+  lazily (CSS must load before the map modules; `main.tsx` imports styles first).
+  Extra map tokens: `--map-label-halo`, `--map-path`, `--map-snap`, `--map-location`,
+  `--map-item-*`, `--map-north`, and `--backdrop` for dialogs.
+- **Tool hint chip.** The status bar's hint text did not fit into tooltips alone: it is a
+  `.map-overlay.map-hint` chip above the toolbar, shown only when the active tool has
+  something to say. Scale + coordinate are a chip top-left.
+- **Messen** is a real tool (`src/map/tools/MeasureTool.ts`): click points, live segment
+  lengths and total, Shift snaps to 15°, Enter/double click finishes, Esc clears. Nothing
+  is stored.
+- **Vor Ort** appears in the toolbar only on touch devices (PLAN: the field view is for
+  tablets). The Startansicht button carries a small menu with "Als Startansicht setzen".
+- **Rail** is a `role="tablist"`; the active item uses `aria-selected="true"` (styled
+  like `aria-current`), because the rail controls the library panel.
+- **Notices** (file loaded, errors) are a one-line bar in the layout flow under the
+  header, not a floating overlay, so they never cover controls.
+- **Extra component classes:** `.alert--info`; the toolbar turns icon-only via a container
+  query when the map is ≤ 700 px wide.
+- **Responsive:** inspector drawer (`.inspector--main.is-open`) below 1280 px, library
+  overlay (`.library--main.is-open`, opened from the rail) below 1024 px. The stand editor
+  keeps both panels. Touch targets ≥ 44 px under `(pointer: coarse)`.

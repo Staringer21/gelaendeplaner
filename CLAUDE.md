@@ -25,6 +25,12 @@ Decisions are recorded in the spec, including the answered questions at its end
 - Map tools are small state machines that translate pointer events into store commands.
 - Tolerances (touch 0.02 m, snap radius 12 px, angle snap 8°) live in one config module.
 
+## UI / Design
+All UI work follows docs/DESIGN.md (design system "Nachtschicht").
+Use only tokens and component classes from src/styles/design-tokens.css.
+No hard-coded colors, font sizes, radii or spacing. UI copy stays German.
+Open docs/reference/app-shell.html to see the target layout.
+
 ## Working mode
 - Implement one stage from "Etappenplan" at a time; do not start the next stage unasked.
 - At the start of a stage, list the concrete tasks and confirm open points with me.

@@ -523,14 +523,18 @@ Der Bildschirm ist dreigeteilt: links Kataloge und Werkzeuge, in der Mitte die K
 
 **Aufbau**
 
-- Kopfzeile: Projektname, Speichern/Öffnen, Undo/Redo, Export, Auswertungen
-- Links: Reiter Zelte & Stellplätze · Bühnen · Sonderbauten · Strom · Wasser · Zaun
-- Rechts: Eigenschaften (Name, Maße, Leistung, Anschlüsse …) und darunter die Prüfliste
-- Fußzeile: Maßstab, Mauskoordinate, Hinweis zum aktiven Werkzeug (z. B. „Klick setzt Startpunkt · Esc bricht ab“)
-- Ebenen-Schalter: Luftbild, Stände, Items, Strom, Wasser, Zäune, Beschriftungen
+Gestaltung nach `docs/DESIGN.md` (Designsystem „Nachtschicht“, Festlegung nach V1.0):
+
+- Ganz links eine Icon-Leiste mit den Reitern Zelte & Stellplätze · Bühnen · Sonderbauten · Zaun · Strom · Wasser und unten „Einstellungen“
+- Kopfzeile: Projektname (Projekte über den Pfeil daneben), Undo/Redo, Speicherstand, Menü „Datei“ (Speichern/Öffnen), Auswertungen, Anmelden
+- Links: Bibliothek des gewählten Reiters (Suche, Vorlagen als Kacheln); darunter die Ebenen: Hintergrund Luftbild/OSM/Ohne und Schalter für Stände, Items, Strom, Wasser, Zäune, Beschriftungen
+- Rechts: ausgewähltes Objekt mit Kennzahlen (Name, Maße, Leistung, Anschlüsse …), darunter die Prüfliste, unten Projektdaten
+- Auf der Karte: oben links Maßstab und Mauskoordinate, unten mittig die Werkzeugleiste (Auswahl · Mehrfach · Messen | Vor Ort · Startansicht · Als Bild), unten rechts Zoom. Der Hinweis zum aktiven Werkzeug (z. B. „Klick setzt Startpunkt · Esc bricht ab“) erscheint als Chip über der Werkzeugleiste, nur wenn das Werkzeug etwas zu sagen hat. Die frühere Fußzeile entfällt.
+- Messen: Punkte klicken, Teilstrecken und Summe erscheinen live, `Umschalt` rastet auf 15°, `Enter`/Doppelklick beendet, `Esc` löscht. Es wird nichts gespeichert.
+- Schmale Fenster: unter 1280 px schiebt sich das Objekt-Panel bei Auswahl über die Karte, unter 1024 px öffnet die Icon-Leiste die Bibliothek als Overlay
 - Reiter „Einstellungen“ (links, Festlegung vor Etappe 8): ab welchem Maßstab Namen, Kabellängen, Zaun-Querstreben und Items erscheinen. Die Werte gelten pro Gerät (Browser), nicht pro Projekt, und lassen sich auf die Standardwerte zurücksetzen.
 
-**Tastatur:** `V` Auswahl · `R` drehen · `Entf` löschen · `Esc` abbrechen · `Strg+Z/Y` Undo/Redo · `Alt` Fangen aus · `Strg+D` duplizieren
+**Tastatur:** `V` Auswahl · `M` Mehrfachauswahl · `D` Messen · `R` drehen · `Entf` löschen · `Esc` abbrechen · `Strg+Z/Y` Undo/Redo · `Alt` Fangen aus · `Strg+D` duplizieren
 
 **Maßstabsabhängige Darstellung**
 
