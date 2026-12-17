@@ -101,9 +101,6 @@ export function Header({ session, cloud }: { session: Session; cloud: CloudSessi
           data-testid="file-input"
           onChange={(e) => void loadFile(e)}
         />
-      </div>
-
-      <div className="header-group">
         <button
           type="button"
           aria-pressed={reportsOpen}
