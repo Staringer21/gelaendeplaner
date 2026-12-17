@@ -24,7 +24,7 @@ export function StatusBar() {
         ca. {formatScale(scaleDenominator(resolution))} · {formatResolution(resolution)}
       </span>
       <span className="statusbar-coord">{pointer && !standId ? formatCoordinate(pointer) : '–'}</span>
-      <span className="statusbar-hint" data-testid="tool-hint">
+      <span className="statusbar-hint" data-testid="tool-hint" title={hint}>
         {hint}
       </span>
     </footer>

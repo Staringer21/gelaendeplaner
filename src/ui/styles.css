@@ -266,6 +266,13 @@ input {
   font-size: 12px;
   border-top: 1px solid var(--border);
   background: var(--panel);
+  /* Always one line: a wrapping hint would resize the map under the pointer. */
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.statusbar > * {
+  flex-shrink: 0;
 }
 
 .statusbar-coord {
@@ -276,6 +283,10 @@ input {
 .statusbar-hint {
   margin-left: auto;
   color: var(--muted);
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Dialog */
