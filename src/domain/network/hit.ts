@@ -1,6 +1,17 @@
 import { distance } from '../geometry/vec';
 import type { Project, Vec2 } from '../types';
-import { networkIndex, projectOnPolyline } from './graph';
+import { networkIndex, polylineLength, projectOnPolyline } from './graph';
+
+/** Distances closer than this count as the same line (metres). */
+const BUNDLE_EPS = 0.01;
+
+/** Metres of a cable's route that run along other cables (0 without a valid `follows`). */
+export function followedLength(project: Project, segmentId: string): number {
+  const ix = networkIndex(project);
+  const seg = ix.segments.get(segmentId);
+  if (!seg?.follows || !ix.followsValid.get(segmentId)) return 0;
+  return seg.follows.segmentIds.slice(0, -1).reduce((sum, id) => sum + polylineLength(ix.routes.get(id) ?? []), 0) + seg.follows.at;
+}
 
 export type NetworkHit =
   | { kind: 'node'; nodeId: string }
@@ -19,11 +30,17 @@ export function hitNetwork(project: Project, p: Vec2, radius: number, ignore: Re
     if (d <= radius * 1.5 && (!node || d < node.d)) node = { id, d };
   }
   if (node) return { kind: 'node', nodeId: node.id };
-  let seg: { id: string; at: number; point: Vec2; d: number } | null = null;
+  // Parallel cables lie on the cables they follow. On such a bundle the cable whose own part
+  // runs there wins, so the bundle behaves like one line.
+  let seg: { id: string; at: number; point: Vec2; d: number; own: boolean } | null = null;
   for (const [id, route] of ix.routes) {
     if (ignore.has(id) || route.length < 2) continue;
     const r = projectOnPolyline(route, p);
-    if (r.dist <= radius && (!seg || r.dist < seg.d)) seg = { id, at: r.at, point: r.point, d: r.dist };
+    if (r.dist > radius) continue;
+    const own = r.at >= followedLength(project, id) - BUNDLE_EPS;
+    const better =
+      !seg || r.dist < seg.d - BUNDLE_EPS || (Math.abs(r.dist - seg.d) <= BUNDLE_EPS && own && !seg.own);
+    if (better) seg = { id, at: r.at, point: r.point, d: r.dist, own };
   }
   return seg ? { kind: 'segment', segmentId: seg.id, at: seg.at, point: seg.point } : null;
 }

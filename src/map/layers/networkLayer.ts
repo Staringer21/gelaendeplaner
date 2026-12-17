@@ -14,7 +14,7 @@ import {
   upstream as upstreamOf,
 } from '../../domain/network/graph';
 import { nodeUtilization } from '../../domain/network/report';
-import type { Medium, NetworkNode, Project, Vec2 } from '../../domain/types';
+import type { Medium, NetworkNode, Project } from '../../domain/types';
 import { formatDecimal, nodeName } from '../../ui/names';
 import { LABEL_MAX_RESOLUTION, SELECTION_COLOR } from './footprintLayer';
 
@@ -112,29 +112,6 @@ function textStyle(text: string, offsetY: number) {
   });
 }
 
-/** Polyline shifted sideways by `d` metres (left of the direction of travel), mitred corners. */
-export function offsetPolyline(points: readonly Vec2[], d: number): Vec2[] {
-  if (points.length < 2) return [...points];
-  const normals: Vec2[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    normals.push([-(b[1] - a[1]) / len, (b[0] - a[0]) / len]);
-  }
-  return points.map((p, i) => {
-    const n1 = normals[Math.max(0, i - 1)]!;
-    const n2 = normals[Math.min(normals.length - 1, i)]!;
-    const nx = n1[0] + n2[0];
-    const ny = n1[1] + n2[1];
-    const len = Math.hypot(nx, ny);
-    if (len < 1e-6) return [p[0] + n1[0] * d, p[1] + n1[1] * d];
-    const cos = (nx / len) * n1[0] + (ny / len) * n1[1];
-    const m = d / Math.max(cos, 0.3);
-    return [p[0] + (nx / len) * m, p[1] + (ny / len) * m];
-  });
-}
-
 export interface NetworkDrawOptions {
   medium: Medium;
   selectedNodes: ReadonlySet<string>;
@@ -147,37 +124,15 @@ export interface NetworkDrawOptions {
   resolution: number;
 }
 
-/** Route of a cable as drawn: a parallel cable runs beside the cables it follows. */
-export function drawnRoute(project: Project, segmentId: string, offsetIndex: number): Vec2[] {
-  const ix = networkIndex(project);
-  const seg = ix.segments.get(segmentId);
-  const route = ix.routes.get(segmentId) ?? [];
-  if (!seg?.follows || !ix.followsValid.get(segmentId) || route.length < 2) return route;
-  const followed = seg.follows.segmentIds
-    .slice(0, -1)
-    .reduce((sum, id) => sum + polylineLength(ix.routes.get(id) ?? []), 0) + seg.follows.at;
-  const head = slicePolyline(route, followed);
-  const own = route.slice(head.length - 1);
-  const shifted = offsetPolyline(head, NETWORK.parallelOffset * offsetIndex);
-  return [...shifted, ...own.slice(1)];
-}
-
 export function renderNetwork(source: VectorSource, project: Project, o: NetworkDrawOptions): void {
   const ix = networkIndex(project);
   const features: Feature[] = [];
   const color = MEDIUM_COLOR[o.medium];
 
-  // Parallel cables along the same cable get increasing offsets.
-  const followerCount = new Map<string, number>();
+  // Parallel cables lie exactly on the cables they follow: a bundle looks like one line.
   for (const s of project.segments) {
     if (s.medium !== o.medium) continue;
-    let k = 0;
-    if (s.follows && ix.followsValid.get(s.id)) {
-      const first = s.follows.segmentIds[0]!;
-      k = (followerCount.get(first) ?? 0) + 1;
-      followerCount.set(first, k);
-    }
-    const points = k ? drawnRoute(project, s.id, k) : (ix.routes.get(s.id) ?? []);
+    const points = ix.routes.get(s.id) ?? [];
     if (points.length < 2) continue;
     const rating = segmentRating(ix, s);
     const f = new Feature(new LineString(points));

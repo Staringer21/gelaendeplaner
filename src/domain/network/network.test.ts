@@ -15,6 +15,7 @@ import {
   polylineLength,
   reachesSource,
 } from './graph';
+import { followedLength, hitNetwork } from './hit';
 import { cableSummary, standPower } from './report';
 
 let ids = 0;
@@ -173,6 +174,22 @@ describe('cable rules', () => {
     expect(ix.followsValid.get('c3')).toBe(true);
     expect(ix.routes.get('c3')).toEqual([[0, 0], [10, 0], [15, 0], [15, 5]]);
     expect(reachesSource(ix, 'B')).toBe(true);
+  });
+
+  it('a parallel cable lies on its line; the bundle is hit as the line', () => {
+    const p = net(
+      [source('S', [0, 0], [32, 16]), distributor('D', [10, 0], 32, [16]), consumer('A', [20, 0], 5), consumer('B', [15, 5], 2)],
+      [cable('c1', 'S', 0, 'D'), cable('c2', 'D', 0, 'A')],
+    );
+    const r = planCable(p, node('B'), line(p, 'c2', 5), []);
+    const after = produce(p, (d) => {
+      applyParallel(d, (r as { plan: LinePlan }).plan, 'c3');
+    });
+    expect(followedLength(after, 'c3')).toBe(15);
+    // On the shared part the followed cables win, on its own part the parallel cable.
+    expect(hitNetwork(after, [5, 0], 0.5)).toMatchObject({ kind: 'segment', segmentId: 'c1' });
+    expect(hitNetwork(after, [12, 0], 0.5)).toMatchObject({ kind: 'segment', segmentId: 'c2' });
+    expect(hitNetwork(after, [15, 3], 0.5)).toMatchObject({ kind: 'segment', segmentId: 'c3' });
   });
 
   it('inserting a distributor splits the line and keeps followers', () => {

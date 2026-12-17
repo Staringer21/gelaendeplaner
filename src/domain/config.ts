@@ -26,8 +26,6 @@ export const NETWORK = {
   warnUtilization: 0.8,
   /** Cable lengths are rounded up to this step (metres). */
   lengthStep: 0.5,
-  /** Sideways offset of a parallel cable next to the cable it follows (metres, drawing only). */
-  parallelOffset: 0.35,
   /** Hit radius for nodes and cables in screen pixels. */
   hitPx: 8,
 } as const;

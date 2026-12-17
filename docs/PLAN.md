@@ -390,7 +390,7 @@ Jeder Anschluss speist genau ein Kabel. Endet ein neues Kabel auf einer bestehen
 - Der Foodtruck-Verbraucher eines Stellplatzes lässt sich nicht löschen, nur ausschalten. Ein Klick auf den Stellplatz wählt erst den Stellplatz, ein weiterer Klick auf das Symbol in der Mitte den Verbraucher.
 - Verschieben von Steckdosen, Verteilern, Verbrauchern, Zelten und Ständen zieht Kabelenden mit; Stützpunkte eines ausgewählten Kabels lassen sich ziehen, an den Mittelpunkten entstehen neue.
 
-Zwischenpunkte setzt man per Klick, Abschluss per Klick auf den Zielknoten. Endet das Kabel auf einer Leitung, erscheint am Endpunkt ein kleines Menü „Verteiler“ / „Parallel“; die zuletzt gewählte Variante ist vorausgewählt. Ein parallel geführtes Kabel wird mit kleinem seitlichem Versatz neben der Leitung gezeichnet und folgt ihr automatisch, wenn sie später verschoben wird. Ein Verbraucher hängt an genau einem Kabel.
+Zwischenpunkte setzt man per Klick, Abschluss per Klick auf den Zielknoten. Endet das Kabel auf einer Leitung, erscheint am Endpunkt ein kleines Menü „Verteiler“ / „Parallel“; die zuletzt gewählte Variante ist vorausgewählt. Ein parallel geführtes Kabel liegt deckungsgleich auf der Leitung und verhält sich im Verlauf wie sie: Es folgt ihr automatisch, wenn sie später verschoben wird, und ein Klick auf das gemeinsame Stück trifft die Leitung (Festlegung nach Etappe 5). Ein Verbraucher hängt an genau einem Kabel.
 
 **Netzlogik**
 
