@@ -36,6 +36,7 @@
   --accent-soft-text: #F2C77F;
   --accent-soft-text-strong: #F2DDB8;
   --focus-ring: #3A2C17;
+  --backdrop: rgba(13, 12, 11, .7); /* behind dialogs */
 
   /* ---- Semantic ---- */
   --success: #8CC98A;
@@ -59,6 +60,15 @@
   --map-wasser: #4FB8C6;       /* dashed 2/4 */
   --map-zaun: #A39E95;         /* dotted 2/4 */
   --map-area: #221D16;         /* festival area fill */
+  --map-label-halo: #121110;   /* 3px halo behind map labels (= --bg-app) */
+  --map-path: #F7C57A;         /* supply path of the selection (wide glow under the line) */
+  --map-snap: #8CC98A;         /* snap line / snap point while placing */
+  --map-location: #5B9BF0;     /* own position (tablet) */
+  --map-item-table: #C49A6C;   /* beer table, beer table set */
+  --map-item-fridge: #8DB8DC;  /* fridge and other consumer items */
+  --map-item-box: #A9B4B8;     /* own items */
+  --map-item-clearance: #8CC98A; /* clearance (outline only) */
+  --map-north: #EF7A64;        /* north arrow in the stand editor */
 
   /* ---- Typography ---- */
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
