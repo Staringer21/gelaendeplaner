@@ -40,6 +40,8 @@ export interface Project {
   nodes: NetworkNode[];
   segments: NetworkSegment[];
   fences: FenceRun[];
+  /** Permit plans: title block data and plan sheets (stage 11). Schema 6. */
+  permit: Permit;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -244,4 +246,64 @@ export interface FenceRun {
   rollers: FenceRoller[];
   /** Position lock, set on all runs of a chain: no moving, rotating or reshaping. Schema 5. */
   locked?: boolean;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Permit plans (stage 11, docs/Genehmigungsplan.md)
+
+export type PaperFormat = 'A3' | 'A2' | 'A1' | 'A0';
+export type PaperOrientation = 'landscape' | 'portrait';
+
+/** "belegung": Belegungs- und Rettungswegeplan (1:200); "aussen": Außenanlagenplan (1:500). */
+export type SheetKind = 'belegung' | 'aussen';
+
+/** Background of a printed plan: the LGL cadastre (buildings, parcels) or none. */
+export type SheetBasemap = 'kataster' | 'none';
+
+/** One printable plan: a north-up map frame at a fixed scale on one paper format. */
+export interface PlanSheet {
+  id: string;
+  /** Plan title in the title block, e.g. "Belegungs- und Rettungswegeplan". */
+  name: string;
+  kind: SheetKind;
+  paper: PaperFormat;
+  orientation: PaperOrientation;
+  /** Scale denominator: 200 means 1:200. */
+  scale: number;
+  /** Centre of the map field in EPSG:25832 metres. */
+  center: Vec2;
+  basemap: SheetBasemap;
+  /** Version number shown in the title block, e.g. "1" or "2a". */
+  version: string;
+  /** Date of this version (YYYY-MM-DD). */
+  date: string;
+  /** Änderungsindex: one change per line. */
+  changes: string;
+}
+
+/** Title block data shared by all plans of a project (docs/Genehmigungsplan.md, section 5). */
+export interface PermitInfo {
+  eventName: string;
+  /** Free text, e.g. "12.–14.06.2027". */
+  eventDate: string;
+  venue: string;
+  /** Street, number, postcode and town. */
+  address: string;
+  /** Flurstück, e.g. "4400/5". */
+  parcel: string;
+  authorName: string;
+  authorAddress: string;
+  authorPhone: string;
+  authorEmail: string;
+  /** Applied-for number of visitors (until stage 12 computes it). */
+  visitors?: number;
+  /** Mitwirkende: helpers, artists, stand staff. */
+  staff?: number;
+  /** Height of the construction fence in metres, shown in the legend. */
+  fenceHeight: number;
+}
+
+export interface Permit {
+  info: PermitInfo;
+  sheets: PlanSheet[];
 }

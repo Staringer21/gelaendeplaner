@@ -109,3 +109,15 @@ describe('migration 4 → 5', () => {
     });
   });
 });
+
+describe('migration 5 → 6', () => {
+  it('adds an empty title block and no plan sheets', () => {
+    const doc = MIGRATIONS[5]!({ schemaVersion: 5, name: 'Fest' });
+    expect(doc.schemaVersion).toBe(6);
+    expect(doc.name).toBe('Fest');
+    expect(doc.permit).toEqual({
+      info: expect.objectContaining({ eventName: '', parcel: '', authorEmail: '', fenceHeight: 2 }),
+      sheets: [],
+    });
+  });
+});

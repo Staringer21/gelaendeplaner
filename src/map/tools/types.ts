@@ -73,7 +73,7 @@ export const emptyPreview = (): Preview => ({
  * `down` returns true if the tool takes over the gesture (the map does not pan then).
  */
 export interface Tool {
-  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable' | 'items' | 'measure';
+  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable' | 'items' | 'measure' | 'sheet';
   hint(): string;
   cursor(e: ToolPointer): string;
   down(e: ToolPointer): boolean;

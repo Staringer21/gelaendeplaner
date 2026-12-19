@@ -8,6 +8,7 @@ import { MeasureTool } from './MeasureTool';
 import { NodeTool, type NodeDraft } from './NodeTool';
 import { PlaceTool } from './PlaceTool';
 import { SelectTool } from './SelectTool';
+import { SheetTool } from './SheetTool';
 import type { Medium } from '../../domain/types';
 import type { Tool, ToolEnv } from './types';
 
@@ -25,6 +26,8 @@ export interface ToolState {
   cable: (medium?: Medium) => void;
   /** "Messen": measure distances; works in view mode too. */
   measure: () => void;
+  /** Plan frame of the permit plans ("Pläne" tab). */
+  sheet: () => void;
 }
 
 const env: ToolEnv = {
@@ -61,13 +64,18 @@ export const useTools = create<ToolState>()((set, get) => ({
     get().tool.cancel();
     set((s) => ({ tool: new MeasureTool(env), placeEntryId: null, version: s.version + 1 }));
   },
+  sheet: () => {
+    get().tool.cancel();
+    set((s) => ({ tool: new SheetTool(env), placeEntryId: null, version: s.version + 1 }));
+  },
 }));
 
-// Read-only (viewing a cloud project): only selecting and measuring; redraw handles and hints on change.
+// Read-only (viewing a cloud project): only selecting, measuring and the plan frames (which stay
+// put); redraw handles and hints on change.
 useProjectStore.subscribe((state, prev) => {
   if (state.readOnly === prev.readOnly) return;
   const tool = useTools.getState().tool;
-  if (state.readOnly && !(tool instanceof SelectTool) && !(tool instanceof MeasureTool)) useTools.getState().select();
+  if (state.readOnly && !(tool instanceof SelectTool) && !(tool instanceof MeasureTool) && !(tool instanceof SheetTool)) useTools.getState().select();
   else env.render();
 });
 

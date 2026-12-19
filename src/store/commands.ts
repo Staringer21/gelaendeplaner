@@ -16,9 +16,10 @@ import { buildNetworkIndex } from '../domain/network/graph';
 import { copyItems, normalizeItems } from '../domain/items/editing';
 import { findItemEntry, itemsUsingEntry, type ItemEntryDraft } from '../domain/items/catalog';
 import { itemPlacementIn, mod4, standFrame, standItems, type Turns } from '../domain/items/frame';
+import { newSheet } from '../domain/permit/sheet';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
-import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, Placement, Project, Vec2 } from '../domain/types';
+import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SheetKind, Vec2 } from '../domain/types';
 import { useProjectStore } from './projectStore';
 
 /**
@@ -727,4 +728,52 @@ export function deleteItemEntry(id: string): boolean {
     d.catalogs.items = d.catalogs.items.filter((e) => e.id !== id);
   });
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Permit plans (stage 11)
+
+/** Today as YYYY-MM-DD in local time. */
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** Adds a plan sheet centred on the plan content; returns its id. */
+export function addPlanSheet(kind: SheetKind): string {
+  const p = project();
+  if (!p) return '';
+  const sheet = newSheet(newId(), kind, p, today());
+  execute('Planblatt anlegen', (d) => {
+    d.permit.sheets.push(sheet);
+  });
+  return sheet.id;
+}
+
+export type SheetPatch = Partial<Omit<PlanSheet, 'id'>>;
+
+export function updatePlanSheet(id: string, patch: SheetPatch, label = 'Planblatt ändern'): void {
+  const sheet = project()?.permit.sheets.find((s) => s.id === id);
+  if (!sheet) return;
+  const changed = (Object.keys(patch) as (keyof SheetPatch)[]).some((k) => JSON.stringify(patch[k]) !== JSON.stringify(sheet[k]));
+  if (!changed) return;
+  execute(label, (d) => {
+    const s = d.permit.sheets.find((x) => x.id === id);
+    if (s) Object.assign(s, patch);
+  });
+}
+
+export function deletePlanSheet(id: string): void {
+  execute('Planblatt löschen', (d) => {
+    d.permit.sheets = d.permit.sheets.filter((s) => s.id !== id);
+  });
+}
+
+export function updatePermitInfo(patch: Partial<PermitInfo>): void {
+  execute('Planetikett ändern', (d) => {
+    Object.assign(d.permit.info, patch);
+    // Cleared counts are removed, not stored as undefined.
+    if (d.permit.info.visitors === undefined) delete d.permit.info.visitors;
+    if (d.permit.info.staff === undefined) delete d.permit.info.staff;
+  });
 }

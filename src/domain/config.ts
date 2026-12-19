@@ -47,6 +47,22 @@ export const DEFAULTS = {
   homeView: { center: [513224, 5402838] as [number, number], resolution: 1 },
 } as const;
 
+/** Permit plans (stage 11, docs/Genehmigungsplan.md). */
+export const PERMIT = {
+  /** Scale denominators the office asks for: Belegungsplan at least 1:200, Außenanlagenplan 1:500. */
+  scales: { belegung: 200, aussen: 500 },
+  /** Offered in the scale list; any other value can be typed in. */
+  scalePresets: [100, 200, 250, 500, 1000],
+  /** Margin around the plan content when a sheet is fitted to it (metres). */
+  frameMargin: 5,
+  /** Default height of the construction fence (metres), shown in the legend. */
+  fenceHeight: 2,
+  /** Items (tables, benches) are drawn up to this scale denominator; coarser plans skip them. */
+  itemMaxScale: 250,
+  /** Resolution of the cadastre background in the PDF (dots per inch). */
+  basemapDpi: 150,
+} as const;
+
 /** Snap radius in metres at a given map resolution (m/px). */
 export function snapRadiusMetres(resolution: number): number {
   return TOLERANCES.snapRadiusPx * resolution;

@@ -222,3 +222,11 @@ These refine or deviate from the sections above; they were agreed during the mig
 - **Responsive:** inspector drawer (`.inspector--main.is-open`) below 1280 px, library
   overlay (`.library--main.is-open`, opened from the rail) below 1024 px. The stand editor
   keeps both panels. Touch targets ≥ 44 px under `(pointer: coarse)`.
+- **Pläne (stage 11):** an eighth rail item "Pläne" (FileText icon) above Setup. Its library
+  panel lists the plan sheets (`.plans__sheet`, pressed = open sheet) with the sheet form below.
+  The `.plans*` classes live in `src/ui/styles.css` and only use tokens. On the map, the open
+  sheet's frame is drawn in `--map-selected`, other sheets dashed in `--text-muted`.
+- **Kataster** is a fourth background pill; the cadastre tiles get a CSS filter
+  (`.kataster-layer`) so the black parcel lines turn light on the dark map.
+- **Printed plans are not UI:** the PDF uses its own print palette (white paper, red fences,
+  orange stages) from docs/Genehmigungsplan.md, defined once in `src/io/export/permitPdf.ts`.

@@ -29,6 +29,9 @@ import { renderItems } from './layers/itemLayer';
 import { renderNetwork, selectionPath } from './layers/networkLayer';
 import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
+import { createSheetLayer, renderSheets } from './layers/sheetLayer';
+import { activeSheet, usePlans } from '../store/plans';
+import { useLibrary } from '../ui/libraryStore';
 import { useLayerSettings } from './layerSettings';
 import { useDisplaySettings } from './displaySettings';
 import { attachLocationLayer } from './layers/locationLayer';
@@ -73,6 +76,7 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
     const home = restored ?? useProjectStore.getState().project?.settings.homeView;
     const layers = createMapLayers();
     const previewLayer = createPreviewLayer();
+    const sheetLayer = createSheetLayer();
     const view = new View({
       projection: getMapProjection(),
       center: [...(home?.center ?? DEFAULTS.homeView.center)],
@@ -83,7 +87,7 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
     });
     const map = new OlMap({
       target,
-      layers: [...layers.all, previewLayer],
+      layers: [...layers.all, sheetLayer, previewLayer],
       view,
       // Shift+drag selects by box instead of zooming.
       interactions: defaultInteractions({ shiftDragZoom: false }),
@@ -137,6 +141,10 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
         }
         renderItems(layers.overlays.items.getSource()!, project, resolution);
         renderPreview(previewLayer.getSource()!, preview, resolution);
+        // Plan frames only while the "Pläne" tab is open (and never in the on-site view).
+        const plans = usePlans.getState();
+        const showSheets = !fieldRef.current && useLibrary.getState().tab === 'plans';
+        renderSheets(sheetLayer.getSource()!, showSheets ? project.permit.sheets : [], activeSheet(project, plans.activeId)?.id, plans.drag);
       });
     };
 
@@ -168,6 +176,8 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
       useSelection.subscribe(redraw),
       useTools.subscribe(redraw),
       useCableChoice.subscribe(redraw),
+      usePlans.subscribe(redraw),
+      useLibrary.subscribe(redraw),
       useLayerSettings.subscribe(() => {
         layers.overlays.stands.changed();
         redraw();
@@ -265,6 +275,7 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
       if (!layers) return;
       layers.base.aerial.setVisible(s.base === 'aerial');
       layers.base.osm.setVisible(s.base === 'osm');
+      layers.base.kataster.setVisible(s.base === 'kataster');
       for (const [id, layer] of Object.entries(layers.overlays)) {
         layer.setVisible(s.overlays[id as keyof typeof layers.overlays]);
       }

@@ -1,5 +1,6 @@
 import { SCHEMA_VERSION } from '../domain/project';
 import { foodTruckConsumer } from '../domain/network/editing';
+import { emptyPermit } from '../domain/permit/sheet';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 
 export type RawDocument = Record<string, unknown>;
@@ -59,6 +60,9 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     void _zoom;
     return { ...doc, schemaVersion: 5, catalogs, settings };
   },
+  // Schema 6 (stage 11, permit plans): title block data and plan sheets; older documents start
+  // with an empty title block and no sheets.
+  5: (doc) => ({ ...doc, schemaVersion: 6, permit: emptyPermit() }),
 };
 
 export type MigrationErrorReason = 'missing-version' | 'newer-version' | 'missing-migration';

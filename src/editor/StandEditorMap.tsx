@@ -134,7 +134,7 @@ function createBackground(target: HTMLElement, north: HTMLElement) {
   const view = new View({ projection: getMapProjection(), center: [0, 0], resolution: 1 });
   const map = new OlMap({
     target,
-    layers: [base.aerial, base.osm],
+    layers: [base.aerial, base.osm, base.kataster],
     view,
     interactions: [],
     controls: defaultControls({ zoom: false, rotate: false, attributionOptions: { collapsible: false } }),
@@ -143,6 +143,7 @@ function createBackground(target: HTMLElement, north: HTMLElement) {
     const id = useLayerSettings.getState().base;
     base.aerial.setVisible(id === 'aerial');
     base.osm.setVisible(id === 'osm');
+    base.kataster.setVisible(id === 'kataster');
   };
   showBase();
   const unsubscribe = useLayerSettings.subscribe(showBase);

@@ -10,6 +10,7 @@ import { formatCoordinate, formatResolution } from './format';
 import { LayerSwitcher } from './LayerSwitcher';
 import { ICON, LIBRARY_TABS, useLibrary } from './libraryStore';
 import { PowerPanel, PowerReport, WaterPanel, WaterReport } from './NetworkPanel';
+import { PlansPanel } from './PlansPanel';
 import { PropertiesPanel } from './PropertiesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { ValidationPanel } from './ValidationPanel';
@@ -19,6 +20,7 @@ export function LeftSidebar() {
   const tab = useLibrary((s) => s.tab);
   const open = useLibrary((s) => s.open);
   const readOnly = useProjectStore((s) => s.readOnly);
+  const sheetCount = useProjectStore((s) => s.project?.permit.sheets.length ?? 0);
   const def = LIBRARY_TABS.find((t) => t.id === tab)!;
   const head = <LibraryHead title={def.title} />;
   return (
@@ -31,6 +33,11 @@ export function LeftSidebar() {
           <>
             {head}
             <SettingsPanel />
+          </>
+        ) : tab === 'plans' ? (
+          <>
+            <LibraryHead title={def.title} count={sheetCount} />
+            <PlansPanel />
           </>
         ) : (
           <fieldset className="read-only-guard" disabled={readOnly}>

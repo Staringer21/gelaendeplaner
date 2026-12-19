@@ -103,5 +103,7 @@ function findShapeProblem(doc: RawDocument): string | null {
   if (!isObject(c)) return 'catalogs';
   for (const f of CATALOG_FIELDS) if (!Array.isArray(c[f])) return `catalogs.${f}`;
   for (const f of ARRAY_FIELDS) if (!Array.isArray(doc[f])) return f;
+  const permit = doc.permit;
+  if (!isObject(permit) || !isObject(permit.info) || !Array.isArray(permit.sheets)) return 'permit';
   return null;
 }

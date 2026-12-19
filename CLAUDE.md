@@ -11,6 +11,7 @@ Decisions are recorded in the spec, including the answered questions at its end
 - JSTS for planar geometry (do NOT use Turf.js: it assumes WGS84)
 - Zustand + Immer (undo/redo via patches)
 - Supabase (auth, Postgres, RLS, Realtime) from stage 4 on
+- jsPDF for the permit plan PDFs (stage 11), loaded only when exporting
 - Hosting: GitHub Pages via GitHub Actions
 - Tests: Vitest (domain), Playwright (flows)
 

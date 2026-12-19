@@ -325,6 +325,7 @@ input[type='radio'] {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -775,6 +776,11 @@ p.alert {
 /* OSM in the dark UI (DESIGN.md §5): filter only the OSM tile canvas. */
 .osm-layer canvas {
   filter: grayscale(1) invert(1) brightness(0.85) contrast(0.9);
+}
+
+/* Cadastre on the dark map: black parcel lines turn light, grey buildings stay grey. */
+.kataster-layer canvas {
+  filter: invert(1) brightness(0.75);
 }
 
 /* Dialog */
@@ -1330,6 +1336,126 @@ button.link {
 
 .editor-missing {
   padding: var(--sp-6);
+}
+
+/* Stage 11: permit plans ("Pläne" tab) */
+.plans,
+.plans__sheet-form,
+.plans__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.plans .hint {
+  margin: 0;
+}
+
+.plans__new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.plans__new .btn {
+  justify-content: flex-start;
+}
+
+.plans__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plans__sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-tile);
+  background: var(--bg-app);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.plans__sheet:hover {
+  border-color: var(--border-strong);
+}
+
+.plans__sheet[aria-pressed='true'] {
+  border-color: var(--accent-soft-border);
+  background: var(--accent-soft);
+}
+
+.plans__sheet-name {
+  font-weight: 600;
+}
+
+.plans__sheet .muted {
+  font-size: var(--fs-small);
+}
+
+.plans__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.plans__row > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.plans__row > select {
+  flex: 1;
+}
+
+.plans__scale-prefix {
+  color: var(--text);
+}
+
+.plans__scale {
+  width: 96px;
+}
+
+.plans__changes {
+  resize: vertical;
+  font: inherit;
+}
+
+.plans .alert {
+  margin: 0;
+}
+
+.plans .alert .btn {
+  margin-top: var(--sp-1);
+}
+
+.plans__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.plans__actions .btn--primary {
+  flex-basis: 100%;
+  justify-content: center;
+}
+
+.plans__info {
+  align-self: flex-start;
+}
+
+.form-row--3 {
+  grid-template-columns: 1fr 1fr 1fr;
 }
 
 .scale-settings {

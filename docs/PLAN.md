@@ -20,7 +20,7 @@ Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgel�
 
 **Zusätzlich in Version 1:** Benutzerkonten mit Rechten pro Projekt (eine Person bearbeitet, alle anderen sehen zu) und eine Tablet-Ansicht für das iPad mit Live-Standort.
 
-**Nicht in Version 1:** gleichzeitiges Bearbeiten desselben Projekts durch mehrere Personen (bewusst ausgeschlossen), maßstäblicher PDF-Druck direkt aus der App (läuft über QGIS), Abwasser und Wasser-Kupplungstypen.
+**Nicht in Version 1:** gleichzeitiges Bearbeiten desselben Projekts durch mehrere Personen (bewusst ausgeschlossen), Abwasser und Wasser-Kupplungstypen. Maßstäblicher PDF-Druck direkt aus der App war zunächst ausgeschlossen (lief über QGIS) und kommt mit Etappe 11 für die Genehmigungspläne dazu.
 
 **Getroffene Festlegungen**
 
@@ -608,6 +608,21 @@ Alle Listen werden live aus dem Plan berechnet und lassen sich als CSV herunterl
 
 **Schneller Ausdruck aus der App:** „Ausschnitt als Bild“ auf der Karte speichert den sichtbaren Ausschnitt als PNG (nicht maßstäblich), mit Fußzeile: Projektname, Datum, „Norden oben“, Maßstabsleiste und Quellenvermerk des Hintergrunds. Für Helferbriefings.
 
+## Genehmigungspläne
+
+Grundlage ist `docs/Genehmigungsplan.md` (Leitfaden Stuttgart, VStättVO). Festlegungen nach Version 1.0 (Etappe 11):
+
+- **PDF direkt aus der App**, vektoriell und maßstabsgetreu; kein QGIS nötig. Erzeugt mit jsPDF, das erst beim Export geladen wird.
+- **Planblätter** gehören zum Projekt (`permit.sheets`, Schema 6): Planname, Art (Belegungs- und Rettungswegeplan oder Außenanlagenplan), Papier A3–A0 hoch/quer, Maßstab, Mittelpunkt, Plangrundlage, Version, Datum, Änderungsindex. Mehrere Blätter je Projekt sind möglich (z. B. je Nutzungsvariante).
+- **Maßstab:** Standard 1:200 (Belegungsplan) bzw. 1:500 (Außenanlagenplan). Er lässt sich frei ändern (Auswahl 1:100 … 1:1000 oder eigene Zahl); weicht er von der Vorgabe des Amts ab, erscheint ein Hinweis.
+- **Ausschnitt:** Der Rahmen eines Blatts erscheint im Reiter „Pläne“ auf der Karte und wird dort gezogen; Norden ist immer oben (kein Drehen). Neue Blätter liegen mittig auf dem Plan im kleinsten Format, das alles fasst; „Einpassen“ macht das nachträglich. Liegt etwas außerhalb des Rahmens, erscheint ein Hinweis.
+- **Plangrundlage:** ALKIS-Kataster des LGL (Gebäude und Flurstücke mit Nummern, Open Data, dl-de/by-2-0) blass im Hintergrund, oder ohne. Auf der Karte gibt es dazu den Hintergrund „Kataster“. Straßennamen und Hausnummern liefert der Dienst nicht; sie kommen in Etappe 12 als Beschriftungen.
+- **Blattaufbau:** Kartenfeld mit Nordpfeil und Maßstabsbalken; daneben (quer) bzw. darunter (hoch) Legende und Aufbautenliste; unten rechts das Planetikett nach Abschnitt 5 des Leitfadens mit Verwendungszweck, Änderungsindex, Genehmigungsfeld und Quellvermerk. Was nicht aufs Blatt passt, geht als „Anlage: Aufbautenliste“ auf A4-Seiten.
+- **Planetikett** (`permit.info`) gilt für alle Blätter: Veranstaltung, Datum, Ort, Adresse, Flurstück, Planersteller, beantragte Besucher und Mitwirkende (bis Etappe 12 von Hand), Zaunhöhe für die Legende (Standard 2,00 m).
+- **Nummerierung:** Jede Bühne, jeder Stand und jede Fläche außerhalb eines Stands bekommt eine Nummer: erst Bühnen, dann Stände, einzelne Zelte, Stellplätze, Sonderbauten; innerhalb der Gruppe in Leserichtung auf dem Plan. Die Aufbautenliste zeigt Nr., Bezeichnung, Art, Außenmaße, Fläche, Betreiber und Strombedarf. Bühnen tragen im Plan Namen und Außenmaße.
+- **Darstellung im Druck:** Bauzaun rot gestrichelt (bewegliche Elemente gepunktet), Bühnen orange, Stände weiß, Stellplätze grau, Sonderbauten blaugrau, Strom und Wasser dünn gestrichelt mit Symbolen für Einspeisung und Verteiler. Möblierung nur im Belegungsplan bis 1:250. Beschriftungen im Plan 10 pt (≈ 2,5 mm Großbuchstaben) mit weißem Rand. Die Legende zeigt nur, was im Plan vorkommt.
+- Lädt das Kataster nicht (z. B. offline), entsteht der Plan ohne Plangrundlage, und die App sagt das.
+
 ## Benutzer, Rechte und Bearbeitungssperre
 
 Jedes Projekt hat Mitglieder mit Rollen. Bearbeiten kann immer nur eine Person gleichzeitig, und nur wer vom Besitzer das Recht dazu bekommen hat. Alle anderen Mitglieder sehen den Plan nur an und bekommen Änderungen live angezeigt.
@@ -719,6 +734,12 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
 10. **Tablet-Ansicht mit Live-Standort** (3–4 Abende)
     - Vor-Ort-Oberfläche, Suche, Standort mit Genauigkeitskreis, Installation als Web-App, Offline-Ansicht
     - Festgelegt: eigene Ansicht über einen Knopf auf Touch-Geräten (schaltet den Standort ein), Korrekturen = Verschieben + Eigenschaften, Luftbild zum Vorladen, Karte nach Norden ausgerichtet
+
+11. **Genehmigungspläne: Export** (nach Version 1.0)
+    - Reiter „Pläne“, Planblätter mit Rahmen auf der Karte, Maßstab und Papierformat, Planetikett, Legende, Aufbautenliste, PDF mit Kataster-Grundlage
+    - Festgelegt: PDF direkt aus der App, Norden oben, ALKIS-Kataster des LGL als Plangrundlage (siehe „Genehmigungspläne“)
+12. **Genehmigungspläne: Sicherheitsobjekte** (offen)
+    - Besucherflächen mit Personenberechnung, Rettungswege mit lichter Breite und Breitennachweis, Notausgänge und Tore mit Aufschlagrichtung, Sicherheitszeichen (ISO 7010), Feuerlöscher, Feuerstellen und Gas, Sanitätsstation, Ordnungsdienst, Einlass, Sammelplatz, Feuerwehr-Freihalteflächen, Hydranten, Beschriftungen (Straßennamen, Hausnummern, Hauseingänge)
 
 **Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
 

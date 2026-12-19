@@ -4,6 +4,7 @@ import { useLayerSettings } from '../map/layerSettings';
 const BASE_LABELS: [BaseLayerId, string, string][] = [
   ['aerial', 'Luftbild', 'Luftbild LGL Baden-Württemberg'],
   ['osm', 'OSM', 'OpenStreetMap'],
+  ['kataster', 'Kataster', 'Liegenschaftskataster LGL: Gebäude und Flurstücke'],
   ['none', 'Ohne', 'Kein Hintergrund'],
 ];
 

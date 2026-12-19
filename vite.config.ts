@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -8,6 +9,12 @@ const PAGES_BASE = '/gelaendeplaner/';
 
 export default defineConfig(({ command, isPreview }) => ({
   base: command === 'build' || isPreview ? PAGES_BASE : '/',
+  resolve: {
+    // jsPDF's optional helpers (HTML and SVG import) are never used: see src/io/export/jspdfOptional.ts.
+    alias: Object.fromEntries(
+      ['html2canvas', 'dompurify', 'canvg'].map((m) => [m, fileURLToPath(new URL('./src/io/export/jspdfOptional.ts', import.meta.url))]),
+    ),
+  },
   plugins: [
     react(),
     // Installable web app for the iPad (stage 10): the app works offline; aerial tiles that were

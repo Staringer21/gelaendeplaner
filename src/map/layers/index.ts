@@ -1,3 +1,4 @@
+import LayerGroup from 'ol/layer/Group';
 import TileLayer from 'ol/layer/Tile';
 import VectorLayer from 'ol/layer/Vector';
 import OSM from 'ol/source/OSM';
@@ -8,8 +9,9 @@ import type BaseLayer from 'ol/layer/Base';
 import { MAP_CRS, MAP_EXTENT } from '../projection';
 import { useLayerSettings } from '../layerSettings';
 import { footprintStyle } from './footprintLayer';
+import { katasterSourceText, LGL_KATASTER_WMS } from '../../io/lglServices';
 
-export type BaseLayerId = 'aerial' | 'osm' | 'none';
+export type BaseLayerId = 'aerial' | 'osm' | 'kataster' | 'none';
 export type OverlayId = 'stands' | 'items' | 'power' | 'water' | 'fences' | 'labels';
 
 /** Overlays with their own vector layer. Labels are a style switch and have no layer. */
@@ -22,13 +24,19 @@ export const LGL_DOP_WMS = {
   layer: 'IMAGES_DOP_20_RGB',
 } as const;
 
+/** The cadastre is only drawn from this resolution (m/px) on; coarser views would load whole towns. */
+const KATASTER_MAX_RESOLUTION = 2;
+
 const LGL_SOURCE = () => `Luftbild: © LGL-BW (${new Date().getFullYear()}) Datenlizenz Deutschland – Namensnennung – Version 2.0, `;
+const katasterAttribution = () =>
+  `Kataster: © LGL-BW (${new Date().getFullYear()}) Datenlizenz Deutschland – Namensnennung – Version 2.0, <a href="https://www.lgl-bw.de" target="_blank" rel="noopener">www.lgl-bw.de</a>`;
 const lglAttribution = () => LGL_SOURCE() + '<a href="https://www.lgl-bw.de" target="_blank" rel="noopener">www.lgl-bw.de</a>';
 
 /** Source note of a background map as plain text, e.g. for a saved map image. */
 export function baseAttributionText(base: BaseLayerId): string | null {
   if (base === 'aerial') return LGL_SOURCE() + 'www.lgl-bw.de';
   if (base === 'osm') return 'Karte: © OpenStreetMap-Mitwirkende (ODbL)';
+  if (base === 'kataster') return katasterSourceText();
   return null;
 }
 
@@ -44,7 +52,7 @@ function aerialTileGrid(): TileGrid {
 }
 
 export interface MapLayers {
-  base: Record<Exclude<BaseLayerId, 'none'>, TileLayer>;
+  base: { aerial: TileLayer; osm: TileLayer; kataster: LayerGroup };
   overlays: Record<VectorOverlayId, VectorLayer<VectorSource>>;
   all: BaseLayer[];
 }
@@ -66,6 +74,29 @@ export function createMapLayers(): MapLayers {
   // OpenStreetMap as a fallback; OpenLayers reprojects its Web Mercator tiles on the fly.
   // Own canvas so the dark-UI filter (styles.css, .osm-layer) only touches the OSM tiles.
   const osm = new TileLayer({ className: 'ol-layer osm-layer', properties: { id: 'osm' }, source: new OSM(), visible: false });
+
+  // Cadastre: transparent PNGs (grey buildings, black parcel lines). The dark-UI filter
+  // (styles.css, .kataster-layer) turns the lines light.
+  const kataster = new LayerGroup({
+    properties: { id: 'kataster' },
+    visible: false,
+    layers: LGL_KATASTER_WMS.map(
+      (w) =>
+        new TileLayer({
+          className: 'ol-layer kataster-layer',
+          maxResolution: KATASTER_MAX_RESOLUTION,
+          source: new TileWMS({
+            url: w.url,
+            params: { LAYERS: w.layer, FORMAT: 'image/png', TRANSPARENT: true, VERSION: '1.3.0', STYLES: '' },
+            projection: MAP_CRS,
+            tileGrid: aerialTileGrid(),
+            crossOrigin: 'anonymous',
+            attributions: katasterAttribution(),
+            transition: 0,
+          }),
+        }),
+    ),
+  });
 
   const overlays = Object.fromEntries(
     VECTOR_OVERLAYS.map((id) => [id, new VectorLayer({ properties: { id }, source: new VectorSource() })]),
@@ -90,8 +121,8 @@ export function createMapLayers(): MapLayers {
   }
 
   return {
-    base: { aerial, osm },
+    base: { aerial, osm, kataster },
     overlays,
-    all: [aerial, osm, overlays.stands, overlays.items, overlays.fences, overlays.water, overlays.power],
+    all: [aerial, osm, kataster, overlays.stands, overlays.items, overlays.fences, overlays.water, overlays.power],
   };
 }
