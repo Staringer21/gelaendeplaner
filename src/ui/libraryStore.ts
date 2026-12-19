@@ -8,6 +8,7 @@ export const LIBRARY_TABS = [
   { id: 'fence', title: 'Zaun', caption: 'Zaun' },
   { id: 'power', title: 'Strom', caption: 'Strom' },
   { id: 'water', title: 'Wasser', caption: 'Wasser' },
+  { id: 'safety', title: 'Sicherheit', caption: 'Sicherheit' },
   { id: 'plans', title: 'Genehmigungspläne', caption: 'Pläne' },
   { id: 'settings', title: 'Einstellungen', caption: 'Setup' },
 ] as const;

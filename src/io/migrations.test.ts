@@ -121,3 +121,11 @@ describe('migration 5 → 6', () => {
     });
   });
 });
+
+describe('migration 6 → 7', () => {
+  it('adds an empty list of safety objects and keeps the staff count as surcharge', () => {
+    const permit = { info: { staff: 40 }, sheets: [] };
+    const doc = MIGRATIONS[6]!({ schemaVersion: 6, name: 'Fest', permit });
+    expect(doc).toEqual({ schemaVersion: 7, name: 'Fest', permit, safety: [] });
+  });
+});

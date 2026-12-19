@@ -69,6 +69,10 @@
   --map-item-box: #A9B4B8;     /* own items */
   --map-item-clearance: #8CC98A; /* clearance (outline only) */
   --map-north: #EF7A64;        /* north arrow in the stand editor */
+  --map-rettungsweg: #3DBE6A;  /* escape routes, exits, rescue signs (safety green) */
+  --map-sign-fire: #E5484D;    /* fire fighting signs (extinguisher, hydrant) */
+  --map-sign-info: #4C8FE0;    /* information signs (entry, WC, security) */
+  --map-sign-hazard: #F2C94C;  /* hazard signs (cable bridge, fireplace, gas) */
 
   /* ---- Typography ---- */
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;

@@ -12,10 +12,10 @@ import { footprintStyle } from './footprintLayer';
 import { katasterSourceText, LGL_KATASTER_WMS } from '../../io/lglServices';
 
 export type BaseLayerId = 'aerial' | 'osm' | 'kataster' | 'none';
-export type OverlayId = 'stands' | 'items' | 'power' | 'water' | 'fences' | 'labels';
+export type OverlayId = 'stands' | 'items' | 'power' | 'water' | 'fences' | 'safety' | 'labels';
 
 /** Overlays with their own vector layer. Labels are a style switch and have no layer. */
-export const VECTOR_OVERLAYS = ['stands', 'items', 'power', 'water', 'fences'] as const;
+export const VECTOR_OVERLAYS = ['stands', 'items', 'power', 'water', 'fences', 'safety'] as const;
 export type VectorOverlayId = (typeof VECTOR_OVERLAYS)[number];
 
 /** LGL Baden-Württemberg, digital orthophotos 20 cm (open data, dl-de/by-2-0). */
@@ -116,13 +116,13 @@ export function createMapLayers(): MapLayers {
     updateWhileAnimating: true,
   });
 
-  for (const id of ['power', 'water'] as const) {
+  for (const id of ['power', 'water', 'safety'] as const) {
     overlays[id] = new VectorLayer({ properties: { id }, source: new VectorSource(), updateWhileInteracting: true, updateWhileAnimating: true });
   }
 
   return {
     base: { aerial, osm, kataster },
     overlays,
-    all: [aerial, osm, kataster, overlays.stands, overlays.items, overlays.fences, overlays.water, overlays.power],
+    all: [aerial, osm, kataster, overlays.stands, overlays.items, overlays.fences, overlays.water, overlays.power, overlays.safety],
   };
 }

@@ -63,6 +63,10 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   // Schema 6 (stage 11, permit plans): title block data and plan sheets; older documents start
   // with an empty title block and no sheets.
   5: (doc) => ({ ...doc, schemaVersion: 6, permit: emptyPermit() }),
+  // Schema 7 (stage 12, safety objects): no safety objects yet; stands and areas may carry staff.
+  // The former `permit.info.staff` (all Mitwirkende) stays as the "further Mitwirkende" surcharge,
+  // so the printed total does not change.
+  6: (doc) => ({ ...doc, schemaVersion: 7, safety: [] }),
 };
 
 export type MigrationErrorReason = 'missing-version' | 'newer-version' | 'missing-migration';

@@ -6,7 +6,8 @@ import { useProjectStore } from './projectStore';
 
 /**
  * A selected object: a whole stand, a single footprint (also one inside a stand), a fence chain
- * (`id` is any run of it), a single fence element (`id` is its run), a network node or a cable.
+ * (`id` is any run of it), a single fence element (`id` is its run), a network node, a cable or a
+ * safety object (area, escape route, exit, sign, dimension, label).
  */
 export type Target =
   | { type: 'stand'; id: string }
@@ -14,7 +15,8 @@ export type Target =
   | { type: 'fence'; id: string }
   | { type: 'fenceElement'; id: string; index: number; side: FenceSide }
   | { type: 'node'; id: string }
-  | { type: 'segment'; id: string };
+  | { type: 'segment'; id: string }
+  | { type: 'safety'; id: string };
 
 export interface SelectionState {
   targets: Target[];
@@ -79,6 +81,7 @@ export function pruneTargets(project: Project, targets: Target[]): Target[] {
   const runs = fenceIndex(project).byId;
   const nodes = new Set(project.nodes.map((n) => n.id));
   const segments = new Set(project.segments.map((x) => x.id));
+  const safety = new Set(project.safety.map((x) => x.id));
   return targets.filter((t) => {
     switch (t.type) {
       case 'stand':
@@ -95,6 +98,8 @@ export function pruneTargets(project: Project, targets: Target[]): Target[] {
         return nodes.has(t.id);
       case 'segment':
         return segments.has(t.id);
+      case 'safety':
+        return safety.has(t.id);
     }
   });
 }
@@ -113,6 +118,7 @@ useProjectStore.subscribe((state, prev) => {
 
 export const selectedNodeIds = (targets: Target[]) => targets.filter((t) => t.type === 'node').map((t) => t.id);
 export const selectedSegmentIds = (targets: Target[]) => targets.filter((t) => t.type === 'segment').map((t) => t.id);
+export const selectedSafetyIds = (targets: Target[]) => targets.filter((t) => t.type === 'safety').map((t) => t.id);
 
 /** Consumers belonging to the selected stands and areas (their supply is highlighted). */
 export function ownedConsumerIds(project: Project, targets: Target[]): string[] {

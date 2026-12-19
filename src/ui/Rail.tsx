@@ -1,4 +1,4 @@
-import { Droplet, Fence, FileText, Settings, Tent, Theater, Warehouse, Zap, type LucideIcon } from 'lucide-react';
+import { Droplet, Fence, FileText, Settings, ShieldAlert, Tent, Theater, Warehouse, Zap, type LucideIcon } from 'lucide-react';
 import { closeReports, closeStandEditor, useRoute } from '../store/route';
 import { LIBRARY_TABS, RAIL_ICON, useLibrary, type LibraryTab } from './libraryStore';
 
@@ -9,6 +9,7 @@ const RAIL_ICONS: Record<LibraryTab, LucideIcon> = {
   fence: Fence,
   power: Zap,
   water: Droplet,
+  safety: ShieldAlert,
   plans: FileText,
   settings: Settings,
 };

@@ -62,7 +62,10 @@ export function PermitInfoDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Planetikett" onClose={onClose}>
       <form className="form" onSubmit={save}>
         <fieldset className="read-only-guard form" disabled={readOnly}>
-          <p className="hint">Steht im Schriftfeld jedes Plans. Personenzahlen: beantragte Besucher und Mitwirkende (Helfer, Künstler, Standpersonal).</p>
+          <p className="hint">
+            Steht im Schriftfeld jedes Plans. Personenzahlen: beantragte Besucher und weitere Mitwirkende (Helfer, Ordner, Veranstalter). Das
+            Standpersonal trägst du je Stand, Bühne oder Fläche ein; der Plan zählt alles zusammen.
+          </p>
           {TEXT_FIELDS.map(input)}
           <div className="form-row form-row--3">
             <label>
@@ -70,7 +73,7 @@ export function PermitInfoDialog({ onClose }: { onClose: () => void }) {
               <input inputMode="numeric" value={visitors} onChange={(e) => setVisitors(e.target.value)} />
             </label>
             <label>
-              Mitwirkende
+              Weitere Mitwirkende
               <input inputMode="numeric" value={staff} onChange={(e) => setStaff(e.target.value)} />
             </label>
             <label>

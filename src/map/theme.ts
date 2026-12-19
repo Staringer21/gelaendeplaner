@@ -29,6 +29,10 @@ export interface MapTheme {
   surface: string;
   border: string;
   north: string;
+  rettungsweg: string;
+  signFire: string;
+  signInfo: string;
+  signHazard: string;
   /** Map labels: Inter 12/500. */
   font: string;
   /** Emphasised labels (stand names, live fence count): Inter 13/600. */
@@ -64,6 +68,10 @@ const TOKENS: Record<Exclude<keyof MapTheme, 'font' | 'fontStrong' | 'fontSmall'
   surface: '--surface',
   border: '--border',
   north: '--map-north',
+  rettungsweg: '--map-rettungsweg',
+  signFire: '--map-sign-fire',
+  signInfo: '--map-sign-info',
+  signHazard: '--map-sign-hazard',
 };
 
 let cache: MapTheme | null = null;

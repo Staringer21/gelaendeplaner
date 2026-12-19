@@ -3,7 +3,9 @@ import { PERMIT } from '../config';
 import { KIND_LABEL, standKindName } from '../names';
 import { projectShapeIndex } from '../footprints/shapes';
 import { ownerTotals } from '../reports/reports';
-import type { Footprint, PermitInfo, PlanSheet, Project, Vec2 } from '../types';
+import { AREA_LEGEND, symbolDef, SYMBOLS } from '../safety/catalog';
+import { staffCount } from '../safety/capacity';
+import type { Footprint, PermitInfo, PlanSheet, Project, SafetySymbolKind, Vec2 } from '../types';
 
 /**
  * What a permit plan shows besides the drawing: numbered installations (Aufbautenliste), the
@@ -27,6 +29,8 @@ export interface Installation {
   operator: string;
   /** Demand of the switched-on power consumers in kW. */
   powerKw: number;
+  /** Mitwirkende working there (0 if not entered). */
+  staff: number;
   /** Where the number goes on the plan: area-weighted centre of its areas. */
   anchor: Vec2;
 }
@@ -92,6 +96,7 @@ export function installations(project: Project): Installation[] {
       area: members.reduce((a, f) => a + areaOf(f), 0),
       operator: '',
       powerKw: ownerTotals(project, s.id, 'power').kw,
+      staff: s.staff ?? 0,
       anchor: anchorOf(members),
       group: GROUP_ORDER.indexOf(s.kind === 'stage' ? 'stage' : 'stand'),
     });
@@ -108,6 +113,7 @@ export function installations(project: Project): Installation[] {
       area: areaOf(f),
       operator: f.kind === 'pitch' ? (f.label?.trim() ?? '') : '',
       powerKw: ownerTotals(project, f.id, 'power').kw,
+      staff: f.kind === 'tent' ? 0 : (f.staff ?? 0),
       anchor: f.placement.center,
       group: GROUP_ORDER.indexOf(f.kind),
     });
@@ -141,11 +147,20 @@ export type LegendKey =
   | 'powerNode'
   | 'waterHose'
   | 'waterNode'
-  | 'number';
+  | 'number'
+  | 'areaBesucher'
+  | 'areaFreihalte'
+  | 'areaHalteverbot'
+  | 'route'
+  | 'exit'
+  | 'symbol'
+  | 'dimension';
 
 export interface LegendEntry {
   key: LegendKey;
   text: string;
+  /** Which sign, for `symbol` entries. */
+  symbol?: SafetySymbolKind;
 }
 
 const decimal = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -178,12 +193,33 @@ export function legendEntries(project: Project, sheet: PlanSheet): LegendEntry[]
   add('powerNode', 'Stromeinspeisung / Verteiler', net('power', ['source', 'distributor']));
   add('waterHose', 'Wasserschlauch', project.segments.some((s) => s.medium === 'water'));
   add('waterNode', 'Wasserentnahme / Verteiler', net('water', ['source', 'distributor']));
+  const safety = project.safety;
+  const areas = new Set(safety.flatMap((o) => (o.type === 'area' ? [o.kind] : [])));
+  add('areaBesucher', AREA_LEGEND.besucher, areas.has('besucher'));
+  add('areaFreihalte', AREA_LEGEND.freihalte, areas.has('freihalte'));
+  add('areaHalteverbot', AREA_LEGEND.halteverbot, areas.has('halteverbot'));
+  add('route', 'Rettungsweg mit Breite', safety.some((o) => o.type === 'route'));
+  add('exit', 'Notausgang / Tor mit lichter Breite, Fluchtrichtung', safety.some((o) => o.type === 'exit'));
+  const used = new Set(safety.flatMap((o) => (o.type === 'symbol' ? [o.kind] : [])));
+  for (const def of SYMBOLS) if (used.has(def.kind)) out.push({ key: 'symbol', text: symbolDef(def.kind).label, symbol: def.kind });
+  add('dimension', 'Bemaßung in m', safety.some((o) => o.type === 'dimension'));
   add('building', 'Gebäude (Kataster)', sheet.basemap === 'kataster');
   add('parcel', 'Flurstücksgrenze mit Nummer (Kataster)', sheet.basemap === 'kataster');
   return out;
 }
 
 const count = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
+
+/**
+ * Head counts of the project: visitors as entered, Mitwirkende summed over stands and areas plus
+ * the surcharge ("–" while neither is entered).
+ */
+export function projectHeadCounts(project: Project): { line: string; total: string } {
+  const info = project.permit.info;
+  const staff = staffCount(project);
+  const known = info.staff !== undefined || staff.objects > 0;
+  return headCounts({ ...(info.visitors !== undefined ? { visitors: info.visitors } : {}), ...(known ? { staff: staff.total } : {}) });
+}
 
 /** Head counts for the title block: "1.240 Besucher & 85 Mitwirkende", "1.325 gesamt". */
 export function headCounts(info: Pick<PermitInfo, 'visitors' | 'staff'>): { line: string; total: string } {

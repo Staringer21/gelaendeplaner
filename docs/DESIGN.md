@@ -230,3 +230,10 @@ These refine or deviate from the sections above; they were agreed during the mig
   (`.kataster-layer`) so the black parcel lines turn light on the dark map.
 - **Printed plans are not UI:** the PDF uses its own print palette (white paper, red fences,
   orange stages) from docs/Genehmigungsplan.md, defined once in `src/io/export/permitPdf.ts`.
+- **Sicherheit (stage 12):** a rail item "Sicherheit" (ShieldAlert icon) before "Pläne". New
+  map tokens: `--map-rettungsweg` (escape routes, exits, rescue signs), `--map-sign-fire`,
+  `--map-sign-info`, `--map-sign-hazard`. Fire lanes use `--danger`, no-parking zones
+  `--accent`, visitor areas `--text-muted`. Signs are small plates with a short code
+  (`.sign--fire|rescue|info|hazard` in the panel, the same shapes on the map); escape routes are
+  a translucent green band with arrows in escape direction. The PDF keeps its own print colours
+  (safety green, sign red/blue/yellow, hatched fire lanes).

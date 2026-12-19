@@ -11,7 +11,7 @@ import type { Vec2 } from '../domain/types';
 import { overlappingIds } from '../domain/validation';
 import { setHomeView } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
-import { ownedConsumerIds, selectedFenceRunIds, selectedNodeIds, selectedSegmentIds, useSelection } from '../store/selection';
+import { ownedConsumerIds, selectedFenceRunIds, selectedNodeIds, selectedSafetyIds, selectedSegmentIds, useSelection } from '../store/selection';
 import { useCableChoice } from '../store/cableChoice';
 import { AttachSuggestionCard } from '../ui/AttachSuggestionCard';
 import { CableChoiceCard } from '../ui/CableChoiceCard';
@@ -30,6 +30,7 @@ import { renderNetwork, selectionPath } from './layers/networkLayer';
 import { FootprintRenderer } from './layers/footprintLayer';
 import { createPreviewLayer, renderPreview } from './layers/previewLayer';
 import { createSheetLayer, renderSheets } from './layers/sheetLayer';
+import { renderSafety } from './layers/safetyLayer';
 import { activeSheet, usePlans } from '../store/plans';
 import { useLibrary } from '../ui/libraryStore';
 import { useLayerSettings } from './layerSettings';
@@ -140,6 +141,12 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
           });
         }
         renderItems(layers.overlays.items.getSource()!, project, resolution);
+        renderSafety(layers.overlays.safety.getSource()!, project.safety, {
+          selected: new Set(selectedSafetyIds(targets)),
+          faded: new Set(preview.movingIds),
+          labels: useLayerSettings.getState().overlays.labels,
+          resolution,
+        });
         renderPreview(previewLayer.getSource()!, preview, resolution);
         // Plan frames only while the "Pläne" tab is open (and never in the on-site view).
         const plans = usePlans.getState();

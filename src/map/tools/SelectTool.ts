@@ -11,7 +11,8 @@ import { add, bbox, degToRad, distance, length, rotate, sub } from '../../domain
 import { hitFootprints, projectShapeIndex, shapePolygon, type Shape } from '../../domain/footprints/shapes';
 import { hasLockedPosition } from '../../domain/stands/grouping';
 import { centroidOf, snapRotationDelta, snapShapes, transformShapes } from '../../domain/stands/snapping';
-import type { FenceRun, Placement, Project, Vec2 } from '../../domain/types';
+import { hitSafety, rotateSafety, safetyAnchor, safetyMidpoints, safetyVertices, translateSafety, withVertices } from '../../domain/safety/geometry';
+import type { FenceRun, Placement, Project, SafetyObject, Vec2 } from '../../domain/types';
 import { deleteSelection, duplicateSelection, setFenceGeometry, setNetworkGeometry, transformSelection, type NetworkGeometry } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import {
@@ -19,6 +20,7 @@ import {
   selectedFenceRunIds,
   selectedFootprintIds,
   selectedNodeIds,
+  selectedSafetyIds,
   selectedSegmentIds,
   targetForFootprint,
   useSelection,
@@ -50,6 +52,8 @@ type State =
       fencesMoved: Map<string, RunGeometry> | null;
       netOriginals: NetworkOriginals;
       netMoved: NetworkGeometry | null;
+      safetyOriginals: SafetyObject[];
+      safetyMoved: SafetyObject[] | null;
       lines: [Vec2, Vec2][];
       /** The selection contains a stand with position lock: it does not move. */
       locked: boolean;
@@ -75,7 +79,8 @@ type State =
       onClick?: Target;
     }
   | { kind: 'box'; start: Vec2; end: Vec2 }
-  | { kind: 'cableVertex'; segmentId: string; index: number; vertices: Vec2[]; start: Vec2; moved: boolean };
+  | { kind: 'cableVertex'; segmentId: string; index: number; vertices: Vec2[]; start: Vec2; moved: boolean }
+  | { kind: 'safetyVertex'; original: SafetyObject; index: number; vertices: Vec2[]; start: Vec2; moved: boolean };
 
 const project = () => useProjectStore.getState().project;
 const targets = () => useSelection.getState().targets;
@@ -97,6 +102,25 @@ function netHit(p: Project, e: ToolPointer) {
 }
 const netTarget = (h: NonNullable<ReturnType<typeof hitNetwork>>): Target =>
   h.kind === 'node' ? { type: 'node', id: h.nodeId } : { type: 'segment', id: h.segmentId };
+
+/** Safety object under the pointer (areas on their outline or name only). */
+function safetyHit(p: Project, e: ToolPointer): Target | null {
+  const id = hitSafety(p, e.coordinate, e.resolution);
+  return id ? { type: 'safety', id } : null;
+}
+
+function selectedSafety(p: Project): SafetyObject[] {
+  const ids = new Set(selectedSafetyIds(targets()));
+  return p.safety.filter((o) => ids.has(o.id));
+}
+
+/** The one selected area, route or dimension (for vertex handles). */
+function singleShaped(p: Project): SafetyObject | null {
+  const t = targets();
+  if (t.length !== 1 || t[0]!.type !== 'safety') return null;
+  const o = p.safety.find((x) => x.id === t[0]!.id);
+  return o && safetyVertices(o).length > 0 ? o : null;
+}
 
 /** The one selected cable (for vertex handles), if exactly one cable is selected. */
 function singleCable(): string | null {
@@ -188,6 +212,8 @@ export class SelectTool implements Tool {
         return 'Rahmen aufziehen wählt aus';
       case 'cableVertex':
         return 'Ziehen verschiebt den Stützpunkt · Esc bricht ab';
+      case 'safetyVertex':
+        return 'Ziehen verschiebt den Punkt · Esc bricht ab';
     }
     const t = targets();
     const multi = useSelection.getState().multi;
@@ -207,6 +233,11 @@ export class SelectTool implements Tool {
     if (t.length === 1 && t[0]!.type === 'fenceElement') return 'Element: Eigenschaften rechts · Entf löscht den Abschnitt';
     if (t.length === 1 && t[0]!.type === 'segment') return 'Leitung: Stützpunkte ziehen · Punkte auf Kanten ziehen fügt Stützpunkte ein · Entf löscht';
     if (t.length === 1 && t[0]!.type === 'node') return 'Ziehen verschiebt · der Weg zur Einspeisung ist hervorgehoben · Entf löscht';
+    if (t.every((x) => x.type === 'safety')) {
+      return pr && singleShaped(pr)
+        ? 'Ziehen verschiebt · Punkte ziehen ändert die Form, Punkte auf den Kanten fügen Ecken ein · Entf löscht · Strg+D dupliziert'
+        : 'Ziehen verschiebt · R dreht 15° · Entf löscht · Strg+D dupliziert';
+    }
     if (locked) {
       return 'Position gesperrt: Verschieben und Drehen sind aus · Entf löscht · Strg+D dupliziert';
     }
@@ -217,9 +248,11 @@ export class SelectTool implements Tool {
     const p = project();
     if (!p) return '';
     if (this.state.kind === 'rotating' || this.state.kind === 'fenceHandle') return 'grabbing';
-    if (this.onHandle(p, e) || this.fenceHandleAt(p, e) || this.cableVertex(p, e)) return 'grab';
+    if (this.state.kind === 'safetyVertex') return 'grabbing';
+    if (this.onHandle(p, e) || this.fenceHandleAt(p, e) || this.cableVertex(p, e) || this.safetyVertex(p, e)) return 'grab';
     const nh = netHit(p, e);
     if (nh) return readOnly() || nh.kind === 'segment' ? 'pointer' : 'move';
+    if (safetyHit(p, e)) return readOnly() ? 'pointer' : 'move';
     if (hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution)) return 'pointer';
     const hit = hitFootprints(p, e.coordinate)[0];
     if (!hit) return '';
@@ -272,6 +305,18 @@ export class SelectTool implements Tool {
     return h ? { id, ...h } : null;
   }
 
+  /** Corner or edge midpoint of the selected area, route or dimension under the pointer. */
+  private safetyVertex(p: Project, e: ToolPointer): { o: SafetyObject; index: number; insert: boolean } | null {
+    if (readOnly()) return null;
+    const o = singleShaped(p);
+    if (!o) return null;
+    const r = NETWORK.hitPx * e.resolution;
+    const vi = safetyVertices(o).findIndex((v) => distance(v, e.coordinate) <= r);
+    if (vi >= 0) return { o, index: vi, insert: false };
+    const mid = safetyMidpoints(o).find((m) => distance(m.at, e.coordinate) <= r);
+    return mid ? { o, index: mid.index, insert: true } : null;
+  }
+
   down(e: ToolPointer): boolean {
     const p = project();
     if (!p) return false;
@@ -301,6 +346,14 @@ export class SelectTool implements Tool {
       return true;
     }
 
+    const sv = this.safetyVertex(p, e);
+    if (sv) {
+      const vertices = safetyVertices(sv.o).map((v): Vec2 => [v[0], v[1]]);
+      if (sv.insert) vertices.splice(sv.index, 0, [e.coordinate[0], e.coordinate[1]]);
+      this.state = { kind: 'safetyVertex', original: sv.o, index: sv.index, vertices, start: e.coordinate, moved: sv.insert };
+      return true;
+    }
+
     const fh = this.fenceHandleAt(p, e);
     if (fh) {
       const under = hitFence(p, e.coordinate, HANDLE_HIT_PX * e.resolution);
@@ -319,12 +372,13 @@ export class SelectTool implements Tool {
 
     const current = targets();
     const nh = netHit(p, e);
-    const fenceHit = nh ? null : hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution);
-    const fpHit = nh || fenceHit ? undefined : hitFootprints(p, e.coordinate)[0];
+    const sh = nh ? null : safetyHit(p, e);
+    const fenceHit = nh || sh ? null : hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution);
+    const fpHit = nh || sh || fenceHit ? undefined : hitFootprints(p, e.coordinate)[0];
     let onClick: Target[] | undefined;
 
-    if (nh) {
-      const target = netTarget(nh);
+    if (nh || sh) {
+      const target = nh ? netTarget(nh) : sh!;
       const isSelected = current.some((t) => sameTarget(t, target));
       if (additive(e)) {
         if (isSelected) onClick = current.filter((t) => !sameTarget(t, target));
@@ -374,6 +428,8 @@ export class SelectTool implements Tool {
       fencesMoved: null,
       netOriginals: networkOriginals(p, targets()),
       netMoved: null,
+      safetyOriginals: selectedSafety(p),
+      safetyMoved: null,
       lines: [],
       locked: readOnly() || selectionLocked(p),
       ...(onClick ? { onClick } : {}),
@@ -389,7 +445,7 @@ export class SelectTool implements Tool {
     if (s.kind === 'pressed') {
       if (s.locked) return;
       const delta = sub(e.coordinate, s.start);
-      if (!s.moved && !s.fencesMoved && !s.netMoved && length(delta) < DRAG_THRESHOLD_PX * e.resolution) return;
+      if (!s.moved && !s.fencesMoved && !s.netMoved && !s.safetyMoved && length(delta) < DRAG_THRESHOLD_PX * e.resolution) return;
       const raw = transformShapes(s.originals, [0, 0], 0, delta);
       let offset = delta;
       if (e.alt || raw.length === 0) {
@@ -408,7 +464,8 @@ export class SelectTool implements Tool {
       }
       s.fencesMoved = transformRuns(s.fenceOriginals, [0, 0], 0, offset);
       if (hasNetwork(s.netOriginals)) s.netMoved = translated(s.netOriginals, offset);
-    } else if (s.kind === 'cableVertex') {
+      if (s.safetyOriginals.length) s.safetyMoved = s.safetyOriginals.map((o) => translateSafety(o, offset));
+    } else if (s.kind === 'cableVertex' || s.kind === 'safetyVertex') {
       if (!s.moved && distance(e.coordinate, s.start) < DRAG_THRESHOLD_PX * e.resolution) return;
       s.moved = true;
       s.vertices[s.index] = [e.coordinate[0], e.coordinate[1]];
@@ -457,10 +514,13 @@ export class SelectTool implements Tool {
     if (!p) return;
     if (s.kind === 'cableVertex') {
       if (s.moved) setNetworkGeometry({ nodes: new Map(), segments: new Map([[s.segmentId, s.vertices]]) }, 'Leitung ändern');
+    } else if (s.kind === 'safetyVertex') {
+      if (s.moved) transformSelection(new Map(), new Map(), 'Form ändern', undefined, new Map([[s.original.id, withVertices(s.original, s.vertices)]]));
     } else if (s.kind === 'pressed') {
-      if (s.moved || s.fencesMoved || s.netMoved) {
-        transformSelection(toPlacements(s.moved ?? []), s.fencesMoved ?? new Map(), 'Verschieben', s.netMoved ?? undefined);
-        if (s.moved?.length === 1 && s.fenceOriginals.length === 0 && !s.netMoved) this.env.suggestAttach(s.moved[0]!.id);
+      if (s.moved || s.fencesMoved || s.netMoved || s.safetyMoved) {
+        const safety = s.safetyMoved ? new Map(s.safetyMoved.map((o) => [o.id, o])) : undefined;
+        transformSelection(toPlacements(s.moved ?? []), s.fencesMoved ?? new Map(), 'Verschieben', s.netMoved ?? undefined, safety);
+        if (s.moved?.length === 1 && s.fenceOriginals.length === 0 && !s.netMoved && !s.safetyMoved) this.env.suggestAttach(s.moved[0]!.id);
       } else if (s.onClick) {
         useSelection.getState().set(s.onClick);
       }
@@ -477,7 +537,8 @@ export class SelectTool implements Tool {
       const runs = p.fences.filter((r) => inBox(runMidpoint(r, L))).map((r) => r.id);
       const fences = fenceTargets(p, runs).filter((t) => !chainTargetIn(p, targets(), t.id));
       const nodes = [...networkIndex(p).positions].filter(([, at]) => inBox(at)).map(([id]): Target => ({ type: 'node', id }));
-      useSelection.getState().set([...targets(), ...inside.map((f) => targetForFootprint(p, f.id)), ...fences, ...nodes]);
+      const safety = p.safety.filter((o) => inBox(safetyAnchor(o))).map((o): Target => ({ type: 'safety', id: o.id }));
+      useSelection.getState().set([...targets(), ...inside.map((f) => targetForFootprint(p, f.id)), ...fences, ...nodes, ...safety]);
     }
     this.env.render();
   }
@@ -489,6 +550,8 @@ export class SelectTool implements Tool {
     if (!p || additive(e)) return;
     const empty =
       !netHit(p, e) &&
+      !safetyHit(p, e) &&
+      !this.safetyVertex(p, e) &&
       !this.cableVertex(p, e) &&
       hitFootprints(p, e.coordinate).length === 0 &&
       !hitFence(p, e.coordinate, FENCE_HIT_PX * e.resolution) &&
@@ -508,6 +571,12 @@ export class SelectTool implements Tool {
     const nh = netHit(p, e);
     if (nh) {
       useSelection.getState().set([netTarget(nh)]);
+      this.env.render();
+      return true;
+    }
+    const sh = safetyHit(p, e);
+    if (sh) {
+      useSelection.getState().set([sh]);
       this.env.render();
       return true;
     }
@@ -539,43 +608,57 @@ export class SelectTool implements Tool {
     }
     const nodeIds = selectedNodeIds(targets());
     const segmentIds = selectedSegmentIds(targets());
-    if (ids.length === 0 && runIds.length === 0 && nodeIds.length === 0 && segmentIds.length === 0) return false;
+    const safetyIds = selectedSafetyIds(targets());
+    if (ids.length === 0 && runIds.length === 0 && nodeIds.length === 0 && segmentIds.length === 0 && safetyIds.length === 0) return false;
     if (readOnly()) return false;
 
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      deleteSelection(ids, runIds, nodeIds, segmentIds);
+      deleteSelection(ids, runIds, nodeIds, segmentIds, safetyIds);
       this.env.render();
       return true;
     }
     const shapes = selectedShapes(p);
     const runs = selectedRuns(p);
-    if (shapes.length === 0 && runs.length === 0) return false;
+    const safety = selectedSafety(p);
+    if (shapes.length === 0 && runs.length === 0 && safety.length === 0) return false;
+    const L = p.settings.fenceElementLength;
     if (k === 'r' && !e.ctrl) {
       if (selectionLocked(p)) return true;
-      const L = p.settings.fenceElementLength;
-      const pivot = shapes.length ? centroidOf(shapes) : centre(runs.flatMap((r) => [r.start, runEnd(r, L)]));
+      const pivot = shapes.length
+        ? centroidOf(shapes)
+        : runs.length
+          ? centre(runs.flatMap((r) => [r.start, runEnd(r, L)]))
+          : centre(safety.map(safetyAnchor));
       const angle = e.shift ? -ROTATE_STEP : ROTATE_STEP;
       transformSelection(
         toPlacements(transformShapes(shapes, pivot, angle, [0, 0])),
         transformRuns(runs, pivot, angle, [0, 0]),
         'Drehen',
+        undefined,
+        new Map(safety.map((o) => [o.id, rotateSafety(o, pivot, angle)])),
       );
       this.env.render();
       return true;
     }
     if (k === 'd' && e.ctrl) {
-      const L = p.settings.fenceElementLength;
-      const [x0, , x1] = bbox([...shapes.flatMap((s) => s.corners), ...runs.flatMap((r) => [r.start, runEnd(r, L)])]);
+      const [x0, , x1] = bbox([
+        ...shapes.flatMap((s) => s.corners),
+        ...runs.flatMap((r) => [r.start, runEnd(r, L)]),
+        ...safety.flatMap((o) => (o.type === 'area' || o.type === 'route' ? o.points : [safetyAnchor(o)])),
+      ]);
       const copies = duplicateSelection(
         shapes.map((s) => s.id),
         runs.map((r) => r.id),
-        [x1 - x0 + 1, 0],
+        [Math.max(x1 - x0, 1) + 1, 0],
+        safety.map((o) => o.id),
       );
       const after = project();
       if (after) {
-        useSelection
-          .getState()
-          .set([...copies.footprints.map((id) => targetForFootprint(after, id)), ...fenceTargets(after, copies.fences)]);
+        useSelection.getState().set([
+          ...copies.footprints.map((id) => targetForFootprint(after, id)),
+          ...fenceTargets(after, copies.fences),
+          ...copies.safety.map((id): Target => ({ type: 'safety', id })),
+        ]);
       }
       this.env.render();
       return true;
@@ -610,10 +693,14 @@ export class SelectTool implements Tool {
       pv.fences = { runs: withGeometry(originals, changes), elementLength: L };
       pv.fadedFenceIds = [...changes.keys()];
     };
-    if (s.kind === 'pressed' && (s.moved || s.fencesMoved || s.netMoved)) {
+    if (s.kind === 'pressed' && (s.moved || s.fencesMoved || s.netMoved || s.safetyMoved)) {
       pv.rects = conflictRects(s.moved ?? []);
       pv.lines = s.lines;
       pv.movingIds = (s.moved ?? []).map((x) => x.id);
+      if (s.safetyMoved) {
+        pv.safety = s.safetyMoved;
+        pv.movingIds.push(...s.safetyMoved.map((o) => o.id));
+      }
       showFences(s.fenceOriginals, s.fencesMoved);
       if (s.netMoved) {
         const np = networkPreview(p, s.netMoved);
@@ -625,6 +712,10 @@ export class SelectTool implements Tool {
       const np = networkPreview(p, { nodes: new Map(), segments: new Map([[s.segmentId, s.vertices]]) });
       pv.cables = np.cables.map((points) => ({ points }));
       pv.movingIds = np.faded;
+      pv.points = s.vertices.map((at, i) => ({ at, active: i === s.index }));
+    } else if (s.kind === 'safetyVertex') {
+      pv.safety = [withVertices(s.original, s.vertices)];
+      pv.movingIds = [s.original.id];
       pv.points = s.vertices.map((at, i) => ({ at, active: i === s.index }));
     } else if (s.kind === 'rotating') {
       pv.rects = conflictRects(s.rotated);
@@ -655,6 +746,11 @@ export class SelectTool implements Tool {
         const h = cableHandles(p, cable);
         pv.points.push(...h.vertices.map((at) => ({ at })));
         pv.midpoints = h.midpoints.map((m) => m.at);
+      }
+      const shaped = readOnly() ? null : singleShaped(p);
+      if (shaped) {
+        pv.points.push(...safetyVertices(shaped).map((at) => ({ at })));
+        pv.midpoints.push(...safetyMidpoints(shaped).map((m) => m.at));
       }
     }
     return pv;

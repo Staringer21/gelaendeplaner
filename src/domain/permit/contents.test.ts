@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { projectWith, stand, tent } from '../testUtils';
 import type { PlanSheet } from '../types';
-import { headCounts, installations, legendEntries, showsItems } from './contents';
+import { headCounts, installations, legendEntries, projectHeadCounts, showsItems } from './contents';
 
 const sheet = (over: Partial<PlanSheet> = {}): PlanSheet => ({
   id: 's',
@@ -98,5 +98,32 @@ describe('head counts', () => {
     expect(headCounts({ visitors: 1240, staff: 85 })).toEqual({ line: '1.240 Besucher & 85 Mitwirkende', total: '1.325 gesamt' });
     expect(headCounts({ visitors: 600 })).toEqual({ line: '600 Besucher & – Mitwirkende', total: '600 gesamt' });
     expect(headCounts({}).total).toBe('');
+  });
+});
+
+describe('projectHeadCounts', () => {
+  it('sums the staff of stands and areas with the surcharge', () => {
+    const p = projectWith([tent(0, 0, { id: 'a' })], [{ ...stand('s', ['a'], 'Bar'), staff: 6 }]);
+    p.permit.info.visitors = 500;
+    expect(projectHeadCounts(p)).toEqual({ line: '500 Besucher & 6 Mitwirkende', total: '506 gesamt' });
+    p.permit.info.staff = 10;
+    expect(projectHeadCounts(p).line).toBe('500 Besucher & 16 Mitwirkende');
+    p.stands[0]!.staff = undefined;
+    p.permit.info.staff = undefined;
+    expect(projectHeadCounts(p).line).toBe('500 Besucher & – Mitwirkende');
+  });
+});
+
+describe('legend of safety objects', () => {
+  it('lists areas, routes, exits and each used sign once', () => {
+    const p = projectWith([]);
+    p.safety = [
+      { id: 'r', type: 'route', name: '', points: [[0, 0], [5, 0]], width: 3 },
+      { id: 's1', type: 'symbol', kind: 'firstAid', position: [0, 0], note: '' },
+      { id: 's2', type: 'symbol', kind: 'extinguisherAbc', position: [0, 0], note: '' },
+      { id: 's3', type: 'symbol', kind: 'extinguisherAbc', position: [1, 0], note: '' },
+      { id: 'a', type: 'area', kind: 'freihalte', name: '', points: [[0, 0], [1, 0], [1, 1]] },
+    ];
+    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.symbol ?? e.key)).toEqual(['areaFreihalte', 'route', 'extinguisherAbc', 'firstAid']);
   });
 });

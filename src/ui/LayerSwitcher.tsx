@@ -14,6 +14,7 @@ const OVERLAY_LABELS: [OverlayId, string][] = [
   ['power', 'Strom'],
   ['water', 'Wasser'],
   ['fences', 'Zäune'],
+  ['safety', 'Sicherheit'],
   ['labels', 'Beschriftungen'],
 ];
 

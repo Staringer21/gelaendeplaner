@@ -1,8 +1,12 @@
-import { jsPDF } from 'jspdf';
+import { GState, jsPDF } from 'jspdf';
 import { entryOf, footprintSize } from '../../domain/catalog/footprints';
-import { headCounts, installations, legendEntries, showsItems, type Installation, type LegendKey } from '../../domain/permit/contents';
+import { installations, projectHeadCounts, legendEntries, showsItems, type Installation, type LegendKey } from '../../domain/permit/contents';
 import { scaleBar, scaleLabel, sheetExtent, sheetLayout, toPaper, type Rect } from '../../domain/permit/sheet';
-import type { PlanSheet, Project, Vec2 } from '../../domain/types';
+import { widthProof, type WidthProof } from '../../domain/safety/capacity';
+import { symbolDef, type SignGroup } from '../../domain/safety/catalog';
+import { pointAlong, polygonArea, polygonCentroid, routeBand } from '../../domain/safety/geometry';
+import { polylineLength } from '../../domain/network/graph';
+import type { PlanSheet, Project, SafetyObject, SafetySymbolKind, Vec2 } from '../../domain/types';
 import { exportLayers } from './geojson';
 
 /**
@@ -31,7 +35,16 @@ const INK = {
   building: '#c8c8c8',
   parcel: '#9a9a9a',
   white: '#ffffff',
+  escape: '#00843d',
+  signFire: '#c8102e',
+  signInfo: '#0057b8',
+  signHazard: '#f6c700',
+  keepClear: '#d0021b',
+  noParking: '#e08a00',
+  visitors: '#5a7d9a',
 } as const;
+
+const SIGN_COLOR: Record<SignGroup, string> = { fire: INK.signFire, rescue: INK.escape, info: INK.signInfo, hazard: INK.signHazard };
 
 /** Text sizes in pt. Plan labels at least 2.5 mm cap height (section 7). */
 const PT = { label: 10, legend: 8, table: 7, blockLabel: 5.5, block: 7.5, small: 6, heading: 10 } as const;
@@ -62,6 +75,8 @@ const isoToGerman = (iso: string) => {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
 };
 const area = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const metres = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 const kw = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** Builds the PDF and returns its bytes. */
@@ -113,15 +128,15 @@ function line(doc: jsPDF, points: Vec2[], color: string, width: number, dash: nu
   doc.setLineDashPattern([], 0);
 }
 
-function font(doc: jsPDF, size: number, style: 'normal' | 'bold' = 'normal', color: string = INK.text) {
+function font(doc: jsPDF, size: number, style: 'normal' | 'bold' | 'bolditalic' = 'normal', color: string = INK.text) {
   doc.setFont('helvetica', style);
   doc.setFontSize(size);
   doc.setTextColor(color);
 }
 
 /** Text with a white halo so it stays readable on lines and the background. */
-function haloText(doc: jsPDF, text: string, x: number, y: number, align: 'left' | 'center' = 'center') {
-  const opts = { align, baseline: 'middle' } as const;
+function haloText(doc: jsPDF, text: string, x: number, y: number, align: 'left' | 'center' = 'center', angle = 0) {
+  const opts = { align, baseline: 'middle', ...(angle ? { angle } : {}) } as const;
   doc.setDrawColor(INK.white);
   doc.setLineWidth(0.8);
   doc.text(text, x, y, { ...opts, renderingMode: 'stroke' });
@@ -150,6 +165,7 @@ function drawMap(doc: jsPDF, input: PermitPdfInput, map: Rect) {
   doc.discardPath();
 
   for (const tile of input.basemap) doc.addImage(tile.jpeg, 'JPEG', tile.rect.x, tile.rect.y, tile.rect.w, tile.rect.h, undefined, 'FAST');
+  drawSafetyAreas(doc, project.safety, P);
 
   // Areas: stages orange, stands white (covering the background), pitches grey, structures blue-grey.
   for (const f of layers.flaechen.features) {
@@ -195,6 +211,8 @@ function drawMap(doc: jsPDF, input: PermitPdfInput, map: Rect) {
     else line(doc, pts, INK.fence, 0.5, [2.5, 1]);
   }
 
+  drawSafetyObjects(doc, project.safety, sheet, P);
+
   // Numbers of the installations, stage names with their outer dimensions (section 3.1).
   const [x0, y0, x1, y1] = sheetExtent(sheet);
   for (const inst of installations(project)) {
@@ -230,6 +248,144 @@ function drawEntranceArrows(doc: jsPDF, project: Project, P: (p: Vec2) => Vec2) 
     const half = depth * 0.35;
     arrow(doc, P([cx - dir[0] * half, cy - dir[1] * half]), P([cx + dir[0] * half, cy + dir[1] * half]), INK.specialLine);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Safety objects (stage 12)
+
+/** Paper angle (degrees, counter-clockwise) of a world direction, turned to read left to right. */
+function readableDeg(rad: number): number {
+  let deg = (rad * 180) / Math.PI;
+  while (deg > 90) deg -= 180;
+  while (deg <= -90) deg += 180;
+  return deg;
+}
+
+/** Diagonal hatching inside a ring (paper coordinates). */
+function hatch(doc: jsPDF, ring: Vec2[], color: string, spacing = 1.6) {
+  if (ring.length < 3) return;
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const h = y1 - y0;
+  doc.saveGraphicsState();
+  path(doc, ring, true);
+  doc.clip();
+  doc.discardPath();
+  for (let c = x0 - h; c < x1; c += spacing) line(doc, [[c, y1], [c + h, y0]], color, 0.15);
+  doc.restoreGraphicsState();
+}
+
+/** Areas lie under everything: visitors outlined, fire lanes hatched red, no-parking zones hatched orange. */
+function drawSafetyAreas(doc: jsPDF, objects: SafetyObject[], P: (p: Vec2) => Vec2) {
+  for (const o of objects) {
+    if (o.type !== 'area' || o.points.length < 3) continue;
+    const ring = o.points.map(P);
+    if (o.kind === 'besucher') polygon(doc, ring, null, INK.visitors, 0.35, [3, 1.5]);
+    else {
+      const color = o.kind === 'freihalte' ? INK.keepClear : INK.noParking;
+      hatch(doc, ring, color);
+      polygon(doc, ring, null, color, 0.4, [1.5, 1]);
+    }
+  }
+}
+
+function areaLabels(doc: jsPDF, objects: SafetyObject[], P: (p: Vec2) => Vec2) {
+  for (const o of objects) {
+    if (o.type !== 'area' || o.points.length < 3) continue;
+    const [x, y] = P(polygonCentroid(o.points));
+    const name = o.name.trim() || (o.kind === 'besucher' ? 'Besucherfläche' : o.kind === 'freihalte' ? 'Freihaltefläche' : 'Halteverbot');
+    font(doc, PT.legend, 'bold', o.kind === 'besucher' ? INK.visitors : o.kind === 'freihalte' ? INK.keepClear : INK.noParking);
+    haloText(doc, name, x, y - 1.8);
+    font(doc, PT.legend, 'normal', INK.text);
+    haloText(doc, `${whole.format(polygonArea(o.points))} m²`, x, y + 1.8);
+  }
+}
+
+/** Routes, exits, signs, dimensions and labels above the plan. */
+function drawSafetyObjects(doc: jsPDF, objects: SafetyObject[], sheet: PlanSheet, P: (p: Vec2) => Vec2) {
+  const mm = (m: number) => (m * 1000) / sheet.scale;
+  areaLabels(doc, objects, P);
+  // Escape routes: translucent green band with outline and arrows in the escape direction.
+  for (const o of objects) {
+    if (o.type !== 'route' || o.points.length < 2) continue;
+    for (const ring of routeBand(o)) {
+      doc.saveGraphicsState();
+      doc.setGState(new GState({ opacity: 0.35 }));
+      polygon(doc, ring.map(P), INK.escape, null, 0);
+      doc.restoreGraphicsState();
+      polygon(doc, ring.map(P), null, INK.escape, 0.3);
+    }
+    const len = polylineLength(o.points);
+    const n = Math.max(1, Math.floor(mm(len) / 30));
+    for (let i = 1; i <= n; i++) {
+      const at = (i * len) / (n + 1);
+      const a = pointAlong(o.points, Math.max(0, at - (sheet.scale / 1000) * 2.5)).point;
+      const b = pointAlong(o.points, at + (sheet.scale / 1000) * 2.5).point;
+      arrow(doc, P(a), P(b), INK.escape);
+    }
+    const mid = pointAlong(o.points, len / 2);
+    const [x, y] = P(mid.point);
+    font(doc, PT.legend, 'bold', INK.escape);
+    haloText(doc, `${o.name.trim() || 'Rettungsweg'} ${metres.format(o.width)} m`, x, y, 'center', readableDeg(mid.angle));
+  }
+  for (const o of objects) {
+    if (o.type === 'exit') {
+      const d: Vec2 = [Math.cos(o.direction), Math.sin(o.direction)];
+      const n: Vec2 = [-d[1], d[0]];
+      const h = o.width / 2;
+      const [px, py] = o.position;
+      line(doc, [P([px - n[0] * h, py - n[1] * h]), P([px + n[0] * h, py + n[1] * h])], INK.escape, 1.2);
+      const reach = Math.max(o.width, (sheet.scale / 1000) * 7);
+      arrow(doc, P(o.position), P([px + d[0] * reach, py + d[1] * reach]), INK.escape);
+      const [x, y] = P([px - d[0] * (sheet.scale / 1000) * 3, py - d[1] * (sheet.scale / 1000) * 3]);
+      font(doc, PT.legend, 'bold', INK.escape);
+      haloText(doc, `${o.name.trim() || 'Ausgang'} · ${metres.format(o.width)} m`, x, y);
+    } else if (o.type === 'symbol') {
+      const [x, y] = P(o.position);
+      sign(doc, o.kind, x, y);
+      if (o.note.trim()) {
+        font(doc, PT.small, 'normal');
+        haloText(doc, o.note.trim(), x, y + 4.2);
+      }
+    } else if (o.type === 'dimension') {
+      const a = P(o.from);
+      const b = P(o.to);
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const t: Vec2 = [-Math.sin(ang) * 1.2, Math.cos(ang) * 1.2];
+      line(doc, [a, b], INK.text, 0.25);
+      for (const p of [a, b]) line(doc, [[p[0] - t[0], p[1] - t[1]], [p[0] + t[0], p[1] + t[1]]], INK.text, 0.25);
+      const lenM = Math.hypot(o.to[0] - o.from[0], o.to[1] - o.from[1]);
+      const worldAngle = Math.atan2(o.to[1] - o.from[1], o.to[0] - o.from[0]);
+      const off: Vec2 = [Math.sin(worldAngle) * -1.8, Math.cos(worldAngle) * -1.8];
+      font(doc, PT.small, 'normal');
+      haloText(doc, `${metres.format(lenM)} m`, (a[0] + b[0]) / 2 + off[0], (a[1] + b[1]) / 2 + off[1], 'center', readableDeg(worldAngle));
+    } else if (o.type === 'label') {
+      const [x, y] = P(o.position);
+      if (o.size === 'street') font(doc, 11, 'bolditalic');
+      else if (o.size === 'number') font(doc, PT.legend, 'bold');
+      else font(doc, PT.table);
+      haloText(doc, o.text.trim() || 'Beschriftung', x, y, 'center', (o.rotation * 180) / Math.PI);
+    }
+  }
+}
+
+/** Simplified safety sign: square plate (fire red, rescue green, info blue) or yellow triangle. */
+function sign(doc: jsPDF, kind: SafetySymbolKind, x: number, y: number, s = 4.4) {
+  const def = symbolDef(kind);
+  const color = SIGN_COLOR[def.group];
+  if (def.group === 'hazard') {
+    polygon(doc, [[x, y - s * 0.62], [x + s * 0.62, y + s * 0.45], [x - s * 0.62, y + s * 0.45]], color, INK.text, 0.25);
+    font(doc, def.code.length > 2 ? 4 : 5, 'bold', INK.text);
+    doc.text(def.code, x, y + s * 0.18, { align: 'center', baseline: 'middle' });
+    return;
+  }
+  doc.setFillColor(color);
+  doc.setDrawColor(INK.white);
+  doc.setLineWidth(0.25);
+  doc.rect(x - s / 2, y - s / 2, s, s, 'FD');
+  font(doc, def.code.length > 2 ? 4.5 : 6, 'bold', INK.white);
+  doc.text(def.code, x, y, { align: 'center', baseline: 'middle' });
 }
 
 function arrow(doc: jsPDF, from: Vec2, to: Vec2, color: string) {
@@ -338,11 +494,14 @@ function drawInfo(doc: jsPDF, input: PermitPdfInput, box: Rect, list: Installati
   y += 3;
   for (const entry of legendEntries(input.project, input.sheet)) {
     y += 5.5;
-    legendSymbol(doc, entry.key, box.x, y - 2.5, 12, 4);
+    legendSymbol(doc, entry.key, box.x, y - 2.5, 12, 4, entry.symbol);
     font(doc, PT.legend);
     doc.text(fit(doc, entry.text, box.w - 16), box.x + 15, y - 0.5, { baseline: 'middle' });
   }
   if (input.sheet.kind !== 'belegung') return [];
+
+  const proof = widthProof(input.project);
+  if (proof.rows.length > 0 || input.project.permit.info.visitors !== undefined) y = drawProof(doc, box.x, y + 9, box.w, proof);
 
   y += 9;
   font(doc, PT.heading, 'bold');
@@ -364,21 +523,66 @@ function drawInfo(doc: jsPDF, input: PermitPdfInput, box: Rect, list: Installati
   return list.slice(shown.length);
 }
 
-const COLUMNS: { title: string; share: number; align?: 'right'; cell: (i: Installation) => string }[] = [
-  { title: 'Nr.', share: 0.07, cell: (i) => String(i.no) },
-  { title: 'Bezeichnung', share: 0.27, cell: (i) => i.name },
-  { title: 'Art', share: 0.13, cell: (i) => i.kind },
-  { title: 'Maße', share: 0.2, cell: (i) => i.size },
+/** Breitennachweis: one row per exit, a sum row and the verdict; returns the y below it. */
+function drawProof(doc: jsPDF, x: number, y: number, width: number, proof: WidthProof): number {
+  font(doc, PT.heading, 'bold');
+  doc.text('Breitennachweis Ausgänge', x, y);
+  const cols: Column[] = [
+    { title: 'Ausgang', share: 0.36 },
+    { title: 'lichte Breite', share: 0.17, align: 'right' },
+    { title: 'anrechenbar', share: 0.17, align: 'right' },
+    { title: 'Kapazität', share: 0.15, align: 'right' },
+    { title: 'Personen', share: 0.15, align: 'right' },
+  ];
+  const rows = proof.rows.map((r) => [r.name, `${metres.format(r.width)} m`, `${metres.format(r.countable)} m`, whole.format(r.capacity), whole.format(r.persons)]);
+  rows.push(['Summe', '', '', whole.format(proof.capacity), whole.format(proof.persons)]);
+  y = grid(doc, x, y + 2, width, cols, rows, true);
+  const verdict = proof.ok
+    ? `Ausreichend: ${whole.format(proof.capacity)} Plätze für ${whole.format(proof.persons)} Personen (1,20 m je 600 Personen, Schritte 0,60 m).`
+    : !proof.enoughExits
+      ? 'Nicht ausreichend: mindestens 2 voneinander unabhängige Ausgänge nötig.'
+      : !proof.enoughCapacity
+        ? `Nicht ausreichend: ${whole.format(proof.persons - proof.capacity)} Personen mehr als die Ausgänge zulassen.`
+        : 'Nicht ausreichend: ein Ausgang ist schmaler als 1,20 m.';
+  font(doc, PT.table, 'bold', proof.ok ? INK.escape : INK.fence);
+  doc.text(fit(doc, verdict, width), x, y + 3.5);
+  return y + 3.5;
+}
+
+interface Column {
+  title: string;
+  share: number;
+  align?: 'right';
+}
+
+const COLUMNS: (Column & { cell: (i: Installation) => string })[] = [
+  { title: 'Nr.', share: 0.06, cell: (i) => String(i.no) },
+  { title: 'Bezeichnung', share: 0.25, cell: (i) => i.name },
+  { title: 'Art', share: 0.12, cell: (i) => i.kind },
+  { title: 'Maße', share: 0.19, cell: (i) => i.size },
   { title: 'm²', share: 0.09, align: 'right', cell: (i) => area.format(i.area) },
-  { title: 'Betreiber', share: 0.14, cell: (i) => i.operator },
-  { title: 'kW', share: 0.1, align: 'right', cell: (i) => (i.powerKw > 0 ? kw.format(i.powerKw) : '') },
+  { title: 'Betreiber', share: 0.13, cell: (i) => i.operator },
+  { title: 'kW', share: 0.08, align: 'right', cell: (i) => (i.powerKw > 0 ? kw.format(i.powerKw) : '') },
+  { title: 'Pers.', share: 0.08, align: 'right', cell: (i) => (i.staff > 0 ? whole.format(i.staff) : '') },
 ];
 
-/** Table with a header row; returns the y below the last row. */
+/** Aufbautenliste rows; returns the y below the last row. */
 function table(doc: jsPDF, x: number, y: number, width: number, rows: Installation[]): number {
+  return grid(
+    doc,
+    x,
+    y,
+    width,
+    COLUMNS,
+    rows.map((r) => COLUMNS.map((c) => c.cell(r))),
+  );
+}
+
+/** Table with a header row (and a bold last row if `total`); returns the y below the last row. */
+function grid(doc: jsPDF, x: number, y: number, width: number, columns: Column[], rows: string[][], total = false): number {
   const rowH = 4.2;
   const pad = 0.8;
-  const cols = COLUMNS.map((c) => ({ ...c, w: c.share * width }));
+  const cols = columns.map((c) => ({ ...c, w: c.share * width }));
   const drawRow = (cells: string[], bold: boolean) => {
     let cx = x;
     font(doc, PT.table, bold ? 'bold' : 'normal');
@@ -392,7 +596,7 @@ function table(doc: jsPDF, x: number, y: number, width: number, rows: Installati
     line(doc, [[x, y], [x + width, y]], bold ? INK.text : INK.grid, bold ? 0.3 : 0.1);
   };
   drawRow(cols.map((c) => c.title), true);
-  for (const r of rows) drawRow(cols.map((c) => c.cell(r)), false);
+  rows.forEach((r, i) => drawRow(r, total && i === rows.length - 1));
   return y;
 }
 
@@ -407,7 +611,7 @@ function drawListPages(doc: jsPDF, rows: Installation[]) {
   }
 }
 
-function legendSymbol(doc: jsPDF, key: LegendKey, x: number, y: number, w: number, h: number) {
+function legendSymbol(doc: jsPDF, key: LegendKey, x: number, y: number, w: number, h: number, symbol?: SafetySymbolKind) {
   const box: Vec2[] = [
     [x, y],
     [x + w, y],
@@ -446,6 +650,31 @@ function legendSymbol(doc: jsPDF, key: LegendKey, x: number, y: number, w: numbe
       return waterSymbol(doc, x + w / 2, mid);
     case 'building':
       return polygon(doc, box, INK.building, null, 0);
+    case 'areaBesucher':
+      return polygon(doc, box, null, INK.visitors, 0.35, [3, 1.5]);
+    case 'areaFreihalte':
+      hatch(doc, box, INK.keepClear, 1.2);
+      return polygon(doc, box, null, INK.keepClear, 0.4, [1.5, 1]);
+    case 'areaHalteverbot':
+      hatch(doc, box, INK.noParking, 1.2);
+      return polygon(doc, box, null, INK.noParking, 0.4, [1.5, 1]);
+    case 'route':
+      doc.saveGraphicsState();
+      doc.setGState(new GState({ opacity: 0.35 }));
+      polygon(doc, box, INK.escape, null, 0);
+      doc.restoreGraphicsState();
+      polygon(doc, box, null, INK.escape, 0.3);
+      return arrow(doc, [x + 2, mid], [x + w - 2, mid], INK.escape);
+    case 'exit':
+      line(doc, [[x + 2, y], [x + 2, y + h]], INK.escape, 1.2);
+      return arrow(doc, [x + 2, mid], [x + w - 1, mid], INK.escape);
+    case 'symbol':
+      if (symbol) sign(doc, symbol, x + w / 2, mid, 3.8);
+      return;
+    case 'dimension':
+      line(doc, [[x + 1, mid], [x + w - 1, mid]], INK.text, 0.25);
+      line(doc, [[x + 1, mid - 1], [x + 1, mid + 1]], INK.text, 0.25);
+      return line(doc, [[x + w - 1, mid - 1], [x + w - 1, mid + 1]], INK.text, 0.25);
     case 'parcel':
       line(doc, [[x, mid], [x + w, mid]], INK.parcel, 0.25);
       font(doc, PT.small - 1, 'normal', INK.parcel);
@@ -463,7 +692,7 @@ function drawTitleBlock(doc: jsPDF, input: PermitPdfInput, box: Rect) {
   const half = box.w / 2;
   const rows = [16, 18, 26, 16, 28, 8];
   const ys = rows.reduce<number[]>((acc, h) => [...acc, acc.at(-1)! + h], [box.y]);
-  const counts = headCounts(info);
+  const counts = projectHeadCounts(input.project);
   const or = (v: string) => v.trim() || '–';
 
   doc.setFillColor(INK.white);

@@ -26,12 +26,13 @@ import {
   setPlacements,
 } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
-import { selectedFenceRunIds, selectedFootprintIds, selectedNodeIds, selectedSegmentIds, useSelection, type Target } from '../store/selection';
+import { selectedFenceRunIds, selectedFootprintIds, selectedNodeIds, selectedSafetyIds, selectedSegmentIds, useSelection, type Target } from '../store/selection';
 import { MaterialTable } from './FencePanel';
 import { openStandEditor } from '../store/route';
 import { standFrame, standItems } from '../domain/items/frame';
 import { FoodTruckPower, NodeProps, OwnerNetworkRows, SegmentProps } from './NetworkProps';
 import { CommitInput } from './CommitInput';
+import { SafetyProps, StaffRow } from './SafetyProps';
 import { formatCoordinate } from './format';
 import { InspectorHead, Metric, MetricGrid, MetricInput } from './Inspector';
 import { formatDecimal, formatFixed, footprintName, hasFootprintLabel, KIND_LABEL, parseDecimal, standName } from './names';
@@ -98,6 +99,9 @@ export function PropertiesPanel() {
   } else if (only?.type === 'segment') {
     const seg = project.segments.find((x) => x.id === only.id);
     body = seg ? <SegmentProps key={seg.id} project={project} seg={seg} /> : null;
+  } else if (only?.type === 'safety') {
+    const o = project.safety.find((x) => x.id === only.id);
+    body = o ? <SafetyProps key={o.id} object={o} /> : null;
   } else body = <MultiProps project={project} />;
 
   return (
@@ -174,6 +178,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
             <dd>{stand ? standName(stand) : 'keine'}</dd>
           </>
         )}
+        {isOwnerFootprint(fp) && <StaffRow ownerId={fp.id} staff={fp.staff} />}
         {isOwnerFootprint(fp) && <OwnerNetworkRows project={project} ownerId={fp.id} />}
       </dl>
       <FoodTruckPower project={project} fp={fp} />
@@ -236,6 +241,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             onCommit={(t) => renameStand(stand.id, t)}
           />
         </dd>
+        <StaffRow ownerId={stand.id} staff={stand.staff} />
         <dt>Farbe</dt>
         <dd>
           <StandColorPicker stand={stand} />
@@ -358,6 +364,7 @@ function MultiProps({ project }: { project: Project }) {
   const chains = new Set([...fenceRuns].map((id) => chainOf(project, id)?.id));
   const nodeIds = selectedNodeIds(targets);
   const segmentIds = selectedSegmentIds(targets);
+  const safetyIds = selectedSafetyIds(targets);
   const check = checkJoin(project, ids);
   const named = check.ok ? check.plan.named : [];
   const [keepName, setKeepName] = useState<string | null>(null);
@@ -371,7 +378,7 @@ function MultiProps({ project }: { project: Project }) {
     if (id) useSelection.getState().set([{ type: 'stand', id }]);
   };
 
-  const count = ids.length + chains.size + nodeIds.length + segmentIds.length;
+  const count = ids.length + chains.size + nodeIds.length + segmentIds.length + safetyIds.length;
   return (
     <>
       <InspectorHead title={`${count} Objekte ausgewählt`} />
@@ -384,6 +391,7 @@ function MultiProps({ project }: { project: Project }) {
         {chains.size > 0 && <li>{chains.size === 1 ? '1 Zaunzug' : `${chains.size} Zaunzüge`}</li>}
         {nodeIds.length > 0 && <li>{nodeIds.length === 1 ? '1 Netzobjekt' : `${nodeIds.length} Netzobjekte`}</li>}
         {segmentIds.length > 0 && <li>{segmentIds.length === 1 ? '1 Leitung' : `${segmentIds.length} Leitungen`}</li>}
+        {safetyIds.length > 0 && <li>{safetyIds.length === 1 ? '1 Sicherheitsobjekt' : `${safetyIds.length} Sicherheitsobjekte`}</li>}
       </ul>
       {ids.length > 0 && check.ok && named.length > 1 && (
         <fieldset className="name-choice">
@@ -410,7 +418,7 @@ function MultiProps({ project }: { project: Project }) {
               {joinLabel}
             </button>
           ))}
-        <button type="button" onClick={() => deleteSelection(ids, [...fenceRuns], nodeIds, segmentIds)}>
+        <button type="button" onClick={() => deleteSelection(ids, [...fenceRuns], nodeIds, segmentIds, safetyIds)}>
           Löschen
         </button>
       </div>

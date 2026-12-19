@@ -82,7 +82,7 @@ function isObject(v: unknown): v is RawDocument {
 const isVec2 = (v: unknown) =>
   Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-const ARRAY_FIELDS = ['footprints', 'stands', 'items', 'nodes', 'segments', 'fences'] as const;
+const ARRAY_FIELDS = ['footprints', 'stands', 'items', 'nodes', 'segments', 'fences', 'safety'] as const;
 const CATALOG_FIELDS = ['footprints', 'items'] as const;
 
 /** Structural check of the top level. Returns a description of the first problem, or null. */

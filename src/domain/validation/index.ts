@@ -9,6 +9,7 @@ import { ITEMS } from '../config';
 import { fromStand, standFrame, standItems, tentBoxes, type Box } from '../items/frame';
 import { boxOverlap } from '../items/snapping';
 import type { Project, Vec2 } from '../types';
+import { SAFETY_LEVEL, safetyIssues, type SafetyIssueCode } from './safety';
 
 export type IssueLevel = 'error' | 'warning' | 'info';
 
@@ -26,7 +27,8 @@ export type IssueCode =
   | 'distributor-overload'
   | 'adapter'
   | 'item-outside'
-  | 'item-overlap';
+  | 'item-overlap'
+  | SafetyIssueCode;
 
 export interface Issue {
   /** Stable key for lists. */
@@ -43,6 +45,8 @@ export interface Issue {
   segmentIds?: string[];
   /** Items in the stand editor the issue is about (`standId` names the stand). */
   itemIds?: string[];
+  /** Safety objects (routes, exits, areas, symbols) the issue is about. */
+  safetyIds?: string[];
   /** Points to zoom to, for issues that are not about footprints. */
   points?: Vec2[];
   /** Measured value shown in the text, e.g. the gap in metres. */
@@ -64,6 +68,7 @@ const LEVEL: Record<IssueCode, IssueLevel> = {
   adapter: 'info',
   'item-outside': 'warning',
   'item-overlap': 'warning',
+  ...SAFETY_LEVEL,
 };
 
 const overlapCache = new WeakMap<object, [string, string][]>();
@@ -131,6 +136,7 @@ export function validateProject(project: Project): Issue[] {
   issues.push(...stageIssues(project));
   issues.push(...networkIssues(project));
   issues.push(...itemIssues(project));
+  issues.push(...safetyIssues(project));
   const rank: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
   return issues.sort((x, y) => rank[x.level] - rank[y.level]);
 }

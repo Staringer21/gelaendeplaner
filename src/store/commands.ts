@@ -19,7 +19,9 @@ import { itemPlacementIn, mod4, standFrame, standItems, type Turns } from '../do
 import { newSheet } from '../domain/permit/sheet';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
-import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SheetKind, Vec2 } from '../domain/types';
+import { EXIT_LABEL } from '../domain/safety/catalog';
+import { translateSafety } from '../domain/safety/geometry';
+import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SafetyObject, SheetKind, Vec2 } from '../domain/types';
 import { useProjectStore } from './projectStore';
 
 /**
@@ -114,9 +116,15 @@ export function deleteFootprints(ids: string[]): void {
   deleteSelection(ids, []);
 }
 
-/** Deletes footprints, fence runs, network nodes and cables in one step. */
-export function deleteSelection(footprintIds: string[], fenceRunIds: string[], nodeIds: string[] = [], segmentIds: string[] = []): void {
-  const n = footprintIds.length + fenceRunIds.length + nodeIds.length + segmentIds.length;
+/** Deletes footprints, fence runs, network nodes, cables and safety objects in one step. */
+export function deleteSelection(
+  footprintIds: string[],
+  fenceRunIds: string[],
+  nodeIds: string[] = [],
+  segmentIds: string[] = [],
+  safetyIds: string[] = [],
+): void {
+  const n = footprintIds.length + fenceRunIds.length + nodeIds.length + segmentIds.length + safetyIds.length;
   if (n === 0) return;
   const label =
     n === fenceRunIds.length
@@ -134,6 +142,10 @@ export function deleteSelection(footprintIds: string[], fenceRunIds: string[], n
     if (footprintIds.length) applyDelete(d, footprintIds, newId);
     if (fenceRunIds.length) deleteRuns(d, fenceRunIds);
     if (nodeIds.length || segmentIds.length) deleteNetwork(d, nodeIds, segmentIds);
+    if (safetyIds.length) {
+      const gone = new Set(safetyIds);
+      d.safety = d.safety.filter((o) => !gone.has(o.id));
+    }
   });
 }
 
@@ -143,14 +155,15 @@ export interface NetworkGeometry {
   segments: ReadonlyMap<string, Vec2[]>;
 }
 
-/** Moves or rotates footprints and fence runs together in one step. */
+/** Moves or rotates footprints, fence runs, network objects and safety objects together in one step. */
 export function transformSelection(
   placements: ReadonlyMap<string, Placement>,
   fences: ReadonlyMap<string, RunGeometry>,
   label: string,
   network?: NetworkGeometry,
+  safety?: ReadonlyMap<string, SafetyObject>,
 ): void {
-  if (placements.size === 0 && fences.size === 0 && !network?.nodes.size && !network?.segments.size) return;
+  if (placements.size === 0 && fences.size === 0 && !network?.nodes.size && !network?.segments.size && !safety?.size) return;
   execute(label, (d) => {
     for (const f of d.footprints) {
       const pl = placements.get(f.id);
@@ -158,8 +171,12 @@ export function transformSelection(
     }
     applyRunGeometry(d, fences);
     if (network) applyNetworkGeometry(d, network);
+    if (safety?.size) d.safety = d.safety.map((o) => cloneSafety(safety.get(o.id) ?? o));
   });
 }
+
+/** Deep copy, so the stored object shares no arrays with tool state. */
+const cloneSafety = <T extends SafetyObject>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 
 function applyNetworkGeometry(d: Project, g: NetworkGeometry): void {
   for (const n of d.nodes) {
@@ -214,15 +231,17 @@ export function duplicateFootprints(ids: string[], offset: Vec2): string[] {
   return duplicateSelection(ids, [], offset).footprints;
 }
 
-/** Copies footprints and fence runs in one step. Returns the new ids. */
+/** Copies footprints, fence runs and safety objects in one step. Returns the new ids. */
 export function duplicateSelection(
   footprintIds: string[],
   fenceRunIds: string[],
   offset: Vec2,
-): { footprints: string[]; fences: string[] } {
+  safetyIds: string[] = [],
+): { footprints: string[]; fences: string[]; safety: string[] } {
   const p = project();
-  const result = { footprints: [] as string[], fences: [] as string[] };
-  if (!p || footprintIds.length + fenceRunIds.length === 0) return result;
+  const result = { footprints: [] as string[], fences: [] as string[], safety: [] as string[] };
+  if (!p || footprintIds.length + fenceRunIds.length + safetyIds.length === 0) return result;
+  const safety = new Set(safetyIds);
   const runs = new Set(fenceRunIds);
   execute('Duplizieren', (d) => {
     result.footprints = copyFootprints(d, p, footprintIds, offset);
@@ -233,6 +252,12 @@ export function duplicateSelection(
     );
     d.fences.push(...copies);
     result.fences = copies.map((c) => c.id);
+    for (const o of p.safety) {
+      if (!safety.has(o.id)) continue;
+      const copy = { ...cloneSafety(translateSafety(o, offset)), id: newId() };
+      d.safety.push(copy);
+      result.safety.push(copy.id);
+    }
   });
   return result;
 }
@@ -775,5 +800,65 @@ export function updatePermitInfo(patch: Partial<PermitInfo>): void {
     // Cleared counts are removed, not stored as undefined.
     if (d.permit.info.visitors === undefined) delete d.permit.info.visitors;
     if (d.permit.info.staff === undefined) delete d.permit.info.staff;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Safety objects and staff (stage 12)
+
+const ADD_LABEL: Record<SafetyObject['type'], string> = {
+  area: 'Fläche zeichnen',
+  route: 'Rettungsweg zeichnen',
+  exit: 'Ausgang setzen',
+  symbol: 'Symbol setzen',
+  dimension: 'Bemaßung setzen',
+  label: 'Beschriftung setzen',
+};
+
+export type SafetyDraft = SafetyObject extends infer T ? (T extends SafetyObject ? Omit<T, 'id'> : never) : never;
+
+/** Adds a safety object; a new exit without a name is numbered ("Notausgang 3"). Returns its id. */
+export function addSafetyObject(draft: SafetyDraft): string {
+  const p = project();
+  if (!p) return '';
+  const id = newId();
+  let o = { ...draft, id } as SafetyObject;
+  if (o.type === 'exit' && !o.name.trim()) {
+    const kind = o.kind;
+    const n = p.safety.filter((x) => x.type === 'exit' && x.kind === kind).length + 1;
+    o = { ...o, name: `${EXIT_LABEL[kind]} ${n}` };
+  }
+  execute(ADD_LABEL[o.type], (d) => {
+    d.safety.push(cloneSafety(o));
+  });
+  return id;
+}
+
+/** A partial change of one kind of safety object. */
+export type SafetyPatch = SafetyObject extends infer T ? (T extends SafetyObject ? Partial<Omit<T, 'id' | 'type'>> : never) : never;
+
+/** Changes fields of a safety object; nothing happens if nothing changes. */
+export function updateSafetyObject(id: string, patch: SafetyPatch, label = 'Ändern'): void {
+  const o = project()?.safety.find((x) => x.id === id);
+  if (!o) return;
+  const changed = Object.entries(patch).some(([k, v]) => JSON.stringify(v) !== JSON.stringify((o as unknown as Record<string, unknown>)[k]));
+  if (!changed) return;
+  execute(label, (d) => {
+    const t = d.safety.find((x) => x.id === id);
+    if (t) Object.assign(t, JSON.parse(JSON.stringify(patch)));
+  });
+}
+
+/** Mitwirkende of a stand, stage or single area; null or 0 removes the entry. */
+export function setStaff(ownerId: string, staff: number | null): void {
+  const p = project();
+  const current = p?.stands.find((s) => s.id === ownerId)?.staff ?? p?.footprints.find((f) => f.id === ownerId)?.staff;
+  const next = staff && staff > 0 ? Math.round(staff) : undefined;
+  if (current === next) return;
+  execute('Mitwirkende ändern', (d) => {
+    const owner = d.stands.find((s) => s.id === ownerId) ?? d.footprints.find((f) => f.id === ownerId);
+    if (!owner) return;
+    if (next === undefined) delete owner.staff;
+    else owner.staff = next;
   });
 }

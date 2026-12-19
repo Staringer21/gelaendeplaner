@@ -618,10 +618,18 @@ Grundlage ist `docs/Genehmigungsplan.md` (Leitfaden Stuttgart, VStättVO). Festl
 - **Ausschnitt:** Der Rahmen eines Blatts erscheint im Reiter „Pläne“ auf der Karte und wird dort gezogen; Norden ist immer oben (kein Drehen). Neue Blätter liegen mittig auf dem Plan im kleinsten Format, das alles fasst; „Einpassen“ macht das nachträglich. Liegt etwas außerhalb des Rahmens, erscheint ein Hinweis.
 - **Plangrundlage:** ALKIS-Kataster des LGL (Gebäude und Flurstücke mit Nummern, Open Data, dl-de/by-2-0) blass im Hintergrund, oder ohne. Auf der Karte gibt es dazu den Hintergrund „Kataster“. Straßennamen und Hausnummern liefert der Dienst nicht; sie kommen in Etappe 12 als Beschriftungen.
 - **Blattaufbau:** Kartenfeld mit Nordpfeil und Maßstabsbalken; daneben (quer) bzw. darunter (hoch) Legende und Aufbautenliste; unten rechts das Planetikett nach Abschnitt 5 des Leitfadens mit Verwendungszweck, Änderungsindex, Genehmigungsfeld und Quellvermerk. Was nicht aufs Blatt passt, geht als „Anlage: Aufbautenliste“ auf A4-Seiten.
-- **Planetikett** (`permit.info`) gilt für alle Blätter: Veranstaltung, Datum, Ort, Adresse, Flurstück, Planersteller, beantragte Besucher und Mitwirkende (bis Etappe 12 von Hand), Zaunhöhe für die Legende (Standard 2,00 m).
+- **Planetikett** (`permit.info`) gilt für alle Blätter: Veranstaltung, Datum, Ort, Adresse, Flurstück, Planersteller, beantragte Besucher (von Hand), weitere Mitwirkende (siehe Etappe 12), Zaunhöhe für die Legende (Standard 2,00 m).
 - **Nummerierung:** Jede Bühne, jeder Stand und jede Fläche außerhalb eines Stands bekommt eine Nummer: erst Bühnen, dann Stände, einzelne Zelte, Stellplätze, Sonderbauten; innerhalb der Gruppe in Leserichtung auf dem Plan. Die Aufbautenliste zeigt Nr., Bezeichnung, Art, Außenmaße, Fläche, Betreiber und Strombedarf. Bühnen tragen im Plan Namen und Außenmaße.
 - **Darstellung im Druck:** Bauzaun rot gestrichelt (bewegliche Elemente gepunktet), Bühnen orange, Stände weiß, Stellplätze grau, Sonderbauten blaugrau, Strom und Wasser dünn gestrichelt mit Symbolen für Einspeisung und Verteiler. Möblierung nur im Belegungsplan bis 1:250. Beschriftungen im Plan 10 pt (≈ 2,5 mm Großbuchstaben) mit weißem Rand. Die Legende zeigt nur, was im Plan vorkommt.
 - Lädt das Kataster nicht (z. B. offline), entsteht der Plan ohne Plangrundlage, und die App sagt das.
+
+Festlegungen Etappe 12 (Sicherheitsobjekte):
+
+- **Sicherheitsobjekte** gehören zum Projekt (`safety`, Schema 7) und erscheinen auf allen Planblättern; Nutzungsvarianten entstehen als Projektkopien. Arten: Flächen (Besucherfläche, Freihaltefläche Feuerwehr/Rettungsdienst, Halteverbotszone; nur Name und m²), Rettungswege (Linie mit lichter Breite, als grünes Band; Pfeile in Zeichenrichtung = Fluchtrichtung), Ausgänge (Notausgang oder Tor mit lichter Breite und Fluchtrichtung; auf einen Zaun gesetzt öffnen sie ihn, der Pfeil zeigt vom Plan weg), Sicherheitszeichen (vereinfachte Schilder in ISO-7010-Farben: rot Brandschutz, grün Rettung, blau Hinweis, gelb Gefahr), Bemaßungen und freie Beschriftungen (Straße, Hausnummer, Hinweis).
+- **Keine Besucherberechnung aus Flächen:** Die Besucherzahl wird von Hand eingetragen. **Mitwirkende** stehen je Stand, Bühne und Fläche außerhalb eines Stands (Feld „Mitwirkende“) plus „weitere Mitwirkende“ im Planetikett; die App zählt sie zusammen (Planetikett, Aufbautenliste-Spalte „Pers.“).
+- **Breitennachweis automatisch nach Kapazität** (VStättVO, im Freien): 1,20 m je 600 Personen, mindestens 1,20 m, gezählt in vollen Schritten von 0,60 m (300 Personen je Schritt); mindestens 2 Ausgänge. Alle Personen (Besucher + Mitwirkende) werden im Verhältnis der Kapazität auf die Ausgänge verteilt (größter Rest). Tabelle im Reiter „Sicherheit“ und auf dem Belegungsplan.
+- **Prüfregeln:** Rettungsweg oder Ausgang schmaler als 1,20 m (Fehler), Fläche im Rettungsweg (Fehler), Rettungsweg durch einen Zaun ohne Ausgang (Fehler), Fläche in einer Freihaltefläche (Warnung), weniger als 2 Ausgänge sobald Ausgänge, Rettungswege oder Besucher eingetragen sind (Warnung), Ausgänge zu schmal für alle Personen (Fehler), Kabel oder Schlauch quer über einen Rettungsweg ohne Kabelbrücke im Umkreis von 3 m (Warnung), Feuerstelle oder Gas ohne Feuerlöscher im Umkreis von 10 m (Warnung).
+- **Bedienung:** eigener Reiter „Sicherheit“ mit den Werkzeugen, Personenzahlen und dem Breitennachweis; Flächen und Rettungswege Punkt für Punkt (Doppelklick oder Enter beendet), Zeichen, Ausgänge und Beschriftungen per Klick. Mit der Auswahl verschieben, R dreht (Ausgänge, Beschriftungen), Ecken ziehen oder auf Kanten einfügen, Entf, Strg+D, Rückgängig. Eigene Ebene „Sicherheit“ im Ebenenwähler.
 
 ## Benutzer, Rechte und Bearbeitungssperre
 
@@ -738,8 +746,9 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
 11. **Genehmigungspläne: Export** (nach Version 1.0)
     - Reiter „Pläne“, Planblätter mit Rahmen auf der Karte, Maßstab und Papierformat, Planetikett, Legende, Aufbautenliste, PDF mit Kataster-Grundlage
     - Festgelegt: PDF direkt aus der App, Norden oben, ALKIS-Kataster des LGL als Plangrundlage (siehe „Genehmigungspläne“)
-12. **Genehmigungspläne: Sicherheitsobjekte** (offen)
-    - Besucherflächen mit Personenberechnung, Rettungswege mit lichter Breite und Breitennachweis, Notausgänge und Tore mit Aufschlagrichtung, Sicherheitszeichen (ISO 7010), Feuerlöscher, Feuerstellen und Gas, Sanitätsstation, Ordnungsdienst, Einlass, Sammelplatz, Feuerwehr-Freihalteflächen, Hydranten, Beschriftungen (Straßennamen, Hausnummern, Hauseingänge)
+12. **Genehmigungspläne: Sicherheitsobjekte** (nach Version 1.0)
+    - Besucherflächen, Rettungswege mit lichter Breite und Breitennachweis, Notausgänge und Tore mit Fluchtrichtung, Sicherheitszeichen (ISO 7010), Feuerlöscher, Feuerstellen und Gas, Sanitätsstation, Ordnungsdienst, Einlass, Sammelplatz, Feuerwehr-Freihalteflächen, Hydranten, Bemaßungen, Beschriftungen (Straßennamen, Hausnummern, Hauseingänge)
+    - Festgelegt: keine Besucherberechnung aus Flächen (Besucher von Hand), Rettungswege als grünes Band mit Breite, Breitennachweis automatisch nach Kapazität, Mitwirkende je Stand/Bühne/Fläche plus Zuschlag (siehe „Genehmigungspläne“)
 
 **Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
 

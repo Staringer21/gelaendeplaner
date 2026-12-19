@@ -11,6 +11,7 @@ import type { Preview } from '../tools/types';
 import { fenceFeatures, textFeature } from './fenceLayer';
 import { cableStyle, nodeStyle } from './networkLayer';
 import { mapTheme, withAlpha } from '../theme';
+import { safetyFeatures } from './safetyLayer';
 
 const T = mapTheme();
 const SEL = T.selected;
@@ -116,6 +117,11 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
     const f = new Feature(new Point(m));
     f.setStyle(midpointStyle);
     features.push(f);
+  }
+  if (preview.safety?.length) {
+    features.push(
+      ...safetyFeatures(preview.safety, { selected: new Set(preview.safety.map((o) => o.id)), faded: new Set(), labels: true, resolution }),
+    );
   }
   for (const t of preview.texts) features.push(textFeature(t.at, t.text));
   if (preview.measure) features.push(...measureFeatures(preview.measure));

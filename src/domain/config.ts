@@ -63,6 +63,32 @@ export const PERMIT = {
   basemapDpi: 150,
 } as const;
 
+/**
+ * Safety objects and the width proof (stage 12). Rescue widths after VStättVO § 7 for outdoor
+ * events: 1.20 m per 600 persons, at least 1.20 m, counted in steps of 0.60 m.
+ */
+export const SAFETY = {
+  /** Smallest clear width of an exit or escape route (metres). */
+  minWidth: 1.2,
+  /** Widths count in steps of this size; a width between two steps counts with the lower one. */
+  widthStep: 0.6,
+  /** Persons per step of 0.60 m (outdoors: 600 persons per 1.20 m). */
+  personsPerStep: 300,
+  /** Every area with visitors needs at least this many exits. */
+  minExits: 2,
+  /** Default width of a new escape route and a new exit (metres). */
+  defaultRouteWidth: 3,
+  defaultExitWidth: 2.4,
+  /** A fireplace or gas bottles need an extinguisher this close (metres). */
+  extinguisherRadius: 10,
+  /** A cable bridge this close to where a cable crosses an escape route covers the crossing (metres). */
+  cableBridgeRadius: 3,
+  /** An exit this close to where a route crosses a fence opens the fence there (metres, plus half the exit width). */
+  exitOnFence: 0.5,
+  /** Hit radius of point symbols in screen pixels. */
+  hitPx: 12,
+} as const;
+
 /** Snap radius in metres at a given map resolution (m/px). */
 export function snapRadiusMetres(resolution: number): number {
   return TOLERANCES.snapRadiusPx * resolution;

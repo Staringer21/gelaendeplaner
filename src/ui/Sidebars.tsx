@@ -12,6 +12,7 @@ import { ICON, LIBRARY_TABS, useLibrary } from './libraryStore';
 import { PowerPanel, PowerReport, WaterPanel, WaterReport } from './NetworkPanel';
 import { PlansPanel } from './PlansPanel';
 import { PropertiesPanel } from './PropertiesPanel';
+import { SafetyPanel } from './SafetyPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { ValidationPanel } from './ValidationPanel';
 
@@ -50,7 +51,7 @@ export function LeftSidebar() {
             ) : (
               <>
                 {head}
-                {tab === 'fence' ? <FencePanel /> : tab === 'power' ? <PowerPanel /> : <WaterPanel />}
+                {tab === 'fence' ? <FencePanel /> : tab === 'power' ? <PowerPanel /> : tab === 'safety' ? <SafetyPanel /> : <WaterPanel />}
               </>
             )}
           </fieldset>

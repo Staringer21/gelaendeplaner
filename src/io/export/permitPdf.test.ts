@@ -38,4 +38,24 @@ describe('permit plan PDF', () => {
     const bytes = permitPdf({ project, sheet, basemap: [], basemapNote: 'Kataster: © LGL-BW', createdAt: new Date() });
     expect(pages(bytes)).toBe(1);
   });
+
+  it('draws safety objects, the width proof and their legend', () => {
+    const project = sampleProject();
+    const [cx, cy] = project.footprints[0]!.placement.center;
+    project.permit.info.visitors = 800;
+    project.safety = [
+      { id: 'r', type: 'route', name: 'Rettungsweg Nord', points: [[cx - 20, cy + 15], [cx + 20, cy + 15]], width: 3 },
+      { id: 'e1', type: 'exit', kind: 'notausgang', name: 'Notausgang 1', position: [cx + 22, cy + 15], direction: 0, width: 2.4 },
+      { id: 'e2', type: 'exit', kind: 'tor', name: 'Tor 1', position: [cx - 22, cy + 15], direction: Math.PI, width: 1.2 },
+      { id: 'a', type: 'area', kind: 'freihalte', name: 'Feuerwehrzufahrt', points: [[cx - 10, cy - 20], [cx + 10, cy - 20], [cx + 10, cy - 15], [cx - 10, cy - 15]] },
+      { id: 's', type: 'symbol', kind: 'extinguisherAbc', position: [cx, cy + 10], note: '6 kg' },
+      { id: 'd', type: 'dimension', from: [cx - 20, cy + 18], to: [cx + 20, cy + 18] },
+      { id: 'l', type: 'label', position: [cx, cy + 25], text: 'Hauptstraße', size: 'street', rotation: 0 },
+    ];
+    const sheet = newSheet('s', 'belegung', project, '2026-12-19');
+    const bytes = permitPdf({ project, sheet, basemap: [], basemapNote: null, createdAt: new Date() });
+    expect(pages(bytes)).toBe(1);
+    // The route band is drawn translucent.
+    expect(text(bytes)).toMatch(/\/ca 0\.35/);
+  });
 });

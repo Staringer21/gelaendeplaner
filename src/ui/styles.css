@@ -1729,3 +1729,65 @@ button.link {
   display: flex;
   justify-content: flex-end;
 }
+
+/* Safety tab (stage 12): sign plates as on the map, tool grid, head counts. */
+.sign {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-tag);
+  font-size: var(--fs-label);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+.sign--fire { background: var(--map-sign-fire); }
+.sign--rescue { background: var(--map-rettungsweg); }
+.sign--info { background: var(--map-sign-info); }
+.sign--hazard { background: var(--map-sign-hazard); color: var(--bg-app); }
+
+.safety-signs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.safety-signs .section-title { margin: 0; }
+.safety-signs__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--sp-1);
+}
+.safety-sign {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 32px;
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+}
+.safety-sign.is-active,
+.safety-panel .power-form button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.safety-people label { flex: 1 1 40%; }
+.safety-people input { width: 100%; }
+.safety-people__sum {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+}
+.safety-people__sum dd { margin: 0; text-align: right; white-space: nowrap; }
+.safety-people .hint { flex-basis: 100%; margin: 0; }
+.safety-proof .section-title { margin: 0 0 var(--sp-2); }
+.safety-proof .load-table { width: 100%; }
+.safety-proof .alert { margin: var(--sp-2) 0; }
+.safety-panel .power-form select { width: auto; }
+.safety-proof .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.safety-proof tr.total td { font-weight: 600; }

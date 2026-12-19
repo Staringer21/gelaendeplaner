@@ -42,6 +42,8 @@ export interface Project {
   fences: FenceRun[];
   /** Permit plans: title block data and plan sheets (stage 11). Schema 6. */
   permit: Permit;
+  /** Safety objects and plan annotations of the permit plans (stage 12). Schema 7. */
+  safety: SafetyObject[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -110,6 +112,8 @@ export interface Footprint {
   standId?: string;
   /** E.g. food truck operator on a pitch. */
   label?: string;
+  /** Mitwirkende of a single area outside a stand (pitch, stage, special structure). Schema 7. */
+  staff?: number;
 }
 
 export interface Stand {
@@ -125,6 +129,8 @@ export interface Stand {
   color: string;
   /** Position lock: the stand cannot be moved or rotated. Added in schema 2. */
   locked?: boolean;
+  /** Mitwirkende: staff working in this stand or on this stage. Schema 7. */
+  staff?: number;
 }
 
 export interface ItemInstance {
@@ -295,9 +301,12 @@ export interface PermitInfo {
   authorAddress: string;
   authorPhone: string;
   authorEmail: string;
-  /** Applied-for number of visitors (until stage 12 computes it). */
+  /** Applied-for number of visitors; entered by hand (no computation from areas). */
   visitors?: number;
-  /** Mitwirkende: helpers, artists, stand staff. */
+  /**
+   * Further Mitwirkende not counted at a stand or stage (helpers, security, organisers). The plan
+   * shows the sum of these and the staff of all stands and areas (stage 12).
+   */
   staff?: number;
   /** Height of the construction fence in metres, shown in the legend. */
   fenceHeight: number;
@@ -307,3 +316,96 @@ export interface Permit {
   info: PermitInfo;
   sheets: PlanSheet[];
 }
+
+// ---------------------------------------------------------------------------------------------
+// Safety objects and plan annotations (stage 12, docs/Genehmigungsplan.md sections 3–4)
+
+/** Besucherfläche, Freihaltefläche (fire brigade, rescue), Halteverbotszone. */
+export type SafetyAreaKind = 'besucher' | 'freihalte' | 'halteverbot';
+
+export interface SafetyArea {
+  id: string;
+  type: 'area';
+  kind: SafetyAreaKind;
+  name: string;
+  /** Outline without repeating the first point. */
+  points: Vec2[];
+}
+
+/** Rettungsweg: a polyline with a clear width, drawn as a green band. */
+export interface EscapeRoute {
+  id: string;
+  type: 'route';
+  name: string;
+  points: Vec2[];
+  /** Clear width in metres. */
+  width: number;
+}
+
+/** Notausgang (emergency exit) or Tor (gate that serves as exit). Both count for the width proof. */
+export type ExitKind = 'notausgang' | 'tor';
+
+export interface SafetyExit {
+  id: string;
+  type: 'exit';
+  kind: ExitKind;
+  name: string;
+  position: Vec2;
+  /** Escape direction (radians, counter-clockwise from east), shown as an arrow. */
+  direction: number;
+  /** Clear width (lichte Breite) in metres. */
+  width: number;
+}
+
+export type SafetySymbolKind =
+  | 'extinguisherAbc'
+  | 'extinguisherF'
+  | 'extinguisherCo2'
+  | 'hydrant'
+  | 'firstAid'
+  | 'assembly'
+  | 'emergencyLight'
+  | 'ambulance'
+  | 'handover'
+  | 'security'
+  | 'eventControl'
+  | 'entry'
+  | 'houseEntrance'
+  | 'wheelchair'
+  | 'toilet'
+  | 'toiletAccessible'
+  | 'cableBridge'
+  | 'fireplace'
+  | 'gas';
+
+export interface SafetySymbol {
+  id: string;
+  type: 'symbol';
+  kind: SafetySymbolKind;
+  position: Vec2;
+  /** Free note, e.g. "6 kg" or "2 × 11 kg". */
+  note: string;
+}
+
+/** Bemaßung: distance between two points with its length. */
+export interface DimensionLine {
+  id: string;
+  type: 'dimension';
+  from: Vec2;
+  to: Vec2;
+}
+
+/** Text size class of a plan label: street names, house numbers, small notes. */
+export type PlanLabelSize = 'street' | 'number' | 'note';
+
+export interface PlanLabel {
+  id: string;
+  type: 'label';
+  position: Vec2;
+  text: string;
+  size: PlanLabelSize;
+  /** Radians, counter-clockwise. */
+  rotation: number;
+}
+
+export type SafetyObject = SafetyArea | EscapeRoute | SafetyExit | SafetySymbol | DimensionLine | PlanLabel;

@@ -2,6 +2,7 @@ import { footPositions } from './fences/material';
 import { projectShapeIndex } from './footprints/shapes';
 import { bbox } from './geometry/vec';
 import { networkIndex } from './network/graph';
+import { safetyPoints } from './safety/geometry';
 import type { Project, Vec2 } from './types';
 
 export type Extent = [minX: number, minY: number, maxX: number, maxY: number];
@@ -10,7 +11,7 @@ export type Extent = [minX: number, minY: number, maxX: number, maxY: number];
 export const PLAN_MARGIN = 10;
 
 /**
- * Rectangle around everything in the plan (areas, networks, fences) plus a margin. Without
+ * Rectangle around everything in the plan (areas, networks, fences, safety objects) plus a margin. Without
  * content: 100 × 100 m around the project's start view.
  */
 export function planExtent(project: Project, margin = PLAN_MARGIN): Extent {
@@ -20,6 +21,7 @@ export function planExtent(project: Project, margin = PLAN_MARGIN): Extent {
   points.push(...net.positions.values());
   for (const route of net.routes.values()) points.push(...route);
   points.push(...footPositions(project));
+  for (const o of project.safety) points.push(...safetyPoints(o));
   if (points.length === 0) {
     const [cx, cy] = project.settings.homeView.center;
     return [cx - 50 - margin, cy - 50 - margin, cx + 50 + margin, cy + 50 + margin];

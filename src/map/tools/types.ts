@@ -1,4 +1,4 @@
-import type { FenceRun, Vec2 } from '../../domain/types';
+import type { FenceRun, SafetyObject, Vec2 } from '../../domain/types';
 
 /** MIME type for dragging catalog entries onto the map. */
 export const ENTRY_DRAG_TYPE = 'application/x-gelaendeplaner-entry';
@@ -52,6 +52,8 @@ export interface Preview {
   nodes: { at: Vec2; type: 'source' | 'distributor' | 'consumer'; error?: boolean }[];
   /** Small handles to insert a cable vertex. */
   midpoints: Vec2[];
+  /** Safety objects being drawn or moved, in the selection colour. */
+  safety?: SafetyObject[];
   /** Measured polyline with its length labels ("Messen"). */
   measure?: { points: Vec2[]; labels: { at: Vec2; text: string; total?: boolean }[] };
 }
@@ -73,7 +75,7 @@ export const emptyPreview = (): Preview => ({
  * `down` returns true if the tool takes over the gesture (the map does not pan then).
  */
 export interface Tool {
-  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable' | 'items' | 'measure' | 'sheet';
+  readonly name: 'select' | 'place' | 'fence' | 'node' | 'cable' | 'items' | 'measure' | 'sheet' | 'safety';
   hint(): string;
   cursor(e: ToolPointer): string;
   down(e: ToolPointer): boolean;

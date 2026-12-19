@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { projectShapeIndex } from '../domain/footprints/shapes';
 import { validateProject, type Issue } from '../domain/validation';
+import { safetyIssuePoints } from '../domain/validation/safety';
 import { fitPoints } from '../map/mapBridge';
 import { useEditor } from '../editor/editorStore';
 import { openStandEditor } from '../store/route';
@@ -20,6 +21,16 @@ export function ValidationPanel() {
       openStandEditor(issue.standId);
       // The editor resets its selection when it opens; select after that.
       setTimeout(() => useEditor.getState().select(issue.itemIds ?? []), 0);
+      return;
+    }
+    if (issue.safetyIds?.length) {
+      const index = projectShapeIndex(project);
+      useSelection.getState().set([
+        ...issue.footprintIds.map((id) => targetForFootprint(project, id)),
+        ...issue.safetyIds.map((id) => ({ type: 'safety' as const, id })),
+        ...(issue.segmentIds ?? []).map((id) => ({ type: 'segment' as const, id })),
+      ]);
+      fitPoints([...issue.footprintIds.flatMap((id) => index.byId.get(id)?.corners ?? []), ...safetyIssuePoints(project, issue)]);
       return;
     }
     if (issue.nodeIds?.length || issue.segmentIds?.length) {

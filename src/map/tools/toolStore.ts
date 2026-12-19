@@ -7,6 +7,7 @@ import { FenceTool } from './FenceTool';
 import { MeasureTool } from './MeasureTool';
 import { NodeTool, type NodeDraft } from './NodeTool';
 import { PlaceTool } from './PlaceTool';
+import { SafetyTool, type SafetyMode } from './SafetyTool';
 import { SelectTool } from './SelectTool';
 import { SheetTool } from './SheetTool';
 import type { Medium } from '../../domain/types';
@@ -28,6 +29,8 @@ export interface ToolState {
   measure: () => void;
   /** Plan frame of the permit plans ("Pläne" tab). */
   sheet: () => void;
+  /** Draws or places one kind of safety object ("Sicherheit" tab). */
+  safety: (mode: SafetyMode) => void;
 }
 
 const env: ToolEnv = {
@@ -67,6 +70,10 @@ export const useTools = create<ToolState>()((set, get) => ({
   sheet: () => {
     get().tool.cancel();
     set((s) => ({ tool: new SheetTool(env), placeEntryId: null, version: s.version + 1 }));
+  },
+  safety: (mode) => {
+    get().tool.cancel();
+    set((s) => ({ tool: new SafetyTool(env, mode), placeEntryId: null, version: s.version + 1 }));
   },
 }));
 
