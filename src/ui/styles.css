@@ -170,11 +170,15 @@ input[type='radio'] {
 
 /* Header */
 .header {
+  position: relative;
+  z-index: 20; /* its menus open over the notice and the work area */
   flex-shrink: 0;
-  /* One line whatever the status texts: a changing header height would move the map. */
+  /* One line whatever the status texts: a changing header height would move the map.
+     No overflow clipping: menus hang below the header, and focusing a clipped entry
+     would scroll the whole header sideways. */
   flex-wrap: nowrap;
   white-space: nowrap;
-  overflow: hidden;
+  min-width: 0;
 }
 
 .header > * {
@@ -1155,16 +1159,6 @@ button.link {
 }
 
 /* One header line whatever the status texts: a changing header height would move the map. */
-.header {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.header > * {
-  flex-shrink: 0;
-}
-
 .header .project-name {
   min-width: 0;
   width: 200px;

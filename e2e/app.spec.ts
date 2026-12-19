@@ -62,6 +62,9 @@ test('saves a backup file and loads it again', async ({ page, browser }) => {
 
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Datei', exact: true }).click();
+  // The open menu hangs below the header and must not scroll it sideways.
+  await expect(page.getByRole('menuitem', { name: 'Als Datei sichern' })).toBeInViewport();
+  expect(await page.locator('.header').evaluate((el) => el.scrollLeft)).toBe(0);
   await page.getByRole('menuitem', { name: 'Als Datei sichern' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('strassenfest-backup.festplan.json');
