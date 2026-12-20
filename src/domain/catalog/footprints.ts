@@ -1,7 +1,10 @@
-import type { ConsumerTemplate, Footprint, FootprintCatalogEntry, Project, Vec2 } from '../types';
+import type { ConsumerTemplate, Footprint, FootprintCatalogEntry, Project, Stand, Vec2 } from '../types';
 
 /** Default colour of stages (loose stage areas and new stages). */
 export const STAGE_COLOR = '#8e44ad';
+
+/** Colour of WC areas (loose ones and WC-Bereiche). */
+export const WC_COLOR = '#5c9ead';
 
 /**
  * Built-in tent, pitch, stage and special-structure entries. They cannot be changed or deleted; their ids are stable
@@ -48,10 +51,20 @@ export const BUILTIN_FOOTPRINT_ENTRIES: readonly FootprintCatalogEntry[] = [
       { name: 'Toilettenwagen', medium: 'water' },
     ],
   },
+  { id: 'builtin:wc-area', name: 'WC-Bereich', kind: 'wc', width: 6, depth: 4, color: WC_COLOR },
 ];
 
 /** Kinds that form stands when joined; they only join with their own kind. */
-export const isStandKind = (kind: Footprint['kind']): kind is 'tent' | 'stage' => kind === 'tent' || kind === 'stage';
+export const isStandKind = (kind: Footprint['kind']): kind is 'tent' | 'stage' | 'wc' => kind === 'tent' || kind === 'stage' || kind === 'wc';
+
+/** Tents form a stand, stage areas a stage, WC areas a WC-Bereich. */
+export const standKindOf = (kind: 'tent' | 'stage' | 'wc'): Stand['kind'] => (kind === 'tent' ? 'stand' : kind);
+
+/** Stages and WC areas keep their fixed colour; stands get the next free one. */
+export const fixedStandColor = (kind: Stand['kind']): string | undefined => (kind === 'stage' ? STAGE_COLOR : kind === 'wc' ? WC_COLOR : undefined);
+
+/** Stands and WC areas are fitted out with items in the stand editor. */
+export const isFittable = (kind: Stand['kind']) => kind === 'stand' || kind === 'wc';
 
 export const isBuiltinEntryId = (id: string) => id.startsWith('builtin:');
 

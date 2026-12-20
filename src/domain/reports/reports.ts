@@ -1,4 +1,4 @@
-import { entryOf, footprintSize } from '../catalog/footprints';
+import { entryOf, footprintSize, isFittable } from '../catalog/footprints';
 import { chainRuns, fenceChains } from '../fences/chains';
 import { fenceMaterial } from '../fences/material';
 import { projectShapeIndex } from '../footprints/shapes';
@@ -8,6 +8,8 @@ import { nodeName, ownerName, standKindName } from '../names';
 import { consumerOwnerId } from '../network/editing';
 import { consumersBelow, distributorUtilization, isActiveConsumer, networkIndex, outletLoads, reachesSource } from '../network/graph';
 import { cableSummary } from '../network/report';
+import { symbolOwnerId } from '../safety/attach';
+import { EXTINGUISHERS, symbolDef } from '../safety/catalog';
 import { standArea } from '../stands/grouping';
 import type { ConsumerNode, Medium, NetworkNode, Project, Stand } from '../types';
 import { num, text, type Report, type Row } from './table';
@@ -22,6 +24,7 @@ export function buildReports(project: Project): Report[] {
     cableReport(project, 'power'),
     waterReport(project),
     fenceReport(project),
+    extinguisherReport(project),
     specialReport(project),
   ];
 }
@@ -34,11 +37,13 @@ const collator = new Intl.Collator('de');
 /** Display name of a stand or stage without quotes; empty for unnamed ones. */
 const plainName = (s: Stand) => s.name?.trim() ?? '';
 
-/** Stands first, then stages; by name, unnamed last. */
+const STAND_ORDER: Record<Stand['kind'], number> = { stand: 0, wc: 1, stage: 2 };
+
+/** Stands first, then WC areas and stages; by name, unnamed last. */
 function sortedStands(project: Project): Stand[] {
   return [...project.stands].sort(
     (a, b) =>
-      Number(a.kind === 'stage') - Number(b.kind === 'stage') ||
+      STAND_ORDER[a.kind] - STAND_ORDER[b.kind] ||
       Number(!plainName(a)) - Number(!plainName(b)) ||
       collator.compare(plainName(a), plainName(b)),
   );
@@ -84,6 +89,13 @@ function itemNames(project: Project, standId?: string): string[] {
     .map((e) => e.name);
 }
 
+/** Names of the extinguishers attached to an owner (stand or single area), e.g. "Feuerlöscher ABC". */
+function extinguisherNames(project: Project, ownerId?: string): string[] {
+  return project.safety.flatMap((o) =>
+    o.type === 'symbol' && EXTINGUISHERS.has(o.kind) && (ownerId === undefined || symbolOwnerId(project, o) === ownerId) ? [symbolDef(o.kind).label] : [],
+  );
+}
+
 function countRows(names: string[]): [string, number][] {
   const counts = new Map<string, number>();
   for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
@@ -110,10 +122,11 @@ function standReport(project: Project): Report {
         standKindName(s),
         countText(members.map((f) => entryOf(project, f).name)),
         round(area, 1),
-        s.kind === 'stand' ? itemNames(project, s.id).length : null,
+        isFittable(s.kind) ? itemNames(project, s.id).length : null,
         power.count,
         round(power.kw, 2),
         water.count,
+        countText(extinguisherNames(project, s.id)),
       ],
       ref: { type: 'stand', id: s.id },
     };
@@ -124,7 +137,7 @@ function standReport(project: Project): Report {
       const size = footprintSize(project, f);
       const power = ownerTotals(project, f.id, 'power');
       return {
-        cells: [entryOf(project, f).name, f.label ?? '', size.width, size.depth, power.count, round(power.kw, 2)],
+        cells: [entryOf(project, f).name, f.label ?? '', size.width, size.depth, power.count, round(power.kw, 2), countText(extinguisherNames(project, f.id))],
         ref: { type: 'footprint', id: f.id },
       };
     });
@@ -134,7 +147,7 @@ function standReport(project: Project): Report {
     file: 'standliste',
     tables: [
       {
-        title: 'Stände und Bühnen',
+        title: 'Stände, WC-Bereiche und Bühnen',
         columns: [
           text('Name'),
           text('Art'),
@@ -144,13 +157,22 @@ function standReport(project: Project): Report {
           num('Stromverbraucher'),
           num('Leistung (kW)', 2),
           num('Wasseranschlüsse'),
+          text('Feuerlöscher'),
         ],
         rows,
         empty: 'Noch keine Stände.',
       },
       {
         title: 'Stellplätze',
-        columns: [text('Stellplatz'), text('Betreiber'), num('Breite (m)', 2), num('Tiefe (m)', 2), num('Stromverbraucher'), num('Leistung (kW)', 2)],
+        columns: [
+          text('Stellplatz'),
+          text('Betreiber'),
+          num('Breite (m)', 2),
+          num('Tiefe (m)', 2),
+          num('Stromverbraucher'),
+          num('Leistung (kW)', 2),
+          text('Feuerlöscher'),
+        ],
         rows: pitches,
         empty: 'Keine Stellplätze.',
       },
@@ -199,7 +221,7 @@ function itemReport(project: Project): Report {
   const total: Row[] = countRows(all).map(([name, n]) => ({ cells: [name, n] }));
   if (total.length > 1) total.push({ cells: ['Gesamt', all.length], total: true });
   const perStand: Row[] = sortedStands(project)
-    .filter((s) => s.kind === 'stand')
+    .filter((s) => isFittable(s.kind))
     .flatMap((s) =>
       countRows(itemNames(project, s.id)).map(([name, n]) => ({ cells: [standLabel(s), name, n], ref: { type: 'stand' as const, id: s.id } })),
     );
@@ -377,11 +399,12 @@ function fenceReport(project: Project): Report {
       m.rollers,
       m.clamps,
       yes(chainRuns(project, chain).some((r) => r.locked)),
+      boundaryText(chainRuns(project, chain)),
     ],
     ref: { type: 'fence', id: chain.id },
   }));
   if (rows.length > 0) {
-    rows.push({ cells: ['Gesamt', '', project.fences.length, total.elements, round(total.length, 2), total.feet, total.rollers, total.clamps, ''], total: true });
+    rows.push({ cells: ['Gesamt', '', project.fences.length, total.elements, round(total.length, 2), total.feet, total.rollers, total.clamps, '', ''], total: true });
   }
   return {
     id: 'fences',
@@ -400,9 +423,49 @@ function fenceReport(project: Project): Report {
           num('Rollen'),
           num('Schellen'),
           text('gesperrt'),
+          text('Außenbegrenzung'),
         ],
         rows,
         empty: 'Noch keine Zäune.',
+      },
+    ],
+  };
+}
+
+/** "ja", "teilweise" or empty: whether a chain's runs are marked as Außenbegrenzung. */
+function boundaryText(runs: { boundary?: boolean }[]): string {
+  const n = runs.filter((r) => r.boundary).length;
+  return n === 0 ? '' : n === runs.length ? 'ja' : 'teilweise';
+}
+
+/** Extinguishers in total (attached and free) and per stand or single area they are attached to. */
+function extinguisherReport(project: Project): Report {
+  const all = extinguisherNames(project);
+  const total: Row[] = countRows(all).map(([name, n]) => ({ cells: [name, n] }));
+  if (total.length > 1) total.push({ cells: ['Gesamt', all.length], total: true });
+  const perStand: Row[] = sortedStands(project).flatMap((s) =>
+    countRows(extinguisherNames(project, s.id)).map(([name, n]) => ({ cells: [standLabel(s), name, n], ref: { type: 'stand' as const, id: s.id } })),
+  );
+  const single: Row[] = project.footprints
+    .filter((f) => !f.standId)
+    .flatMap((f) =>
+      countRows(extinguisherNames(project, f.id)).map(([name, n]) => ({
+        cells: [f.label?.trim() ? `${entryOf(project, f).name} „${f.label.trim()}“` : entryOf(project, f).name, name, n],
+        ref: { type: 'footprint' as const, id: f.id },
+      })),
+    );
+  const free = all.length - project.safety.filter((o) => o.type === 'symbol' && o.attached && EXTINGUISHERS.has(o.kind)).length;
+  return {
+    id: 'extinguishers',
+    title: 'Feuerlöscher',
+    file: 'feuerloescher',
+    tables: [
+      { title: 'Gesamt', columns: [text('Löscher'), num('Anzahl')], rows: total, empty: 'Keine Feuerlöscher.' },
+      {
+        title: 'Je Stand und Fläche',
+        columns: [text('Stand / Fläche'), text('Löscher'), num('Anzahl')],
+        rows: [...perStand, ...single],
+        empty: free > 0 ? 'Kein Feuerlöscher hängt an einem Stand (alle frei gesetzt).' : 'Keine Feuerlöscher an Ständen.',
       },
     ],
   };

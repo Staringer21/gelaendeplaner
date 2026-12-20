@@ -1,7 +1,7 @@
 import { current } from 'immer';
 import { cleanEntry, findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry, templatePositions } from '../domain/catalog/footprints';
 import { add } from '../domain/geometry/vec';
-import { addRun, applyRunGeometry, copyRuns, deleteRuns, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
+import { addRun, applyRunGeometry, copyRuns, deleteRuns, setBoundary, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
 import { applyDirect, applyDistributor, applyParallel, materialize, type DirectPlan, type LinePlan } from '../domain/network/cables';
 import {
   assignConsumer,
@@ -19,7 +19,9 @@ import { itemPlacementIn, mod4, standFrame, standItems, type Turns } from '../do
 import { newSheet } from '../domain/permit/sheet';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
+import { pruneAttachedSymbols, symbolPosition } from '../domain/safety/attach';
 import { EXIT_LABEL } from '../domain/safety/catalog';
+import { planFenceExit, pruneFenceExits, type ElementHit } from '../domain/safety/exits';
 import { translateSafety } from '../domain/safety/geometry';
 import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SafetyObject, SheetKind, Vec2 } from '../domain/types';
 import { useProjectStore } from './projectStore';
@@ -36,6 +38,9 @@ const execute = (label: string, recipe: (draft: Project) => void): void => {
     recipe(d);
     normalizeItems(d, newId);
     if (before) normalizeNetwork(d, before, newId);
+    // Fence exits go with their elements, attached signs with their footprint.
+    pruneFenceExits(d);
+    pruneAttachedSymbols(d);
   });
 };
 
@@ -99,6 +104,7 @@ const KIND_NAME: Record<FootprintCatalogEntry['kind'], string> = {
   pitch: 'Stellplatz',
   stage: 'Bühnenfläche',
   special: 'Sonderbau',
+  wc: 'WC-Bereich',
 };
 
 /** Sets new placements for several footprints in one step (move, rotate). */
@@ -220,6 +226,12 @@ function copyFootprints(d: Project, source: Project, ids: string[], offset: Vec2
   }
   const itemMap = copyItems(d, source, idMap, newId);
   copyAnchoredConsumers(d, source, idMap, newId, itemMap);
+  for (const o of source.safety) {
+    const copyOf = o.type === 'symbol' && o.attached ? idMap.get(o.attached.footprintId) : undefined;
+    if (o.type === 'symbol' && o.attached && copyOf) {
+      d.safety.push({ ...cloneSafety(o), id: newId(), attached: { footprintId: copyOf, local: [o.attached.local[0], o.attached.local[1]] } });
+    }
+  }
   return [...idMap.values()];
 }
 
@@ -252,11 +264,24 @@ export function duplicateSelection(
     );
     d.fences.push(...copies);
     result.fences = copies.map((c) => c.id);
+    // Fence exits of copied runs come along; copies keep the order of the source runs.
+    const runCopy = new Map(p.fences.filter((r) => runs.has(r.id)).map((r, i) => [r.id, copies[i]!.id]));
+    for (const o of p.safety) {
+      if (o.type === 'exit' && o.form === 'fence' && runCopy.has(o.runId)) d.safety.push({ ...cloneSafety(o), id: newId(), runId: runCopy.get(o.runId)! });
+    }
     for (const o of p.safety) {
       if (!safety.has(o.id)) continue;
-      const copy = { ...cloneSafety(translateSafety(o, offset)), id: newId() };
-      d.safety.push(copy);
-      result.safety.push(copy.id);
+      let copy: SafetyObject | null;
+      if (o.type === 'exit' && o.form === 'fence') copy = null; // only together with its fence
+      else if (o.type === 'symbol' && o.attached) {
+        // A sign copied without its footprint becomes a free sign next to it.
+        const at = symbolPosition(p, o);
+        copy = at ? { id: '', type: 'symbol', kind: o.kind, note: o.note, position: add(at, offset) } : null;
+      } else copy = translateSafety(o, offset);
+      if (!copy) continue;
+      const placed = { ...cloneSafety(copy), id: newId() };
+      d.safety.push(placed);
+      result.safety.push(placed.id);
     }
   });
   return result;
@@ -396,6 +421,13 @@ export function setFenceLocked(runIds: readonly string[], locked: boolean): void
       if (locked) r.locked = true;
       else delete r.locked;
     }
+  });
+}
+
+/** Außenbegrenzung on or off for fence runs; only marked runs appear on the permit plans. */
+export function setFenceBoundary(runIds: readonly string[], on: boolean): void {
+  execute(on ? 'Als Außenbegrenzung markieren' : 'Außenbegrenzung aufheben', (d) => {
+    setBoundary(d, runIds, on);
   });
 }
 
@@ -808,8 +840,8 @@ export function updatePermitInfo(patch: Partial<PermitInfo>): void {
 
 const ADD_LABEL: Record<SafetyObject['type'], string> = {
   area: 'Fläche zeichnen',
-  route: 'Rettungsweg zeichnen',
-  exit: 'Ausgang setzen',
+  boundary: 'Begrenzung zeichnen',
+  exit: 'Notausgang setzen',
   symbol: 'Symbol setzen',
   dimension: 'Bemaßung setzen',
   label: 'Beschriftung setzen',
@@ -817,27 +849,53 @@ const ADD_LABEL: Record<SafetyObject['type'], string> = {
 
 export type SafetyDraft = SafetyObject extends infer T ? (T extends SafetyObject ? Omit<T, 'id'> : never) : never;
 
+/** "Notausgang 3": the next number not taken by another exit's name. */
+function nextExitName(p: Project): string {
+  const taken = new Set(p.safety.flatMap((x) => (x.type === 'exit' ? [x.name.trim()] : [])));
+  let n = p.safety.filter((x) => x.type === 'exit').length + 1;
+  while (taken.has(`${EXIT_LABEL} ${n}`)) n++;
+  return `${EXIT_LABEL} ${n}`;
+}
+
 /** Adds a safety object; a new exit without a name is numbered ("Notausgang 3"). Returns its id. */
 export function addSafetyObject(draft: SafetyDraft): string {
   const p = project();
   if (!p) return '';
   const id = newId();
   let o = { ...draft, id } as SafetyObject;
-  if (o.type === 'exit' && !o.name.trim()) {
-    const kind = o.kind;
-    const n = p.safety.filter((x) => x.type === 'exit' && x.kind === kind).length + 1;
-    o = { ...o, name: `${EXIT_LABEL[kind]} ${n}` };
-  }
+  if (o.type === 'exit' && !o.name.trim()) o = { ...o, name: nextExitName(p) };
   execute(ADD_LABEL[o.type], (d) => {
     d.safety.push(cloneSafety(o));
   });
   return id;
 }
 
+/**
+ * Opens a fence element as Notausgang: joins a single-element exit next to it (two elements at
+ * most) or creates a new one. Returns the id of the exit the element belongs to.
+ */
+export function openFenceExit(hit: ElementHit): string | null {
+  const p = project();
+  if (!p) return null;
+  const plan = planFenceExit(p, hit);
+  if (plan.type === 'existing') return plan.id;
+  if (plan.type === 'extend') {
+    execute('Notausgang verbreitern', (d) => {
+      const e = d.safety.find((x) => x.id === plan.id);
+      if (e?.type === 'exit' && e.form === 'fence') {
+        e.elementIndex = plan.elementIndex;
+        e.count = 2;
+      }
+    });
+    return plan.id;
+  }
+  return addSafetyObject({ type: 'exit', form: 'fence', name: '', runId: plan.runId, elementIndex: plan.elementIndex, count: 1, side: plan.side });
+}
+
 /** A partial change of one kind of safety object. */
 export type SafetyPatch = SafetyObject extends infer T ? (T extends SafetyObject ? Partial<Omit<T, 'id' | 'type'>> : never) : never;
 
-/** Changes fields of a safety object; nothing happens if nothing changes. */
+/** Changes fields of a safety object (undefined removes a field); nothing happens if nothing changes. */
 export function updateSafetyObject(id: string, patch: SafetyPatch, label = 'Ändern'): void {
   const o = project()?.safety.find((x) => x.id === id);
   if (!o) return;
@@ -845,7 +903,10 @@ export function updateSafetyObject(id: string, patch: SafetyPatch, label = 'Änd
   if (!changed) return;
   execute(label, (d) => {
     const t = d.safety.find((x) => x.id === id);
-    if (t) Object.assign(t, JSON.parse(JSON.stringify(patch)));
+    if (!t) return;
+    Object.assign(t, JSON.parse(JSON.stringify(patch)));
+    // A field set to undefined is removed (e.g. `attached` when a sign is detached).
+    for (const [k, v] of Object.entries(patch)) if (v === undefined) delete (t as unknown as Record<string, unknown>)[k];
   });
 }
 

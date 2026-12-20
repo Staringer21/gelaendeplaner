@@ -2,6 +2,7 @@ import { SAFETY } from '../config';
 import { isOwnerFootprint } from '../network/editing';
 import type { Project, SafetyExit } from '../types';
 import { EXIT_LABEL } from './catalog';
+import { corridorOpenings, exitWidth } from './exits';
 
 /**
  * Head counts and the width proof (Breitennachweis) of the exits. Visitors are entered by hand;
@@ -55,6 +56,8 @@ export function personCount(project: Project): PersonCount {
 export interface ExitRow {
   id: string;
   name: string;
+  /** Fence exits the corridor of this row passes through; they count here, not on their own. */
+  through: string[];
   /** Clear width (m). */
   width: number;
   /** Width that counts (m). */
@@ -81,23 +84,37 @@ export function sortedExits(project: Project): SafetyExit[] {
     .sort((a, b) => exitName(a).localeCompare(exitName(b), 'de', { numeric: true }) || a.id.localeCompare(b.id));
 }
 
-export const exitName = (e: SafetyExit) => e.name.trim() || EXIT_LABEL[e.kind];
+export const exitName = (e: SafetyExit) => e.name.trim() || EXIT_LABEL;
 
 /**
  * Breitennachweis: every exit's countable width and capacity; the persons are spread over the
  * exits in proportion to their capacity (largest remainder, so the shares add up exactly).
+ * A corridor that leads through a fence exit is one way out: it counts once, with the narrower
+ * of the two widths.
  */
 export function widthProof(project: Project): WidthProof {
   const persons = personCount(project).total;
   const exits = sortedExits(project);
-  const rows: ExitRow[] = exits.map((e) => ({
-    id: e.id,
-    name: exitName(e),
-    width: e.width,
-    countable: countableWidth(e.width),
-    capacity: exitCapacity(e.width),
-    persons: 0,
-  }));
+  const merged = new Set<string>();
+  const rows: ExitRow[] = [];
+  for (const e of exits) {
+    if (e.form !== 'corridor') continue;
+    for (const f of corridorOpenings(project, e)) merged.add(f.id);
+  }
+  for (const e of exits) {
+    if (merged.has(e.id)) continue;
+    const through = e.form === 'corridor' ? corridorOpenings(project, e) : [];
+    const width = Math.min(exitWidth(project, e), ...through.map((f) => exitWidth(project, f)));
+    rows.push({
+      id: e.id,
+      name: exitName(e),
+      through: through.map((f) => f.id),
+      width,
+      countable: countableWidth(width),
+      capacity: exitCapacity(width),
+      persons: 0,
+    });
+  }
   const capacity = rows.reduce((s, r) => s + r.capacity, 0);
   if (capacity > 0 && persons > 0) {
     const shares = rows.map((r) => (persons * r.capacity) / capacity);

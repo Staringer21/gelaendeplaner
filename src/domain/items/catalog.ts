@@ -7,6 +7,11 @@ export const BUILTIN_ITEM_ENTRIES: readonly ItemCatalogEntry[] = [
   { id: 'builtin:item-set', name: 'Bierzeltgarnitur', width: 2.2, depth: 1.5, symbol: 'set' },
   { id: 'builtin:item-fridge', name: 'Kühlschrank', width: 0.6, depth: 0.6, symbol: 'fridge', consumer: { demandKw: 0.5, plug: 16 } },
   { id: 'builtin:item-clearance', name: 'Freiraum', width: 1, depth: 3, symbol: 'clearance', clearance: true },
+  // WC areas (schema 8): mobile toilet cabins and what goes with them.
+  { id: 'builtin:item-wc', name: 'WC-Kabine', width: 1.2, depth: 1.2, symbol: 'wc' },
+  { id: 'builtin:item-wc-accessible', name: 'Barrierefreies WC', width: 1.6, depth: 1.6, symbol: 'wc' },
+  { id: 'builtin:item-urinal', name: 'Urinal', width: 1.2, depth: 1.2, symbol: 'wc' },
+  { id: 'builtin:item-sink', name: 'Handwaschbecken', width: 1, depth: 0.6, symbol: 'wc' },
 ];
 
 /** Built-in item entries followed by the project's own ones. */

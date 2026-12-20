@@ -1,11 +1,12 @@
 import { snapRadiusMetres } from '../../domain/config';
 import { measure, snapDirection } from '../../domain/geometry/measure';
 import { degToRad } from '../../domain/geometry/vec';
-import { AREA_LABEL, EXIT_LABEL, symbolDef } from '../../domain/safety/catalog';
+import { attachAt, isAttachable } from '../../domain/safety/attach';
+import { AREA_LABEL, BOUNDARY_LABEL, EXIT_LABEL, symbolDef } from '../../domain/safety/catalog';
+import { defaultArrow, fenceElementAt, planFenceExit } from '../../domain/safety/exits';
 import { polygonArea } from '../../domain/safety/geometry';
-import { placeExit } from '../../domain/safety/placement';
-import type { ExitKind, SafetyAreaKind, SafetyObject, SafetySymbolKind, Vec2 } from '../../domain/types';
-import { addSafetyObject, type SafetyDraft } from '../../store/commands';
+import type { Project, SafetyAreaKind, SafetyObject, SafetySymbolKind, Vec2 } from '../../domain/types';
+import { addSafetyObject, openFenceExit, type SafetyDraft } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import { useSafetyDraft } from '../../store/safetyDraft';
 import { useSelection } from '../../store/selection';
@@ -14,8 +15,8 @@ import { emptyPreview, type Preview, type Tool, type ToolEnv, type ToolKey, type
 /** What the safety tool creates; picked in the "Sicherheit" panel. */
 export type SafetyMode =
   | { type: 'area'; kind: SafetyAreaKind }
-  | { type: 'route' }
-  | { type: 'exit'; kind: ExitKind }
+  | { type: 'boundary' }
+  | { type: 'exit' }
   | { type: 'symbol'; kind: SafetySymbolKind }
   | { type: 'dimension' }
   | { type: 'label' };
@@ -30,12 +31,16 @@ const PREVIEW_ID = 'preview';
 
 /** Lines need this many points; areas need three, dimensions exactly two. */
 const minPoints = (m: SafetyMode) => (m.type === 'area' ? 3 : 2);
-const isLine = (m: SafetyMode) => m.type === 'area' || m.type === 'route' || m.type === 'dimension';
+const isLine = (m: SafetyMode) => m.type === 'area' || m.type === 'boundary' || m.type === 'exit' || m.type === 'dimension';
+
+const project = (): Project | null => useProjectStore.getState().project;
 
 /**
- * Draws areas and escape routes (click per corner, double click or Enter finishes), dimensions
- * (two clicks) and places exits, signs and labels (one click each). Stays active until Esc;
- * every new object is selected so its properties show on the right.
+ * Draws areas, boundaries and exit corridors (click per corner, double click or Enter finishes),
+ * dimensions (two clicks) and places signs and labels (one click each). With the exit tool, a first
+ * click on a fence opens that element as Notausgang instead (a neighbouring one-element exit grows
+ * to two elements). Extinguishers snap to stands, stages, pitches and WC areas. Stays active until
+ * Esc; every new object is selected so its properties show on the right.
  * States: idle -> drawing (points + live point) -> idle.
  */
 export class SafetyTool implements Tool {
@@ -56,10 +61,10 @@ export class SafetyTool implements Tool {
     switch (m.type) {
       case 'area':
         return AREA_LABEL[m.kind];
-      case 'route':
-        return 'Rettungsweg';
+      case 'boundary':
+        return BOUNDARY_LABEL;
       case 'exit':
-        return EXIT_LABEL[m.kind];
+        return EXIT_LABEL;
       case 'symbol':
         return symbolDef(m.kind).label;
       case 'dimension':
@@ -72,8 +77,11 @@ export class SafetyTool implements Tool {
   hint() {
     const m = this.mode;
     if (!isLine(m)) {
-      const tip = m.type === 'exit' ? ' · auf einen Zaun gesetzt öffnet er den Zaun, der Pfeil zeigt nach außen' : '';
+      const tip = m.type === 'symbol' && isAttachable(m.kind) ? ' · an Stand, Bühne, Stellplatz oder WC-Bereich rastet er ein' : '';
       return `Klick setzt „${this.what()}“${tip} · Esc beendet`;
+    }
+    if (this.points.length === 0 && m.type === 'exit') {
+      return 'Notausgang: Klick auf einen Zaun öffnet das Element (Nachbar-Element: wird breiter, höchstens 2) · sonst Klick setzt den Start des Korridors · Esc beendet';
     }
     if (this.points.length === 0) return `${this.what()}: Klick setzt den ersten Punkt · Esc beendet`;
     if (m.type === 'dimension') return 'Klick setzt den Endpunkt · Umschalt: 15°-Schritte · Esc bricht ab';
@@ -102,11 +110,25 @@ export class SafetyTool implements Tool {
     this.env.render();
   }
 
+  /** The fence element a first exit click would open, if any. */
+  private fenceHit(e: Pick<ToolPointer, 'coordinate' | 'resolution'>) {
+    const p = project();
+    if (!p || this.mode.type !== 'exit' || this.points.length > 0) return null;
+    return fenceElementAt(p, e.coordinate, snapRadiusMetres(e.resolution));
+  }
+
   click(e: ToolPointer) {
     if (useProjectStore.getState().readOnly) return;
     const m = this.mode;
     if (!isLine(m)) {
       this.create(this.single(e));
+      return;
+    }
+    const hit = this.fenceHit(e);
+    if (hit) {
+      const id = openFenceExit(hit);
+      if (id) useSelection.getState().set([{ type: 'safety', id }]);
+      this.env.render();
       return;
     }
     const at = this.aim(e);
@@ -118,16 +140,16 @@ export class SafetyTool implements Tool {
     this.env.render();
   }
 
-  /** The object a single click creates at the pointer. */
-  private single(e: ToolPointer): SafetyDraft {
+  /** The object a single click creates at the pointer (`forPreview`: attached signs as free ones). */
+  private single(e: Pick<ToolPointer, 'coordinate' | 'resolution'>, forPreview = false): SafetyDraft {
     const m = this.mode;
     const draft = useSafetyDraft.getState();
-    if (m.type === 'exit') {
-      const p = useProjectStore.getState().project;
-      const placed = p ? placeExit(p, e.coordinate, snapRadiusMetres(e.resolution)) : { position: e.coordinate, direction: 0 };
-      return { type: 'exit', kind: m.kind, name: '', position: placed.position, direction: placed.direction, width: draft.exitWidth };
+    if (m.type === 'symbol') {
+      const p = project();
+      const snap = p && isAttachable(m.kind) ? attachAt(p, e.coordinate, snapRadiusMetres(e.resolution)) : null;
+      if (snap && !forPreview) return { type: 'symbol', kind: m.kind, attached: snap.attachment, note: '' };
+      return { type: 'symbol', kind: m.kind, position: snap?.position ?? e.coordinate, note: '' };
     }
-    if (m.type === 'symbol') return { type: 'symbol', kind: m.kind, position: e.coordinate, note: '' };
     return { type: 'label', position: e.coordinate, text: draft.labelText.trim() || 'Beschriftung', size: draft.labelSize, rotation: 0 };
   }
 
@@ -137,7 +159,8 @@ export class SafetyTool implements Tool {
     const m = this.mode;
     if (pts.length === 0) return null;
     if (m.type === 'area') return { type: 'area', kind: m.kind, name: '', points: pts };
-    if (m.type === 'route') return { type: 'route', name: '', points: pts, width: useSafetyDraft.getState().routeWidth };
+    if (m.type === 'boundary') return { type: 'boundary', points: pts };
+    if (m.type === 'exit') return { type: 'exit', form: 'corridor', name: '', points: pts, width: useSafetyDraft.getState().routeWidth, arrow: defaultArrow(pts) };
     if (m.type === 'dimension' && pts.length >= 2) return { type: 'dimension', from: pts[0]!, to: pts[1]! };
     return null;
   }
@@ -195,9 +218,20 @@ export class SafetyTool implements Tool {
     const m = this.mode;
     if (!isLine(m)) {
       if (this.live && !useProjectStore.getState().readOnly) {
-        const at = this.live;
-        const fake: ToolPointer = { coordinate: at, resolution: this.resolution, shift: false, ctrl: false, alt: false };
-        pv.safety = [{ ...this.single(fake), id: PREVIEW_ID } as SafetyObject];
+        pv.safety = [{ ...this.single({ coordinate: this.live, resolution: this.resolution }, true), id: PREVIEW_ID } as SafetyObject];
+      }
+      return pv;
+    }
+    // Exit tool over a fence: show the opening the click would make.
+    const hit = this.live && !useProjectStore.getState().readOnly ? this.fenceHit({ coordinate: this.live, resolution: this.resolution }) : null;
+    const p = project();
+    if (hit && p) {
+      const plan = planFenceExit(p, hit);
+      if (plan.type === 'new') {
+        pv.safety = [{ id: PREVIEW_ID, type: 'exit', form: 'fence', name: EXIT_LABEL, runId: plan.runId, elementIndex: plan.elementIndex, count: 1, side: plan.side }];
+      } else if (plan.type === 'extend') {
+        const e = p.safety.find((o) => o.id === plan.id);
+        if (e) pv.safety = [{ ...e, id: PREVIEW_ID, elementIndex: plan.elementIndex, count: 2 } as SafetyObject];
       }
       return pv;
     }

@@ -1062,6 +1062,21 @@ button.link {
   background: repeating-linear-gradient(90deg, var(--map-zaun) 0 2px, transparent 2px 7px), linear-gradient(var(--map-zaun), var(--map-zaun)) center / 100% 3px no-repeat;
 }
 
+/* Begrenzung ohne Zaun: dash-dot line in the fence colour. */
+.swatch--boundary {
+  border: none;
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, var(--map-zaun) 0 8px, transparent 8px 11px, var(--map-zaun) 11px 13px, transparent 13px 16px) center / 100% 3px
+    no-repeat;
+}
+
+/* Arrow direction of an exit corridor: turn buttons around the direction list. */
+.arrow-control {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
 .material-row {
   display: contents;
 }

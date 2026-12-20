@@ -66,8 +66,8 @@ export type FootprintSymbol = 'arrow';
 export interface FootprintCatalogEntry {
   id: string;
   name: string;
-  /** Stages and special structures share this catalog since schema 5. */
-  kind: 'tent' | 'pitch' | 'stage' | 'special';
+  /** Stages and special structures share this catalog since schema 5; WC areas since schema 8. */
+  kind: FootprintKind;
   width: number;
   depth: number;
   color: string;
@@ -99,7 +99,8 @@ export interface Catalogs {
 // ---------------------------------------------------------------------------------------------
 // Footprints and stands
 
-export type FootprintKind = 'tent' | 'pitch' | 'stage' | 'special';
+/** `wc`: WC-Bereich, a free-sized area that is fitted out with WC items like a stand (schema 8). */
+export type FootprintKind = 'tent' | 'pitch' | 'stage' | 'special' | 'wc';
 
 export interface Footprint {
   id: string;
@@ -108,7 +109,7 @@ export interface Footprint {
   /** Per-object override, e.g. one specific food truck. */
   size?: { width: number; depth: number };
   placement: Placement;
-  /** Only tent/stage footprints may have one; tents and stages never share a stand. */
+  /** Only tent, stage and WC footprints may have one; the three kinds never share a stand. */
   standId?: string;
   /** E.g. food truck operator on a pitch. */
   label?: string;
@@ -118,7 +119,8 @@ export interface Footprint {
 
 export interface Stand {
   id: string;
-  kind: 'stand' | 'stage';
+  /** Tents form a stand, stage areas a stage, WC areas a WC-Bereich (schema 8). */
+  kind: 'stand' | 'stage' | 'wc';
   /** Detail editor unlocks once set. */
   name?: string;
   /** One touching cluster, rotations equal modulo 90 deg. */
@@ -252,6 +254,8 @@ export interface FenceRun {
   rollers: FenceRoller[];
   /** Position lock, set on all runs of a chain: no moving, rotating or reshaping. Schema 5. */
   locked?: boolean;
+  /** Außenbegrenzung: only these runs appear on the permit plans. Schema 8. */
+  boundary?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -332,30 +336,41 @@ export interface SafetyArea {
   points: Vec2[];
 }
 
-/** Rettungsweg: a polyline with a clear width, drawn as a green band. */
-export interface EscapeRoute {
+/**
+ * Notausgang with a corridor: a polyline with a clear width, drawn as a green band, from the exit
+ * sign at its first point to the escape arrow at its last point (the former Rettungsweg, schema 8).
+ */
+export interface CorridorExit {
   id: string;
-  type: 'route';
+  type: 'exit';
+  form: 'corridor';
   name: string;
+  /** At least two points, in escape direction. */
   points: Vec2[];
   /** Clear width in metres. */
   width: number;
+  /** Direction of the arrow at the end: radians, counter-clockwise from east, a multiple of 45°. */
+  arrow: number;
 }
 
-/** Notausgang (emergency exit) or Tor (gate that serves as exit). Both count for the width proof. */
-export type ExitKind = 'notausgang' | 'tor';
-
-export interface SafetyExit {
+/**
+ * Notausgang in a fence: one or two neighbouring elements of a run open, without a corridor. It
+ * follows the run when the fence is edited; its width is the length of its elements (schema 8).
+ */
+export interface FenceExit {
   id: string;
   type: 'exit';
-  kind: ExitKind;
+  form: 'fence';
   name: string;
-  position: Vec2;
-  /** Escape direction (radians, counter-clockwise from east), shown as an arrow. */
-  direction: number;
-  /** Clear width (lichte Breite) in metres. */
-  width: number;
+  runId: string;
+  /** First element of the opening. */
+  elementIndex: number;
+  count: 1 | 2;
+  /** The arrow points to the left (1) or right (-1) of the run direction. */
+  side: 1 | -1;
 }
+
+export type SafetyExit = CorridorExit | FenceExit;
 
 export type SafetySymbolKind =
   | 'extinguisherAbc'
@@ -378,11 +393,21 @@ export type SafetySymbolKind =
   | 'fireplace'
   | 'gas';
 
+/** A sign attached to a footprint: it moves, is copied and deleted with it (schema 8). */
+export interface SymbolAttachment {
+  footprintId: string;
+  /** Position in the footprint's local frame (metres). */
+  local: Vec2;
+}
+
 export interface SafetySymbol {
   id: string;
   type: 'symbol';
   kind: SafetySymbolKind;
-  position: Vec2;
+  /** World position of a free sign; absent while attached. */
+  position?: Vec2;
+  /** Extinguishers snapped to a stand tent, stage, pitch or WC area. */
+  attached?: SymbolAttachment;
   /** Free note, e.g. "6 kg" or "2 × 11 kg". */
   note: string;
 }
@@ -408,4 +433,15 @@ export interface PlanLabel {
   rotation: number;
 }
 
-export type SafetyObject = SafetyArea | EscapeRoute | SafetyExit | SafetySymbol | DimensionLine | PlanLabel;
+/**
+ * Begrenzung ohne Zaun: an outline of the site where no fence stands. It appears on the permit
+ * plans like an outer fence, without the element raster and without material (schema 8).
+ */
+export interface BoundaryLine {
+  id: string;
+  type: 'boundary';
+  /** At least two points. */
+  points: Vec2[];
+}
+
+export type SafetyObject = SafetyArea | SafetyExit | SafetySymbol | DimensionLine | PlanLabel | BoundaryLine;

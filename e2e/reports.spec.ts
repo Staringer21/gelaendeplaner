@@ -68,7 +68,7 @@ test('shows the lists, downloads them and jumps back to the map', async ({ page 
   const all = await download(page, 'Alle Listen (ZIP)');
   expect(all.name).toBe('sommerfest-auswertungen.zip');
   expect(Object.keys(unzipSync(all.bytes)).sort()).toEqual(
-    ['itemliste', 'kabelliste', 'sonderbauten', 'standliste', 'stromlast', 'wasser', 'zaunmaterial', 'zeltliste'].map((f) => `${f}.csv`),
+    ['feuerloescher', 'itemliste', 'kabelliste', 'sonderbauten', 'standliste', 'stromlast', 'wasser', 'zaunmaterial', 'zeltliste'].map((f) => `${f}.csv`),
   );
 
   const qgis = await download(page, 'Export für QGIS (ZIP)');

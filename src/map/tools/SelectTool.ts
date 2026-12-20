@@ -11,8 +11,20 @@ import { add, bbox, degToRad, distance, length, rotate, sub } from '../../domain
 import { hitFootprints, projectShapeIndex, shapePolygon, type Shape } from '../../domain/footprints/shapes';
 import { hasLockedPosition } from '../../domain/stands/grouping';
 import { centroidOf, snapRotationDelta, snapShapes, transformShapes } from '../../domain/stands/snapping';
-import { hitSafety, rotateSafety, safetyAnchor, safetyMidpoints, safetyVertices, translateSafety, withVertices } from '../../domain/safety/geometry';
-import type { FenceRun, Placement, Project, SafetyObject, Vec2 } from '../../domain/types';
+import { localToWorld } from '../../domain/geometry/rect';
+import { attachAt, isAttachable, symbolPosition } from '../../domain/safety/attach';
+import {
+  hitSafety,
+  movesFreely,
+  rotateSafety,
+  safetyAnchor,
+  safetyMidpoints,
+  safetyPoints,
+  safetyVertices,
+  translateSafety,
+  withVertices,
+} from '../../domain/safety/geometry';
+import type { FenceRun, Placement, Project, SafetyObject, SafetySymbol, Vec2 } from '../../domain/types';
 import { deleteSelection, duplicateSelection, setFenceGeometry, setNetworkGeometry, transformSelection, type NetworkGeometry } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import {
@@ -52,8 +64,13 @@ type State =
       fencesMoved: Map<string, RunGeometry> | null;
       netOriginals: NetworkOriginals;
       netMoved: NetworkGeometry | null;
+      /** Selected safety objects that move; attached signs are lifted off as free ones. */
       safetyOriginals: SafetyObject[];
       safetyMoved: SafetyObject[] | null;
+      /** Signs attached to moving footprints: they follow (preview only, they stay attached). */
+      attachedFollow: SafetySymbol[];
+      followMoved: SafetyObject[] | null;
+      resolution: number;
       lines: [Vec2, Vec2][];
       /** The selection contains a stand with position lock: it does not move. */
       locked: boolean;
@@ -112,6 +129,34 @@ function safetyHit(p: Project, e: ToolPointer): Target | null {
 function selectedSafety(p: Project): SafetyObject[] {
   const ids = new Set(selectedSafetyIds(targets()));
   return p.safety.filter((o) => ids.has(o.id));
+}
+
+/** An attached sign as a free one at its current place (to drag it off or along its footprint). */
+function lift(p: Project, o: SafetyObject): SafetyObject | null {
+  if (o.type !== 'symbol' || !o.attached) return o;
+  const at = symbolPosition(p, o);
+  if (!at) return null;
+  const { attached: _attached, ...free } = o;
+  void _attached;
+  return { ...free, position: at };
+}
+
+/** Safety objects a drag moves: free ones, plus attached signs whose footprint stays. */
+function movingSafety(p: Project, footprintIds: ReadonlySet<string>): SafetyObject[] {
+  return selectedSafety(p)
+    .filter((o) => movesFreely(o) || (o.type === 'symbol' && o.attached && !footprintIds.has(o.attached.footprintId)))
+    .map((o) => lift(p, o))
+    .filter((o): o is SafetyObject => !!o);
+}
+
+/** A dragged extinguisher snaps to the stand, stage, pitch or WC area it is dropped at. */
+function resnap(p: Project, o: SafetyObject, resolution: number): SafetyObject {
+  if (o.type !== 'symbol' || !isAttachable(o.kind) || !o.position) return o;
+  const snap = attachAt(p, o.position, snapRadiusMetres(resolution));
+  if (!snap) return o;
+  const { position: _position, ...rest } = o;
+  void _position;
+  return { ...rest, attached: snap.attachment };
 }
 
 /** The one selected area, route or dimension (for vertex handles). */
@@ -428,8 +473,11 @@ export class SelectTool implements Tool {
       fencesMoved: null,
       netOriginals: networkOriginals(p, targets()),
       netMoved: null,
-      safetyOriginals: selectedSafety(p),
+      safetyOriginals: movingSafety(p, new Set(selectedShapes(p).map((x) => x.id))),
       safetyMoved: null,
+      attachedFollow: attachedTo(p, new Set(selectedShapes(p).map((x) => x.id))),
+      followMoved: null,
+      resolution: e.resolution,
       lines: [],
       locked: readOnly() || selectionLocked(p),
       ...(onClick ? { onClick } : {}),
@@ -465,6 +513,8 @@ export class SelectTool implements Tool {
       s.fencesMoved = transformRuns(s.fenceOriginals, [0, 0], 0, offset);
       if (hasNetwork(s.netOriginals)) s.netMoved = translated(s.netOriginals, offset);
       if (s.safetyOriginals.length) s.safetyMoved = s.safetyOriginals.map((o) => translateSafety(o, offset));
+      if (s.attachedFollow.length) s.followMoved = followed(s.attachedFollow, s.moved);
+      s.resolution = e.resolution;
     } else if (s.kind === 'cableVertex' || s.kind === 'safetyVertex') {
       if (!s.moved && distance(e.coordinate, s.start) < DRAG_THRESHOLD_PX * e.resolution) return;
       s.moved = true;
@@ -518,7 +568,7 @@ export class SelectTool implements Tool {
       if (s.moved) transformSelection(new Map(), new Map(), 'Form ändern', undefined, new Map([[s.original.id, withVertices(s.original, s.vertices)]]));
     } else if (s.kind === 'pressed') {
       if (s.moved || s.fencesMoved || s.netMoved || s.safetyMoved) {
-        const safety = s.safetyMoved ? new Map(s.safetyMoved.map((o) => [o.id, o])) : undefined;
+        const safety = s.safetyMoved ? new Map(s.safetyMoved.map((o) => [o.id, resnap(p, o, s.resolution)])) : undefined;
         transformSelection(toPlacements(s.moved ?? []), s.fencesMoved ?? new Map(), 'Verschieben', s.netMoved ?? undefined, safety);
         if (s.moved?.length === 1 && s.fenceOriginals.length === 0 && !s.netMoved && !s.safetyMoved) this.env.suggestAttach(s.moved[0]!.id);
       } else if (s.onClick) {
@@ -537,7 +587,12 @@ export class SelectTool implements Tool {
       const runs = p.fences.filter((r) => inBox(runMidpoint(r, L))).map((r) => r.id);
       const fences = fenceTargets(p, runs).filter((t) => !chainTargetIn(p, targets(), t.id));
       const nodes = [...networkIndex(p).positions].filter(([, at]) => inBox(at)).map(([id]): Target => ({ type: 'node', id }));
-      const safety = p.safety.filter((o) => inBox(safetyAnchor(o))).map((o): Target => ({ type: 'safety', id: o.id }));
+      const safety = p.safety
+        .filter((o) => {
+          const at = safetyAnchor(p, o);
+          return !!at && inBox(at);
+        })
+        .map((o): Target => ({ type: 'safety', id: o.id }));
       useSelection.getState().set([...targets(), ...inside.map((f) => targetForFootprint(p, f.id)), ...fences, ...nodes, ...safety]);
     }
     this.env.render();
@@ -628,7 +683,7 @@ export class SelectTool implements Tool {
         ? centroidOf(shapes)
         : runs.length
           ? centre(runs.flatMap((r) => [r.start, runEnd(r, L)]))
-          : centre(safety.map(safetyAnchor));
+          : centre(safety.flatMap((o) => safetyPoints(p, o)));
       const angle = e.shift ? -ROTATE_STEP : ROTATE_STEP;
       transformSelection(
         toPlacements(transformShapes(shapes, pivot, angle, [0, 0])),
@@ -644,7 +699,7 @@ export class SelectTool implements Tool {
       const [x0, , x1] = bbox([
         ...shapes.flatMap((s) => s.corners),
         ...runs.flatMap((r) => [r.start, runEnd(r, L)]),
-        ...safety.flatMap((o) => (o.type === 'area' || o.type === 'route' ? o.points : [safetyAnchor(o)])),
+        ...safety.flatMap((o) => safetyPoints(p, o)),
       ]);
       const copies = duplicateSelection(
         shapes.map((s) => s.id),
@@ -697,9 +752,10 @@ export class SelectTool implements Tool {
       pv.rects = conflictRects(s.moved ?? []);
       pv.lines = s.lines;
       pv.movingIds = (s.moved ?? []).map((x) => x.id);
-      if (s.safetyMoved) {
-        pv.safety = s.safetyMoved;
-        pv.movingIds.push(...s.safetyMoved.map((o) => o.id));
+      const safety = [...(s.safetyMoved ?? []), ...(s.followMoved ?? [])];
+      if (safety.length) {
+        pv.safety = safety;
+        pv.movingIds.push(...safety.map((o) => o.id));
       }
       showFences(s.fenceOriginals, s.fencesMoved);
       if (s.netMoved) {
@@ -755,6 +811,22 @@ export class SelectTool implements Tool {
     }
     return pv;
   }
+}
+
+/** Signs attached to any of these footprints. */
+function attachedTo(p: Project, footprintIds: ReadonlySet<string>): SafetySymbol[] {
+  return p.safety.filter((o): o is SafetySymbol => o.type === 'symbol' && !!o.attached && footprintIds.has(o.attached.footprintId));
+}
+
+/** Attached signs at the new places of their moving footprints, as free signs for the preview. */
+function followed(signs: SafetySymbol[], moved: Shape[] | null): SafetyObject[] {
+  const at = new Map((moved ?? []).map((x) => [x.id, x.placement]));
+  return signs.flatMap((o) => {
+    const pl = at.get(o.attached!.footprintId);
+    if (!pl) return [];
+    const { attached, ...free } = o;
+    return [{ ...free, position: localToWorld(pl, attached!.local) }];
+  });
 }
 
 function centre(points: Vec2[]): Vec2 {

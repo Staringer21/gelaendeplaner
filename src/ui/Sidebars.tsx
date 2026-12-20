@@ -47,7 +47,7 @@ export function LeftSidebar() {
             ) : tab === 'stages' ? (
               <CatalogPanel kinds={['stage']} title={def.title} />
             ) : tab === 'specials' ? (
-              <CatalogPanel kinds={['special']} title={def.title} />
+              <CatalogPanel kinds={['special', 'wc']} title={def.title} />
             ) : (
               <>
                 {head}

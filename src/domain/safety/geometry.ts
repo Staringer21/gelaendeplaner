@@ -8,7 +8,9 @@ import BufferParameters from 'jsts/org/locationtech/jts/operation/buffer/BufferP
 import { SAFETY } from '../config';
 import { add, bbox, distance, rotateAround } from '../geometry/vec';
 import { polylineLength, projectOnPolyline } from '../network/graph';
-import type { EscapeRoute, Project, SafetyArea, SafetyObject, Vec2 } from '../types';
+import type { BoundaryLine, CorridorExit, Project, SafetyArea, SafetyObject, Vec2 } from '../types';
+import { symbolPosition } from './attach';
+import { exitGeometry, snapArrow } from './exits';
 
 /** Geometry of safety objects: areas, route bands, anchors, moving and hit testing. */
 
@@ -26,7 +28,7 @@ export interface Areal {
 
 const areal = (g: unknown) => g as Areal;
 
-/** Area (m²) shared by a footprint and a route band or area. */
+/** Area (m²) shared by a footprint and a corridor band or area. */
 export function overlapArea(footprint: Polygon, g: Areal): number {
   const a = areal(footprint);
   const ea = a.getEnvelopeInternal();
@@ -108,26 +110,26 @@ export function polylineCrossings(p: readonly Vec2[], q: readonly Vec2[]): Vec2[
 
 const coords = (points: readonly Vec2[]) => points.map(([x, y]) => new Coordinate(x, y));
 
-const bandCache = new WeakMap<EscapeRoute, Areal>();
+const bandCache = new WeakMap<CorridorExit, Areal>();
 
-/** The escape route as a band of its width: flat ends, mitred corners (JSTS buffer). */
-export function routeBandGeometry(route: EscapeRoute): Areal {
-  const hit = bandCache.get(route);
+/** The exit corridor as a band of its width: flat ends, mitred corners (JSTS buffer). */
+export function corridorBandGeometry(c: CorridorExit): Areal {
+  const hit = bandCache.get(c);
   if (hit) return hit;
   const params = new BufferParameters(4, BufferParameters.CAP_FLAT, BufferParameters.JOIN_MITRE, 3);
-  const line = route.points.length > 1 ? factory.createLineString(coords(route.points)) : factory.createPoint(coords(route.points)[0] ?? new Coordinate(0, 0));
-  const band = areal(BufferOp.bufferOp(line, Math.max(route.width, 0.01) / 2, params));
-  bandCache.set(route, band);
+  const line = c.points.length > 1 ? factory.createLineString(coords(c.points)) : factory.createPoint(coords(c.points)[0] ?? new Coordinate(0, 0));
+  const band = areal(BufferOp.bufferOp(line, Math.max(c.width, 0.01) / 2, params));
+  bandCache.set(c, band);
   return band;
 }
 
-/** Outer rings of the route band, for drawing. */
-export function routeBand(route: EscapeRoute): Vec2[][] {
-  const g = routeBandGeometry(route);
+/** Outer rings of the corridor band, for drawing. */
+export function corridorBand(c: CorridorExit): Vec2[][] {
+  const g = corridorBandGeometry(c);
   const rings: Vec2[][] = [];
   for (let i = 0; i < g.getNumGeometries(); i++) {
     const ring = g.getGeometryN(i).getExteriorRing?.();
-    if (ring) rings.push(ring.getCoordinates().map((c): Vec2 => [c.x, c.y]));
+    if (ring) rings.push(ring.getCoordinates().map((p): Vec2 => [p.x, p.y]));
   }
   return rings;
 }
@@ -150,29 +152,45 @@ export function areaGeometry(area: SafetyArea): Areal {
   return g;
 }
 
+/** The project parts that place attached signs and fence exits. */
+export type SafetyContext = Pick<Project, 'footprints' | 'fences' | 'settings'>;
+
+/** Objects drawn as a polyline that can be reshaped point by point. */
+const isPolyline = (o: SafetyObject): o is CorridorExit | BoundaryLine | SafetyArea =>
+  o.type === 'area' || o.type === 'boundary' || (o.type === 'exit' && o.form === 'corridor');
+
 /** Every point of an object, for extents and fitting the view. */
-export function safetyPoints(o: SafetyObject): Vec2[] {
+export function safetyPoints(ctx: SafetyContext, o: SafetyObject): Vec2[] {
+  if (isPolyline(o)) return o.points;
   switch (o.type) {
-    case 'area':
-    case 'route':
-      return o.points;
+    case 'exit':
+      return exitGeometry(ctx, o)?.path ?? [];
+    case 'symbol': {
+      const p = symbolPosition(ctx, o);
+      return p ? [p] : [];
+    }
     case 'dimension':
       return [o.from, o.to];
-    default:
+    case 'label':
       return [o.position];
   }
+  return [];
 }
 
-/** Where the name or symbol of an object goes and what box selection tests. */
-export function safetyAnchor(o: SafetyObject): Vec2 {
+/** Where the name or symbol of an object goes and what box selection tests (null: not placed). */
+export function safetyAnchor(ctx: SafetyContext, o: SafetyObject): Vec2 | null {
   switch (o.type) {
     case 'area':
       return polygonCentroid(o.points);
-    case 'route':
-      return pointAlong(o.points, polylineLength(o.points) / 2).point;
+    case 'boundary':
+      return o.points.length ? pointAlong(o.points, polylineLength(o.points) / 2).point : null;
+    case 'exit':
+      return exitGeometry(ctx, o)?.sign ?? null;
+    case 'symbol':
+      return symbolPosition(ctx, o);
     case 'dimension':
       return [(o.from[0] + o.to[0]) / 2, (o.from[1] + o.to[1]) / 2];
-    default:
+    case 'label':
       return o.position;
   }
 }
@@ -193,48 +211,55 @@ export function pointAlong(points: readonly Vec2[], at: number): { point: Vec2; 
   return { point: points[0] ?? [0, 0], angle: 0 };
 }
 
-/** A copy of the object shifted by `offset`. */
+/**
+ * Whether an object moves on its own. Fence exits follow their fence and attached signs their
+ * footprint; moving those means moving the fence or the footprint.
+ */
+export const movesFreely = (o: SafetyObject) => !(o.type === 'exit' && o.form === 'fence') && !(o.type === 'symbol' && o.attached);
+
+/** A copy of the object shifted by `offset` (objects that do not move freely stay). */
 export function translateSafety<T extends SafetyObject>(o: T, offset: Vec2): T {
+  if (!movesFreely(o)) return o;
   const move = (p: Vec2) => add(p, offset);
+  if (isPolyline(o)) return { ...o, points: o.points.map(move) };
   switch (o.type) {
-    case 'area':
-    case 'route':
-      return { ...o, points: o.points.map(move) };
     case 'dimension':
       return { ...o, from: move(o.from), to: move(o.to) };
-    default:
-      return { ...o, position: move((o as { position: Vec2 }).position) };
+    case 'symbol':
+      return o.position ? { ...o, position: move(o.position) } : o;
+    case 'label':
+      return { ...o, position: move(o.position) };
   }
+  return o;
 }
 
-/** A copy turned by `angle` around `pivot`; exits and labels also turn their direction. */
+/** A copy turned by `angle` around `pivot`; corridor arrows and labels turn as well. */
 export function rotateSafety<T extends SafetyObject>(o: T, pivot: Vec2, angle: number): T {
+  if (!movesFreely(o)) return o;
   const turn = (p: Vec2) => rotateAround(p, pivot, angle);
+  if (o.type === 'exit' && o.form === 'corridor') return { ...o, points: o.points.map(turn), arrow: snapArrow(o.arrow + angle) };
+  if (isPolyline(o)) return { ...o, points: o.points.map(turn) };
   switch (o.type) {
-    case 'area':
-    case 'route':
-      return { ...o, points: o.points.map(turn) };
     case 'dimension':
       return { ...o, from: turn(o.from), to: turn(o.to) };
-    case 'exit':
-      return { ...o, position: turn(o.position), direction: o.direction + angle };
     case 'label':
       return { ...o, position: turn(o.position), rotation: o.rotation + angle };
-    default:
-      return { ...o, position: turn((o as { position: Vec2 }).position) };
+    case 'symbol':
+      return o.position ? { ...o, position: turn(o.position) } : o;
   }
+  return o;
 }
 
-/** Points that can be dragged one by one: area and route corners, dimension ends. */
+/** Points that can be dragged one by one: area, corridor and boundary corners, dimension ends. */
 export function safetyVertices(o: SafetyObject): Vec2[] {
-  if (o.type === 'area' || o.type === 'route') return o.points;
+  if (isPolyline(o)) return o.points;
   if (o.type === 'dimension') return [o.from, o.to];
   return [];
 }
 
 /** Midpoints of the edges where a new corner can be pulled out, with the index it gets. */
 export function safetyMidpoints(o: SafetyObject): { at: Vec2; index: number }[] {
-  if (o.type !== 'area' && o.type !== 'route') return [];
+  if (!isPolyline(o)) return [];
   const pts = o.points;
   const n = o.type === 'area' ? pts.length : pts.length - 1;
   const out: { at: Vec2; index: number }[] = [];
@@ -248,7 +273,7 @@ export function safetyMidpoints(o: SafetyObject): { at: Vec2; index: number }[] 
 
 /** The object with new vertices (as returned by `safetyVertices`). */
 export function withVertices<T extends SafetyObject>(o: T, vertices: Vec2[]): T {
-  if (o.type === 'area' || o.type === 'route') return { ...o, points: vertices };
+  if (isPolyline(o)) return { ...o, points: vertices };
   if (o.type === 'dimension') return { ...o, from: vertices[0] ?? o.from, to: vertices[1] ?? o.to };
   return o;
 }
@@ -259,9 +284,9 @@ function ringDistance(points: readonly Vec2[], at: Vec2): number {
 }
 
 /**
- * The safety object under a point. Point objects (exits, signs, labels) win over lines (routes,
- * dimensions) and areas. Areas are hit on their outline or their name only, so the map can still
- * be panned and the tents inside them selected.
+ * The safety object under a point. Point objects (exit signs, signs, labels) win over lines
+ * (corridors, fence openings, boundaries, dimensions) and areas. Areas are hit on their outline or
+ * their name only, so the map can still be panned and the tents inside them selected.
  */
 export function hitSafety(project: Project, at: Vec2, resolution: number): string | null {
   const r = SAFETY.hitPx * resolution;
@@ -270,11 +295,21 @@ export function hitSafety(project: Project, at: Vec2, resolution: number): strin
     if (d <= limit && (!best || d < best.d)) best = { id, d };
   };
   for (const o of project.safety) {
-    if (o.type === 'exit' || o.type === 'symbol' || o.type === 'label') take(o.id, distance(o.position, at), r);
+    if (o.type === 'symbol') {
+      const p = symbolPosition(project, o);
+      if (p) take(o.id, distance(p, at), r);
+    } else if (o.type === 'label') take(o.id, distance(o.position, at), r);
+    else if (o.type === 'exit') {
+      const g = exitGeometry(project, o);
+      if (g) take(o.id, distance(g.sign, at), r);
+    }
   }
   if (best) return (best as { id: string }).id;
   for (const o of project.safety) {
-    if (o.type === 'route' && o.points.length > 1) take(o.id, projectOnPolyline(o.points, at).dist, Math.max(r * 0.6, o.width / 2));
+    if (o.type === 'exit') {
+      const g = exitGeometry(project, o);
+      if (g && g.path.length > 1) take(o.id, projectOnPolyline(g.path, at).dist, Math.max(r * 0.6, g.corridor ? g.width / 2 : 0));
+    } else if (o.type === 'boundary' && o.points.length > 1) take(o.id, projectOnPolyline(o.points, at).dist, r * 0.6);
     else if (o.type === 'dimension') take(o.id, projectOnPolyline([o.from, o.to], at).dist, r * 0.6);
     else if (o.type === 'area' && o.points.length >= 3) {
       take(o.id, ringDistance(o.points, at), r * 0.6);

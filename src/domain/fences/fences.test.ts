@@ -58,37 +58,37 @@ describe('fence geometry', () => {
     expect(elementCount(0, L)).toBe(1);
     expect(elementCount(1, L)).toBe(1);
     expect(elementCount(42.8, L)).toBe(12);
-    expect(elementCount(44.5, L)).toBe(13); // nearer to 13 elements (46,10 m) than to 12 (42,55 m)
+    expect(elementCount(44.5, L)).toBe(13); // nearer to 13 elements (45,50 m) than to 12 (42,00 m)
   });
 
-  it('takes 3.55 m per element and 3.50 m for the last one', () => {
+  it('takes exactly 3.50 m per element: elements are plugged into each other', () => {
     expect(runLength(1, L)).toBeCloseTo(3.5, 12);
-    expect(runLength(12, L)).toBeCloseTo(42.55, 12);
+    expect(runLength(12, L)).toBeCloseTo(42, 12);
   });
 
   it('puts the end exactly at start + run length in pointer direction', () => {
     const t = runTowards([0, 0], [30, 30], L);
     expect(t.count).toBe(12);
-    close(t.end, [42.55 * Math.SQRT1_2, 42.55 * Math.SQRT1_2]);
-    expect(t.rest).toBeCloseTo(Math.hypot(30, 30) - 42.55, 9);
+    close(t.end, [42 * Math.SQRT1_2, 42 * Math.SQRT1_2]);
+    expect(t.rest).toBeCloseTo(Math.hypot(30, 30) - 42, 9);
   });
 
   it('snaps the direction to 15° steps with Shift', () => {
     const t = runTowards([0, 0], [10, 1], L, 15 * DEG);
     expect(t.direction).toBe(0);
     expect(t.count).toBe(3);
-    close(t.end, [10.6, 0]);
+    close(t.end, [10.5, 0]);
   });
 
-  it('lists elements with 5 cm play and the feet in the middle of each joint', () => {
+  it('lists elements end to end and a foot at each joint', () => {
     const r = run('a', [0, 0], 90, 2);
     const seg = elementSegments(r, L);
-    close(seg[1]![0], [0, 3.55]);
-    close(seg[1]![1], [0, 7.05]);
+    close(seg[1]![0], [0, 3.5]);
+    close(seg[1]![1], [0, 7]);
     const feet = footPoints(r, L);
     expect(feet).toHaveLength(3);
-    close(feet[1]!, [0, 3.525]);
-    close(feet[2]!, [0, 7.05]);
+    close(feet[1]!, [0, 3.5]);
+    close(feet[2]!, [0, 7]);
   });
 });
 
@@ -97,7 +97,7 @@ describe('fence material', () => {
     expect(runMaterial(run('a', [0, 0], 0, 1), L)).toEqual({ elements: 1, length: 3.5, feet: 2, clamps: 0, rollers: 0 });
     const m = runMaterial(run('a', [0, 0], 0, 12), L);
     expect(m).toMatchObject({ elements: 12, feet: 13, clamps: 11 });
-    expect(m.length).toBeCloseTo(42.55, 9);
+    expect(m.length).toBeCloseTo(42, 9);
   });
 
   it('shares the foot at a kink and clamps there', () => {
@@ -205,7 +205,7 @@ describe('fence material', () => {
     const m = fenceMaterial(p);
     expect(m.chains.map((c) => c.material.elements)).toEqual([2, 1]);
     expect(m.total).toMatchObject({ elements: 3, feet: 5, clamps: 1 });
-    expect(m.total.length).toBeCloseTo(10.55, 9);
+    expect(m.total.length).toBeCloseTo(10.5, 9);
   });
 });
 
@@ -256,7 +256,7 @@ describe('fence chains', () => {
     const chain = chainOf(p, 'n')!;
     expect(chain.runIds).toEqual(['r2', 'r1', 'n']);
     const r1 = p.fences.find((r) => r.id === 'r1')!;
-    close(r1.start, [7.05, 0]);
+    close(r1.start, [7, 0]);
     close(runEnd(r1, L), [0, 0]);
     expect(fenceMaterial(p).total).toMatchObject({ elements: 6, feet: 7, clamps: 5 });
   });
@@ -344,8 +344,8 @@ describe('fence editing', () => {
     const r = run('a', [0, 0], 0, 2, { rollers: [roller(1, 'end')] });
     const g = dragFreeEnd(r, 'start', [-7, 0], L);
     expect(g.count).toBe(4);
-    close(runEnd(g, L), [7.05, 0]);
-    close(g.start, [-7.1, 0]);
+    close(runEnd(g, L), [7, 0]);
+    close(g.start, [-7, 0]);
     expect(g.rollers).toEqual([roller(3, 'end')]);
   });
 

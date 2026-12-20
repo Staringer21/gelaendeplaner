@@ -13,7 +13,7 @@ Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgel�
 - Benannte Stände optional in einem eigenen Editor mit lokalem Koordinatensystem einrichten (erstes Item: Biertisch)
 - Stromnetz nur mit CEE (16 A, 32 A): Steckdosen mit mehreren Anschlüssen, Verbraucher mit Leistung, Kabel als Baum mit Abzweigen, Lastprüfung
 - Wassernetz analog zum Stromnetz
-- Bauzäune à 3,5 m (Raster 3,55 m mit Spiel am Fuß) mit Live-Zählung, Füßen und beweglichen Zaunelementen mit Rolle
+- Bauzäune à 3,5 m (ineinander gesteckt, Raster exakt 3,50 m) mit Live-Zählung, Füßen und beweglichen Zaunelementen mit Rolle
 - Bühnen wie Stände, mit Pflicht-Stromanschluss
 - Sonderbauten (Eingangsschleuse, Kühlanhänger usw.) aus einem Katalog
 - Auswertungen (Listen, Lasten, Kabellängen, Zaunmaterial), Speichern als Projektdatei, Export als GeoJSON/CSV
@@ -36,7 +36,7 @@ Gebaut wird eine Web-App auf Basis von OpenLayers, mit der sich ein Festivalgel�
 | Kabel | Abzweig über Kabelverteiler *oder* paralleles Kabel bis zum nächsten passenden freien Anschluss; Länge je Kabel exakt auf 0,5 m aufgerundet, ohne Zuschlag und ohne Lagerlängen (Festlegung Etappe 5) |
 | Stromobjekte | Anschlüsse werden frei als Anzahl 32 A / 16 A eingegeben, ohne Vorlagen. Verbraucher stehen frei auf der Karte und lassen sich einem Stand zuordnen; Foodtruck-Verbraucher starten ohne Leistung (Warnung, zählt 0 kW) (Festlegung Etappe 5) |
 | Wasser | Wie Strom, aber ohne Kupplungstypen, ohne Abwasser, ohne Lastprüfung |
-| Bauzaun | Element 3,5 m, zwischen zwei Elementen 5 cm Spiel am Fuß: Raster 3,55 m, das letzte Element eines Abschnitts 3,50 m. „Fuß“ meint den Fuß samt Gewicht (ein Begriff, eine Zahl). Aneinanderliegende Elemente teilen sich einen Fuß; Rolle am freien Ende ersetzt den Fuß; Schellen werden gezählt; kein exaktes Schließen von Lücken. Zäune sind unabhängig von Zelten, ein Zelt oder Stellplatz auf einem Zaun ist ein Fehler (Festlegung vor Etappe 4) |
+| Bauzaun | Element 3,5 m, die Elemente werden ineinander gesteckt: Raster exakt 3,50 m ohne Spiel (bis Etappe 12: 3,55 m mit 5 cm Spiel am Fuß). „Fuß“ meint den Fuß samt Gewicht (ein Begriff, eine Zahl). Aneinanderliegende Elemente teilen sich einen Fuß; Rolle am freien Ende ersetzt den Fuß; Schellen werden gezählt; kein exaktes Schließen von Lücken. Zäune sind unabhängig von Zelten, ein Zelt oder Stellplatz auf einem Zaun ist ein Fehler (Festlegung vor Etappe 4) |
 | Items | Biertisch und Bierzeltgarnitur; Verbraucher (z. B. Kühlschrank) können Items im Stand sein |
 | Koordinaten | EPSG:25832 (ETRS89 / UTM 32N), Einheit Meter |
 | Startansicht | Jedes Projekt speichert seine Startansicht (`settings.homeView`); neue Projekte starten in Stuttgart als Platzhalter |
@@ -249,11 +249,12 @@ interface FenceRun {
   id: string;
   start: Vec2;
   direction: number;                  // radians
-  count: number;                      // number of elements (3.5 m, raster 3.55 m)
+  count: number;                      // number of elements (3.5 m, plugged into each other)
   startJoinsFenceId?: string;         // shares a foot with another run's end
   endJoinsFenceId?: string;
   rollers: { elementIndex: number; side: 'start' | 'end' }[];
   locked?: boolean;                   // position lock, set on all runs of a chain (schema 5)
+  boundary?: boolean;                 // Außenbegrenzung: drawn on permit plans (schema 8)
 }
 ```
 
@@ -435,13 +436,13 @@ P_{max} = \sqrt{3} \cdot 400\,\mathrm{V} \cdot I \quad\Rightarrow\quad 16\,\math
 
 ## Bauzäune
 
-Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie live auf eine ganze Zahl von 3,5-m-Elementen ein. Weil zwei Elemente in einem Fuß nicht dichter zusammenrücken können, liegen sie im Raster von 3,55 m (5 cm Spiel); das letzte Element eines Abschnitts zählt 3,50 m. Ein Abschnitt mit n Elementen ist also `(n − 1) · 3,55 + 3,50` m lang. An Knicken steckt das Spiel im gemeinsamen Fuß. Füße (mit Gewicht, in der App nur „Fuß“) werden nicht gezeichnet, aber mitgezählt. Bewegliche Elemente bekommen eine sichtbare Rolle an einem Ende.
+Das Zaunwerkzeug zieht vom Startpunkt eine gerade Linie zur Maus und rastet sie live auf eine ganze Zahl von 3,5-m-Elementen ein. Die Elemente werden ineinander gesteckt und sind exakt 3,50 m lang; ein Abschnitt mit n Elementen ist also `n · 3,50` m lang (Festlegung nach Etappe 12; vorher Raster 3,55 m mit 5 cm Spiel am Fuß). Das Spiel steckt als Konstante `FENCE_JOINT_PLAY = 0` in `config.ts`. Füße (mit Gewicht, in der App nur „Fuß“) werden nicht gezeichnet, aber mitgezählt. Bewegliche Elemente bekommen eine sichtbare Rolle an einem Ende.
 
 **Zeichnen**
 
 1. Klick setzt den Startpunkt. Liegt er im Fangradius eines freien Zaunendes, wird dort angeschlossen (gemeinsamer Fuß) und der Zaunzug fortgesetzt. Zäune verbinden sich nur an ihren Enden, nie mitten auf einem Abschnitt (keine T-Stöße).
-2. Beim Bewegen der Maus berechnet das Werkzeug Richtung und Abstand und rundet auf ganze Elemente: `count = max(1, round((abstand + 0,05) / 3,55))`. Der Endpunkt liegt exakt bei `start + ((count − 1) · 3,55 + 3,50) m` in Mausrichtung.
-3. Live-Anzeige: die Elemente als Einzelsegmente, daneben „12 Elemente · 42,55 m · Maus +0,6 m“. Sobald die Maus näher an 13 als an 12 liegt, springt die Vorschau um ein Element weiter.
+2. Beim Bewegen der Maus berechnet das Werkzeug Richtung und Abstand und rundet auf ganze Elemente: `count = max(1, round(abstand / 3,50))`. Der Endpunkt liegt exakt bei `start + count · 3,50 m` in Mausrichtung.
+3. Live-Anzeige: die Elemente als Einzelsegmente, daneben „12 Elemente · 42 m · Maus +0,6 m“. Sobald die Maus näher an 13 als an 12 liegt, springt die Vorschau um ein Element weiter.
 4. Klick bestätigt den Abschnitt; der nächste Abschnitt beginnt am Endpunkt (Knick mit gemeinsamem Fuß). `Shift` rastet die Richtung auf 15°-Schritte. `Enter` oder Doppelklick beendet, `Esc` verwirft den laufenden Abschnitt.
 5. Ein Klick auf den eigenen Startpunkt schließt den Zaun zu einem Ring; ein Klick auf das freie Ende eines anderen Zauns verbindet beide zu einem Zaunzug. Die Verbindung gilt logisch (gemeinsamer Fuß), auch wenn ganze Elemente die Lücke nicht exakt schließen; die Restlücke wird rot mit Maß angezeigt und als Hinweis gelistet.
 6. Ein Zaunzug läuft intern immer vom Anfang zum Ende. Wird er an seinem Anfang fortgesetzt, dreht die App seine Richtung um; Rollen bleiben an ihren Elementen.
@@ -544,7 +545,7 @@ Gestaltung nach `docs/DESIGN.md` (Designsystem „Nachtschicht“, Festlegung na
 | Items | ≤ 0,05 m/px (einstellbar) | Rechteck mit Symbol, ohne Beschriftung |
 | Kabel / Schläuche | immer | Strom orange, Wasser blau, Strichstärke nach Typ (32 A dicker); Wasser-Beschriftungen über dem Punkt, Strom darunter |
 | Kabellängen-Beschriftung | ≤ 0,2 m/px (einstellbar) | Länge am Kabelstück |
-| Zaun | immer | Linie je Element (mit 5 cm Spiel am Fuß), Rolle als Kreis |
+| Zaun | immer | Linie je Element, Rolle als Kreis |
 | Zaun-Querstreben (Fußmarken) | ≤ 0,1 m/px (einstellbar) | kurzer Strich quer zum Zaun an jedem Elementstoß |
 
 **Prüfregeln**
@@ -620,7 +621,7 @@ Grundlage ist `docs/Genehmigungsplan.md` (Leitfaden Stuttgart, VStättVO). Festl
 - **Blattaufbau:** Kartenfeld mit Nordpfeil und Maßstabsbalken; daneben (quer) bzw. darunter (hoch) Legende und Aufbautenliste; unten rechts das Planetikett nach Abschnitt 5 des Leitfadens mit Verwendungszweck, Änderungsindex, Genehmigungsfeld und Quellvermerk. Was nicht aufs Blatt passt, geht als „Anlage: Aufbautenliste“ auf A4-Seiten.
 - **Planetikett** (`permit.info`) gilt für alle Blätter: Veranstaltung, Datum, Ort, Adresse, Flurstück, Planersteller, beantragte Besucher (von Hand), weitere Mitwirkende (siehe Etappe 12), Zaunhöhe für die Legende (Standard 2,00 m).
 - **Nummerierung:** Jede Bühne, jeder Stand und jede Fläche außerhalb eines Stands bekommt eine Nummer: erst Bühnen, dann Stände, einzelne Zelte, Stellplätze, Sonderbauten; innerhalb der Gruppe in Leserichtung auf dem Plan. Die Aufbautenliste zeigt Nr., Bezeichnung, Art, Außenmaße, Fläche, Betreiber und Strombedarf. Bühnen tragen im Plan Namen und Außenmaße.
-- **Darstellung im Druck:** Bauzaun rot gestrichelt (bewegliche Elemente gepunktet), Bühnen orange, Stände weiß, Stellplätze grau, Sonderbauten blaugrau, Strom und Wasser dünn gestrichelt mit Symbolen für Einspeisung und Verteiler. Möblierung nur im Belegungsplan bis 1:250. Beschriftungen im Plan 10 pt (≈ 2,5 mm Großbuchstaben) mit weißem Rand. Die Legende zeigt nur, was im Plan vorkommt.
+- **Darstellung im Druck:** Bauzaun rot gestrichelt (bewegliche Elemente gepunktet), Bühnen orange, Stände weiß, Stellplätze grau, Sonderbauten blaugrau. Strom und Wasser erscheinen seit der Anpassung nach Etappe 12 nicht mehr (siehe unten). Möblierung nur im Belegungsplan bis 1:250. Beschriftungen im Plan 10 pt (≈ 2,5 mm Großbuchstaben) mit weißem Rand. Die Legende zeigt nur, was im Plan vorkommt.
 - Lädt das Kataster nicht (z. B. offline), entsteht der Plan ohne Plangrundlage, und die App sagt das.
 
 Festlegungen Etappe 12 (Sicherheitsobjekte):
@@ -630,6 +631,16 @@ Festlegungen Etappe 12 (Sicherheitsobjekte):
 - **Breitennachweis automatisch nach Kapazität** (VStättVO, im Freien): 1,20 m je 600 Personen, mindestens 1,20 m, gezählt in vollen Schritten von 0,60 m (300 Personen je Schritt); mindestens 2 Ausgänge. Alle Personen (Besucher + Mitwirkende) werden im Verhältnis der Kapazität auf die Ausgänge verteilt (größter Rest). Tabelle im Reiter „Sicherheit“ und auf dem Belegungsplan.
 - **Prüfregeln:** Rettungsweg oder Ausgang schmaler als 1,20 m (Fehler), Fläche im Rettungsweg (Fehler), Rettungsweg durch einen Zaun ohne Ausgang (Fehler), Fläche in einer Freihaltefläche (Warnung), weniger als 2 Ausgänge sobald Ausgänge, Rettungswege oder Besucher eingetragen sind (Warnung), Ausgänge zu schmal für alle Personen (Fehler), Kabel oder Schlauch quer über einen Rettungsweg ohne Kabelbrücke im Umkreis von 3 m (Warnung), Feuerstelle oder Gas ohne Feuerlöscher im Umkreis von 10 m (Warnung).
 - **Bedienung:** eigener Reiter „Sicherheit“ mit den Werkzeugen, Personenzahlen und dem Breitennachweis; Flächen und Rettungswege Punkt für Punkt (Doppelklick oder Enter beendet), Zeichen, Ausgänge und Beschriftungen per Klick. Mit der Auswahl verschieben, R dreht (Ausgänge, Beschriftungen), Ecken ziehen oder auf Kanten einfügen, Entf, Strg+D, Rückgängig. Eigene Ebene „Sicherheit“ im Ebenenwähler.
+
+Anpassung Genehmigungspläne nach Etappe 12 (Schema 8; ersetzt die Punkte oben, wo sie sich widersprechen):
+
+- **Strom und Wasser** sind auf den Planblättern komplett ausgeblendet: keine Leitungen, keine Symbole, keine Legende; die Aufbautenliste hat statt „kW“ die Spalte „Ausstattung“ (WC-Items, angehängte Feuerlöscher).
+- **WC-Bereich:** neue Flächenart `wc` (Katalogeintrag „WC-Bereich“ 6 × 4 m, im Reiter „Sonderbauten“). Er wird wie ein Stand benannt und im Stand-Editor mit WC-Items bestückt (WC-Kabine, Barrierefreies WC, Urinal, Handwaschbecken). Im Plan eigene Farbe und Nummerngruppe (nach den Ständen).
+- **Notausgänge ersetzen Rettungswege:** Es gibt nur noch das Objekt „Notausgang“ in zwei Formen. (a) Mit Korridor: Linie mit lichter Breite als grünes Band, am Startpunkt das Notausgang-Zeichen, am Ende der Fluchtpfeil; seine Richtung ist in 45°-Schritten einstellbar (Standard: Richtung des letzten Abschnitts). (b) Im Zaun: Ein Klick mit dem Notausgang-Werkzeug auf ein Zaunelement macht es zum Notausgang ohne Korridor; ein Klick auf das Nachbar-Element verbreitert ihn auf höchstens 2 Elemente. Lichte Breite = Elementlänge × Anzahl; der Pfeil zeigt nach außen (umdrehbar). Zaun-Notausgänge hängen am Element und folgen dem Zaun beim Bearbeiten. Ein Korridor durch einen Zaun braucht dort einen Zaun-Notausgang; zusammen zählen sie im Breitennachweis als ein Ausgang (kleinere Breite).
+- **Migration 7 → 8:** Rettungswege werden Korridor-Notausgänge; Ausgänge auf einem Zaun werden Zaun-Notausgänge (2 Elemente, wenn sie breiter als eines waren), freie Ausgänge Korridore von 3 m in ihrer Fluchtrichtung. Tore entfallen als eigene Art.
+- **Außenbegrenzung:** Zaunabschnitte lassen sich als Außenbegrenzung markieren (Zaunzug oder einzelnes Element). Nur markierte Zäune erscheinen im Genehmigungsplan; bestehende Zäune sind nach der Migration nicht markiert.
+- **Begrenzung ohne Zaun:** im Reiter „Zäune“ als freie Linie (ohne Raster, ohne Material) für den Umriss im Genehmigungsplan, gestrichelt in Zaunrot.
+- **Feuerlöscher** (ABC, Fettbrand) rasten an Stände, Bühnen, Stellplätze (Foodtrucks) und WC-Bereiche an und bewegen sich mit ihnen. Sie stehen in der Standliste (Spalte „Feuerlöscher“), in der neuen Auswertung „Feuerlöscher“ und in der Aufbautenliste. Ein angehängter Feuerlöscher zählt für die Prüfregel „Feuerstelle ohne Feuerlöscher“.
 
 ## Benutzer, Rechte und Bearbeitungssperre
 
@@ -749,6 +760,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
 12. **Genehmigungspläne: Sicherheitsobjekte** (nach Version 1.0)
     - Besucherflächen, Rettungswege mit lichter Breite und Breitennachweis, Notausgänge und Tore mit Fluchtrichtung, Sicherheitszeichen (ISO 7010), Feuerlöscher, Feuerstellen und Gas, Sanitätsstation, Ordnungsdienst, Einlass, Sammelplatz, Feuerwehr-Freihalteflächen, Hydranten, Bemaßungen, Beschriftungen (Straßennamen, Hausnummern, Hauseingänge)
     - Festgelegt: keine Besucherberechnung aus Flächen (Besucher von Hand), Rettungswege als grünes Band mit Breite, Breitennachweis automatisch nach Kapazität, Mitwirkende je Stand/Bühne/Fläche plus Zuschlag (siehe „Genehmigungspläne“)
+    - Anpassung danach (Schema 8): Strom/Wasser aus den Plänen, WC-Bereich, Notausgänge mit Korridor oder im Zaun (max. 2 Elemente), Außenbegrenzung, Begrenzung ohne Zaun, Zaunraster exakt 3,50 m, Feuerlöscher an Ständen
 
 **Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
 
@@ -819,3 +831,10 @@ Die mit (E1) bis (E8) markierten Fragen müssen spätestens vor der jeweiligen E
 - [ ] Rolle an einem Stoß: Stimmt die Annahme, dass dort der Nachbar seinen Fuß behält und nur die Schelle entfällt? (E3) -> Ja, wenn jedoch der Nachbar auch eine Rolle bekommt verliert dieser auch den Fuß
 - [ ] Soll es mehrere Projekte geben (z. B. pro Jahr oder pro Veranstaltung), und dürfen Bearbeiter selbst neue Projekte anlegen? (E4) -> pro Veranstaltung
 - [ ] Hat das iPad für den Aufbautag Mobilfunk/GPS? (E10) -> Ja
+
+**Anpassung Genehmigungspläne (nach Etappe 12)**
+
+- [ ] WC-Bereich: eigene Fläche mit WC-Items oder nur ein Zeichen? -> Rechteckfläche + WC-Items
+- [ ] Pfeil am Ende eines Notausgangs: frei drehbar oder in Stufen? -> Winkel sollen einstellbar sein in 45 grad Schritten
+- [ ] Welche Zäune kommen in den Genehmigungsplan? -> Immer nur markierte (Außenbegrenzung)
+- [ ] Strom und Wasser im Plan: nur ausblenden oder samt kW-Spalte raus? -> Komplett raus

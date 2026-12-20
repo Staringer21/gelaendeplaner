@@ -31,7 +31,7 @@ describe('validateProject', () => {
     const p = projectWith([]);
     p.fences = [
       { id: 'a', start: [0, 0], direction: 0, count: 3, rollers: [], startJoinsFenceId: 'b', endJoinsFenceId: 'b' },
-      { id: 'b', start: [10.6, 0], direction: Math.PI * 0.9, count: 3, rollers: [], startJoinsFenceId: 'a', endJoinsFenceId: 'a' },
+      { id: 'b', start: [10.5, 0], direction: Math.PI * 0.9, count: 3, rollers: [], startJoinsFenceId: 'a', endJoinsFenceId: 'a' },
     ];
     const issues = validateProject(p);
     expect(issues.map((i) => [i.code, i.level])).toEqual([['fence-gap', 'info']]);

@@ -13,10 +13,10 @@ export const TOLERANCES = {
 } as const;
 
 /**
- * Play between two fence elements at a shared foot (metres). An element is 3.50 m long and takes
- * 3.55 m of the raster; the last element of a run takes its bare 3.50 m (stage 4 decision).
+ * Play between two fence elements at a shared foot (metres). Elements are plugged into each other,
+ * so a run of n elements is exactly n · 3.50 m long (changed from 0.05 m after stage 12).
  */
-export const FENCE_JOINT_PLAY = 0.05;
+export const FENCE_JOINT_PLAY = 0;
 
 /** Power network (stage 5). */
 export const NETWORK = {
@@ -76,14 +76,17 @@ export const SAFETY = {
   personsPerStep: 300,
   /** Every area with visitors needs at least this many exits. */
   minExits: 2,
-  /** Default width of a new escape route and a new exit (metres). */
+  /** Default width of a new exit corridor (metres). */
   defaultRouteWidth: 3,
-  defaultExitWidth: 2.4,
+  /** The arrow at the end of an exit corridor turns in steps of 45°. */
+  arrowStepDeg: 45,
+  /** Length of the corridor an old point exit becomes when migrated to schema 8 (metres). */
+  migratedCorridor: 3,
   /** A fireplace or gas bottles need an extinguisher this close (metres). */
   extinguisherRadius: 10,
   /** A cable bridge this close to where a cable crosses an escape route covers the crossing (metres). */
   cableBridgeRadius: 3,
-  /** An exit this close to where a route crosses a fence opens the fence there (metres, plus half the exit width). */
+  /** A fence exit counts for a corridor crossing the fence up to this far beyond its opening (metres). */
   exitOnFence: 0.5,
   /** Hit radius of point symbols in screen pixels. */
   hitPx: 12,

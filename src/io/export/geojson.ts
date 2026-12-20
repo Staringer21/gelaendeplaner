@@ -164,6 +164,7 @@ export function exportLayers(project: Project): Record<ExportLayer, FeatureColle
             element: e + 1,
             beweglich: run.rollers.some((x) => x.elementIndex === e) ? 1 : 0,
             gesperrt: run.locked ? 1 : 0,
+            aussenbegrenzung: run.boundary ? 1 : 0,
           },
         ),
       ),

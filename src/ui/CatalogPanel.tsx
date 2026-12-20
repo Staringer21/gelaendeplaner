@@ -27,6 +27,7 @@ const GROUP_TITLE: Record<Kind, string> = {
   pitch: 'Stellplätze',
   stage: 'Bühnenflächen',
   special: 'Sonderbauten',
+  wc: 'WC-Bereiche',
 };
 
 const GROUP_HINT: Partial<Record<Kind, string>> = {

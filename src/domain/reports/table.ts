@@ -35,7 +35,7 @@ export interface ReportTable {
   empty: string;
 }
 
-export type ReportId = 'stands' | 'tents' | 'items' | 'power' | 'cables' | 'water' | 'fences' | 'specials';
+export type ReportId = 'stands' | 'tents' | 'items' | 'power' | 'cables' | 'water' | 'fences' | 'extinguishers' | 'specials';
 
 export interface Report {
   id: ReportId;

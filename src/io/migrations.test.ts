@@ -129,3 +129,34 @@ describe('migration 6 → 7', () => {
     expect(doc).toEqual({ schemaVersion: 7, name: 'Fest', permit, safety: [] });
   });
 });
+
+describe('migration 7 → 8', () => {
+  const settings = { fenceElementLength: 3.5, homeView: { center: [0, 0], resolution: 1 } };
+  const fences = [{ id: 'f', start: [0, 0], direction: 0, count: 6, rollers: [] }];
+
+  it('turns escape routes into exits with a corridor', () => {
+    const route = { id: 'r', type: 'route', name: 'Weg Nord', points: [[0, 5], [0, 20]], width: 3 };
+    const doc = MIGRATIONS[7]!({ schemaVersion: 7, settings, fences, safety: [route] });
+    expect(doc.schemaVersion).toBe(8);
+    expect(doc.safety).toEqual([{ id: 'r', type: 'exit', form: 'corridor', name: 'Weg Nord', points: [[0, 5], [0, 20]], width: 3, arrow: Math.PI / 2 }]);
+  });
+
+  it('opens the fence under a point exit, two elements if it was wider than one', () => {
+    const exits = [
+      { id: 'a', type: 'exit', kind: 'notausgang', name: 'Notausgang 1', position: [5, 0.3], direction: -Math.PI / 2, width: 2.4 },
+      { id: 'b', type: 'exit', kind: 'tor', name: 'Tor 1', position: [17.5, 0], direction: Math.PI / 2, width: 5 },
+    ];
+    const doc = MIGRATIONS[7]!({ schemaVersion: 7, settings, fences, safety: exits });
+    expect(doc.safety).toEqual([
+      { id: 'a', type: 'exit', form: 'fence', name: 'Notausgang 1', runId: 'f', elementIndex: 1, count: 1, side: -1 },
+      { id: 'b', type: 'exit', form: 'fence', name: 'Tor 1', runId: 'f', elementIndex: 4, count: 2, side: 1 },
+    ]);
+  });
+
+  it('gives a point exit away from fences a short corridor in its escape direction', () => {
+    const exit = { id: 'e', type: 'exit', kind: 'notausgang', name: '', position: [50, 50], direction: 0, width: 2.4 };
+    const symbol = { id: 's', type: 'symbol', kind: 'firstAid', position: [1, 1], note: '' };
+    const doc = MIGRATIONS[7]!({ schemaVersion: 7, settings, fences, safety: [exit, symbol] });
+    expect(doc.safety).toEqual([{ id: 'e', type: 'exit', form: 'corridor', name: '', points: [[50, 50], [53, 50]], width: 2.4, arrow: 0 }, symbol]);
+  });
+});

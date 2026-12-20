@@ -1,5 +1,5 @@
 import { nextStandColor } from './colors';
-import { isStandKind, STAGE_COLOR } from '../catalog/footprints';
+import { fixedStandColor, isStandKind, standKindOf } from '../catalog/footprints';
 import { TOLERANCES } from '../config';
 import { polygonDistance } from '../geometry/polygons';
 import { angleDiffMod90, isRightAngled } from '../geometry/vec';
@@ -89,7 +89,7 @@ export interface JoinPlan {
   standIds: string[];
   /** Named stands among them; with two or more the user chooses the name. */
   named: { id: string; name: string }[];
-  /** Tents form a stand, stage areas a stage. */
+  /** Tents form a stand, stage areas a stage, WC areas a WC-Bereich. */
   kind: Stand['kind'];
 }
 
@@ -106,7 +106,7 @@ export function checkJoin(project: Project, selectedIds: string[]): JoinCheck {
   if (selected.length === 0) return { ok: false, problem: 'empty' };
   if (selected.some((f) => !isStandKind(f.kind))) return { ok: false, problem: 'not-tent' };
   if (selected.some((f) => f.kind !== selected[0]!.kind)) return { ok: false, problem: 'mixed' };
-  const kind: Stand['kind'] = selected[0]!.kind === 'stage' ? 'stage' : 'stand';
+  const kind = standKindOf(selected[0]!.kind as 'tent' | 'stage' | 'wc');
 
   const stands = byId(project.stands);
   const standIds = [...new Set(selected.map((f) => f.standId).filter((id): id is string => !!id && stands.has(id)))];
@@ -149,7 +149,7 @@ export function applyJoin(project: Project, plan: JoinPlan, newStandId: string, 
   let stand = survivor;
   if (!stand) {
     // Reference is chosen below, once the members are known.
-    const color = plan.kind === 'stage' ? STAGE_COLOR : nextStandColor(project.stands);
+    const color = fixedStandColor(plan.kind) ?? nextStandColor(project.stands);
     stand = { id: newStandId, kind: plan.kind, footprintIds: [], referenceFootprintId: '', color };
     project.stands.push(stand);
   }
@@ -205,7 +205,7 @@ export function applyDetach(project: Project, footprintIds: string[], newStandId
         kind: stand.kind,
         footprintIds: part,
         referenceFootprintId: largest(partShapes)!.id,
-        color: stand.kind === 'stage' ? stand.color : nextStandColor(project.stands),
+        color: fixedStandColor(stand.kind) ? stand.color : nextStandColor(project.stands),
       });
       for (const f of project.footprints) if (part.includes(f.id)) f.standId = id;
       created.push(id);
@@ -260,7 +260,7 @@ export function suggestAttach(project: Project, footprintId: string): AttachSugg
     if (!standId || n.id === fp.id) continue;
     if (polygonDistance(shapePolygon(shape), shapePolygon(n)) > TOLERANCES.touchDistance) continue;
     const stand = project.stands.find((s) => s.id === standId);
-    if (!stand || (stand.kind === 'stage') !== (fp.kind === 'stage')) continue;
+    if (!stand || stand.kind !== standKindOf(fp.kind)) continue;
     const ref = index.byId.get(stand.referenceFootprintId) ?? n;
     const delta = angleDiffMod90(ref.placement.rotation, shape.placement.rotation);
     return { standId, rotationDelta: Math.abs(delta) <= RIGHT_ANGLE_EPS ? 0 : delta };

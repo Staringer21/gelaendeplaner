@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { entryOf, footprintSize, hasIndividualSize, isStandKind, SIZE_LIMITS } from '../domain/catalog/footprints';
+import { entryOf, footprintSize, hasIndividualSize, isFittable, isStandKind, SIZE_LIMITS, standKindOf } from '../domain/catalog/footprints';
 import { isOwnerFootprint } from '../domain/network/editing';
 import { chainOf, chainRuns, fenceGaps, type FenceChain } from '../domain/fences/chains';
 import { runLength } from '../domain/fences/geometry';
 import { chainMaterial } from '../domain/fences/material';
+import { fenceExitAt, outwardSide } from '../domain/safety/exits';
 import { projectShapeIndex, type Shape } from '../domain/footprints/shapes';
 import { degToRad, normalizeAngle, radToDeg } from '../domain/geometry/vec';
 import { STAND_PALETTE } from '../domain/stands/colors';
@@ -16,7 +17,9 @@ import {
   detachFromStand,
   dissolveStand,
   joinStand,
+  openFenceExit,
   renameStand,
+  setFenceBoundary,
   setFenceLocked,
   setFenceRoller,
   setStandColor,
@@ -39,10 +42,63 @@ import { formatDecimal, formatFixed, footprintName, hasFootprintLabel, KIND_LABE
 
 const JOIN_PROBLEM_TEXT: Record<JoinProblem, string> = {
   empty: 'Nichts ausgewählt.',
-  'not-tent': 'Nur Zelte (zu einem Stand) oder Bühnenflächen (zu einer Bühne) lassen sich verbinden, keine Stellplätze oder Sonderbauten.',
-  mixed: 'Zelte und Bühnenflächen lassen sich nicht miteinander verbinden.',
+  'not-tent':
+    'Nur Zelte (zu einem Stand), Bühnenflächen (zu einer Bühne) oder WC-Bereiche lassen sich verbinden, keine Stellplätze oder Sonderbauten.',
+  mixed: 'Zelte, Bühnenflächen und WC-Bereiche lassen sich nicht miteinander verbinden.',
   'not-right-angled': 'Die Flächen stehen nicht rechtwinklig zueinander.',
   'not-connected': 'Die Flächen berühren sich nicht zu einem zusammenhängenden Verbund.',
+};
+
+/** Texts that depend on the kind of stand: stand (tents), stage, WC area. */
+const STAND_TEXT: Record<
+  Stand['kind'],
+  { one: string; part: string; parts: string; unnamed: string; nameLabel: string; newName: string; placeholder: string; create: string; detach: string; dissolve: string; join: string; merge: string; fit: string }
+> = {
+  stand: {
+    one: 'Stand',
+    part: 'Zelt',
+    parts: 'Zelte',
+    unnamed: 'Stand ohne Namen',
+    nameLabel: 'Standname',
+    newName: 'Name des neuen Stands',
+    placeholder: 'Standname (Pflicht)',
+    create: 'Als Stand anlegen',
+    detach: 'Aus Stand lösen',
+    dissolve: 'Stand auflösen',
+    join: 'Zu Stand verbinden',
+    merge: 'Stände zusammenführen',
+    fit: 'Stand einrichten',
+  },
+  stage: {
+    one: 'Bühne',
+    part: 'Fläche',
+    parts: 'Flächen',
+    unnamed: 'Bühne ohne Namen',
+    nameLabel: 'Bühnenname',
+    newName: 'Name der neuen Bühne',
+    placeholder: 'Bühnenname (Pflicht)',
+    create: 'Als Bühne anlegen',
+    detach: 'Aus Bühne lösen',
+    dissolve: 'Bühne auflösen',
+    join: 'Zu Bühne verbinden',
+    merge: 'Bühnen zusammenführen',
+    fit: '',
+  },
+  wc: {
+    one: 'WC-Bereich',
+    part: 'Fläche',
+    parts: 'Flächen',
+    unnamed: 'WC-Bereich ohne Namen',
+    nameLabel: 'Name des WC-Bereichs',
+    newName: 'Name des neuen WC-Bereichs',
+    placeholder: 'Name, z. B. WC Nord (Pflicht)',
+    create: 'Als WC-Bereich anlegen',
+    detach: 'Aus WC-Bereich lösen',
+    dissolve: 'WC-Bereich auflösen',
+    join: 'Zu WC-Bereich verbinden',
+    merge: 'WC-Bereiche zusammenführen',
+    fit: 'WC-Bereich einrichten',
+  },
 };
 
 /** Rotation shown to the user: degrees in [0, 360), one decimal. */
@@ -174,7 +230,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
         )}
         {isStandKind(fp.kind) && (
           <>
-            <dt>{fp.kind === 'stage' ? 'Bühne' : 'Stand'}</dt>
+            <dt>{STAND_TEXT[standKindOf(fp.kind)].one}</dt>
             <dd>{stand ? standName(stand) : 'keine'}</dd>
           </>
         )}
@@ -185,13 +241,13 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
       <div className="props-actions">
         {stand && (
           <button type="button" onClick={() => detachFromStand([fp.id])}>
-            {stand.kind === 'stage' ? 'Aus Bühne lösen' : 'Aus Stand lösen'}
+            {STAND_TEXT[stand.kind].detach}
           </button>
         )}
         {!stand && isStandKind(fp.kind) && (
           <StandNameForm
-            stage={fp.kind === 'stage'}
-            label={fp.kind === 'stage' ? 'Als Bühne anlegen' : 'Als Stand anlegen'}
+            kind={standKindOf(fp.kind)}
+            label={STAND_TEXT[standKindOf(fp.kind)].create}
             onSubmit={(name) => {
               const id = joinStand([fp.id], name);
               if (id) useSelection.getState().set([{ type: 'stand', id }]);
@@ -214,28 +270,29 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
     const fp = project.footprints.find((f) => f.id === id);
     if (fp) counts.set(entryOf(project, fp).name, (counts.get(entryOf(project, fp).name) ?? 0) + 1);
   }
-  const stage = stand.kind === 'stage';
+  const text = STAND_TEXT[stand.kind];
+  const fittable = isFittable(stand.kind);
   const n = stand.footprintIds.length;
   const area = standArea(shapes);
   return (
     <>
       <InspectorHead
-        title={stand.name?.trim() || (stage ? 'Bühne ohne Namen' : 'Stand ohne Namen')}
-        type={`${stage ? 'Bühne' : 'Stand'} · ${n} ${stage ? (n === 1 ? 'Fläche' : 'Flächen') : n === 1 ? 'Zelt' : 'Zelte'} · ${formatDecimal(area, 1)} m²`}
+        title={stand.name?.trim() || text.unnamed}
+        type={`${text.one} · ${n} ${n === 1 ? text.part : text.parts} · ${formatDecimal(area, 1)} m²`}
         testId="stand-title"
       />
       <MetricGrid>
         <Metric label="Fläche">{formatDecimal(area, 1)} m²</Metric>
         {reference && <RotationInput shapes={shapes} reference={reference} locked={!!stand.locked} />}
-        <Metric label={stage ? 'Flächen' : 'Zelte'}>{n}</Metric>
-        {!stage && <StandItemsMetric project={project} standId={stand.id} />}
+        <Metric label={text.parts}>{n}</Metric>
+        {fittable && <StandItemsMetric project={project} standId={stand.id} />}
       </MetricGrid>
       <dl className="props">
         <dt>Name</dt>
         <dd>
           <CommitInput
             key={stand.name ?? ''}
-            label={stage ? 'Bühnenname' : 'Standname'}
+            label={text.nameLabel}
             placeholder="Name eingeben"
             value={stand.name ?? ''}
             onCommit={(t) => renameStand(stand.id, t)}
@@ -253,7 +310,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             gesperrt (nicht verschieben/drehen)
           </label>
         </dd>
-        <dt>{stage ? 'Flächen' : 'Zelte'}</dt>
+        <dt>{text.parts}</dt>
         <dd>
           {[...counts].map(([name, n]) => (
             <div key={name}>
@@ -263,20 +320,26 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
         </dd>
         <OwnerNetworkRows project={project} ownerId={stand.id} />
       </dl>
-      <p className="hint">{stage ? 'Doppelklick auf eine Fläche wählt nur diese Fläche.' : 'Doppelklick auf ein Zelt wählt nur dieses Zelt.'}</p>
+      <p className="hint">{`Doppelklick auf ${stand.kind === 'stand' ? 'ein Zelt wählt nur dieses Zelt' : 'eine Fläche wählt nur diese Fläche'}.`}</p>
       <div className="props-actions">
-        {!stage && (
+        {fittable && (
           <button
             type="button"
             disabled={!stand.name?.trim()}
-            title={stand.name?.trim() ? 'Items wie Biertische im Stand setzen' : 'Erst einen Namen vergeben'}
+            title={
+              !stand.name?.trim()
+                ? 'Erst einen Namen vergeben'
+                : stand.kind === 'wc'
+                  ? 'WC-Kabinen, Urinale und Waschbecken setzen'
+                  : 'Items wie Biertische im Stand setzen'
+            }
             onClick={() => openStandEditor(stand.id)}
           >
-            Stand einrichten
+            {text.fit}
           </button>
         )}
         <button type="button" onClick={() => dissolveStand(stand.id)}>
-          {stage ? 'Bühne auflösen' : 'Stand auflösen'}
+          {text.dissolve}
         </button>
         <button type="button" onClick={() => deleteFootprints([...stand.footprintIds])}>
           Löschen
@@ -324,13 +387,13 @@ function StandColorPicker({ stand }: { stand: Stand }) {
 /** Name input that must be filled before a new stand is created. */
 function StandNameForm({
   label,
-  stage,
+  kind,
   disabled,
   title,
   onSubmit,
 }: {
   label: string;
-  stage?: boolean;
+  kind: Stand['kind'];
   disabled?: boolean;
   title?: string;
   onSubmit: (name: string) => void;
@@ -343,8 +406,8 @@ function StandNameForm({
   return (
     <form className="stand-name-form" onSubmit={submit}>
       <input
-        aria-label={stage ? 'Name der neuen Bühne' : 'Name des neuen Stands'}
-        placeholder={stage ? 'Bühnenname (Pflicht)' : 'Standname (Pflicht)'}
+        aria-label={STAND_TEXT[kind].newName}
+        placeholder={STAND_TEXT[kind].placeholder}
         value={name}
         disabled={disabled}
         onChange={(e) => setName(e.target.value)}
@@ -370,8 +433,8 @@ function MultiProps({ project }: { project: Project }) {
   const [keepName, setKeepName] = useState<string | null>(null);
   const chosen = keepName && named.some((n) => n.name === keepName) ? keepName : named[0]?.name;
   const merging = check.ok && check.plan.standIds.length > 1;
-  const stage = check.ok && check.plan.kind === 'stage';
-  const joinLabel = stage ? (merging ? 'Bühnen zusammenführen' : 'Zu Bühne verbinden') : merging ? 'Stände zusammenführen' : 'Zu Stand verbinden';
+  const kind: Stand['kind'] = check.ok ? check.plan.kind : 'stand';
+  const joinLabel = merging ? STAND_TEXT[kind].merge : STAND_TEXT[kind].join;
 
   const join = (name?: string) => {
     const id = joinStand(ids, name);
@@ -407,7 +470,7 @@ function MultiProps({ project }: { project: Project }) {
       <div className="props-actions">
         {ids.length > 0 &&
           (check.ok && named.length === 0 ? (
-            <StandNameForm label={joinLabel} stage={stage} onSubmit={(name) => join(name)} />
+            <StandNameForm label={joinLabel} kind={kind} onSubmit={(name) => join(name)} />
           ) : (
             <button
               type="button"
@@ -433,6 +496,7 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
   const members = new Set(chain.runIds);
   const gaps = fenceGaps(project).filter((g) => members.has(g.nextId));
   const locked = runs.some((r) => r.locked);
+  const boundaries = runs.filter((r) => r.boundary).length;
   return (
     <>
       <InspectorHead title="Zaunzug" type={`${chain.closed ? 'Ring' : 'Offen'} · ${runs.length} ${runs.length === 1 ? 'Abschnitt' : 'Abschnitte'}`} />
@@ -446,6 +510,20 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
           <label className="checkbox">
             <input type="checkbox" checked={locked} onChange={(e) => setFenceLocked(chain.runIds, e.target.checked)} />
             gesperrt (nicht verschieben/drehen/ändern)
+          </label>
+        </dd>
+        <dt>Genehmigungsplan</dt>
+        <dd>
+          <label className="checkbox" title="Nur Außenbegrenzungen erscheinen im Genehmigungsplan">
+            <input
+              type="checkbox"
+              checked={boundaries === runs.length}
+              ref={(el) => {
+                if (el) el.indeterminate = boundaries > 0 && boundaries < runs.length;
+              }}
+              onChange={(e) => setFenceBoundary(chain.runIds, e.target.checked)}
+            />
+            Außenbegrenzung{boundaries > 0 && boundaries < runs.length ? ` (${boundaries} von ${runs.length} Abschnitten)` : ''}
           </label>
         </dd>
         {gaps.length > 0 && (
@@ -483,6 +561,7 @@ function FenceElementProps({ project, target }: { project: Project; target: Extr
   const before = runs.slice(0, runIndex).reduce((n, r) => n + r.count, 0);
   const total = runs.reduce((n, r) => n + r.count, 0);
   const roller = run.rollers.find((r) => r.elementIndex === target.index);
+  const exit = fenceExitAt(project, run.id, target.index);
   const L = project.settings.fenceElementLength;
 
   return (
@@ -499,6 +578,23 @@ function FenceElementProps({ project, target }: { project: Project; target: Extr
         </dd>
         <dt>Beweglich</dt>
         <dd data-testid="fence-element-roller">{roller ? `ja, Rolle am ${SIDE_TEXT[roller.side]}` : 'nein'}</dd>
+        <dt>Notausgang</dt>
+        <dd data-testid="fence-element-exit">
+          {exit ? (
+            <button type="button" className="link" onClick={() => useSelection.getState().set([{ type: 'safety', id: exit.id }])}>
+              {exit.name.trim() || 'Notausgang'}
+            </button>
+          ) : (
+            'nein'
+          )}
+        </dd>
+        <dt>Genehmigungsplan</dt>
+        <dd>
+          <label className="checkbox">
+            <input type="checkbox" checked={!!run.boundary} onChange={(e) => setFenceBoundary([run.id], e.target.checked)} />
+            Abschnitt ist Außenbegrenzung
+          </label>
+        </dd>
       </dl>
       <div className="props-actions">
         {roller ? (
@@ -513,6 +609,18 @@ function FenceElementProps({ project, target }: { project: Project; target: Extr
         ) : (
           <button type="button" onClick={() => setFenceRoller(run.id, target.index, target.side)}>
             Beweglich machen
+          </button>
+        )}
+        {!exit && (
+          <button
+            type="button"
+            title="Das Element öffnet sich im Notfall; ein Nachbar-Element daneben verbreitert den Ausgang auf 2 Elemente"
+            onClick={() => {
+              const id = openFenceExit({ runId: run.id, elementIndex: target.index, side: outwardSide(project, run, target.index) });
+              if (id) useSelection.getState().set([{ type: 'safety', id }]);
+            }}
+          >
+            Als Notausgang
           </button>
         )}
         <button type="button" onClick={() => useSelection.getState().set([{ type: 'fence', id: chain.id }])}>

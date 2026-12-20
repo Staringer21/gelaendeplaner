@@ -141,13 +141,13 @@ export function MapView({ variant = 'plan' }: { variant?: 'plan' | 'field' }) {
           });
         }
         renderItems(layers.overlays.items.getSource()!, project, resolution);
-        renderSafety(layers.overlays.safety.getSource()!, project.safety, {
+        renderSafety(layers.overlays.safety.getSource()!, project, project.safety, {
           selected: new Set(selectedSafetyIds(targets)),
           faded: new Set(preview.movingIds),
           labels: useLayerSettings.getState().overlays.labels,
           resolution,
         });
-        renderPreview(previewLayer.getSource()!, preview, resolution);
+        renderPreview(previewLayer.getSource()!, preview, resolution, project);
         // Plan frames only while the "Pläne" tab is open (and never in the on-site view).
         const plans = usePlans.getState();
         const showSheets = !fieldRef.current && useLibrary.getState().tab === 'plans';

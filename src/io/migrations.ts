@@ -2,6 +2,10 @@ import { SCHEMA_VERSION } from '../domain/project';
 import { foodTruckConsumer } from '../domain/network/editing';
 import { emptyPermit } from '../domain/permit/sheet';
 import { isColor, nextStandColor } from '../domain/stands/colors';
+import { SAFETY } from '../domain/config';
+import { closestOnSegment, elementPitch, runEnd } from '../domain/fences/geometry';
+import { defaultArrow, snapArrow } from '../domain/safety/exits';
+import type { FenceRun, Vec2 } from '../domain/types';
 
 export type RawDocument = Record<string, unknown>;
 
@@ -67,7 +71,52 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   // The former `permit.info.staff` (all Mitwirkende) stays as the "further Mitwirkende" surcharge,
   // so the printed total does not change.
   6: (doc) => ({ ...doc, schemaVersion: 7, safety: [] }),
+  // Schema 8 (permit plan changes): escape routes and exits become one kind of object. A route
+  // becomes an exit with a corridor; a point exit on a fence opens that fence element (two if it
+  // was wider than one element), any other point exit gets a short corridor in its escape direction.
+  // Fences may be marked as Außenbegrenzung, signs attached to footprints, WC areas join the kinds.
+  7: (doc) => {
+    const raw = Array.isArray(doc.safety) ? (doc.safety as RawDocument[]) : [];
+    const fences = Array.isArray(doc.fences) ? (doc.fences as unknown as FenceRun[]) : [];
+    const L = Number((doc.settings as RawDocument | undefined)?.fenceElementLength) || 3.5;
+    const safety = raw.map((o) => {
+      if (o.type === 'route') {
+        const points = (o.points as Vec2[] | undefined) ?? [];
+        return { id: o.id, type: 'exit', form: 'corridor', name: o.name ?? '', points, width: o.width, arrow: defaultArrow(points) };
+      }
+      if (o.type === 'exit' && !('form' in o)) return migrateExit(o, fences, L);
+      return o;
+    });
+    return { ...doc, schemaVersion: 8, safety };
+  },
 };
+
+/** A schema-7 point exit as a fence exit (if it sits on a fence) or as a short corridor. */
+function migrateExit(o: RawDocument, fences: FenceRun[], L: number): RawDocument {
+  const position = o.position as Vec2;
+  const direction = Number(o.direction) || 0;
+  const width = Number(o.width) || SAFETY.minWidth;
+  let best: { run: FenceRun; along: number; dist: number } | null = null;
+  for (const run of fences) {
+    const end = runEnd(run, L);
+    const c = closestOnSegment(position, run.start, end);
+    if (c.dist <= width / 2 + SAFETY.exitOnFence && (!best || c.dist < best.dist)) {
+      best = { run, along: c.t * Math.hypot(end[0] - run.start[0], end[1] - run.start[1]), dist: c.dist };
+    }
+  }
+  if (best) {
+    const { run } = best;
+    const count: 1 | 2 = width > L + 0.01 && run.count > 1 ? 2 : 1;
+    const centre = Math.floor(best.along / elementPitch(L));
+    const elementIndex = Math.min(run.count - count, Math.max(0, count === 2 ? Math.round(best.along / elementPitch(L)) - 1 : centre));
+    const left = run.direction + Math.PI / 2;
+    const side = Math.cos(left) * Math.cos(direction) + Math.sin(left) * Math.sin(direction) >= 0 ? 1 : -1;
+    return { id: o.id, type: 'exit', form: 'fence', name: o.name ?? '', runId: run.id, elementIndex, count, side };
+  }
+  const d: Vec2 = [Math.cos(direction), Math.sin(direction)];
+  const end: Vec2 = [position[0] + d[0] * SAFETY.migratedCorridor, position[1] + d[1] * SAFETY.migratedCorridor];
+  return { id: o.id, type: 'exit', form: 'corridor', name: o.name ?? '', points: [position, end], width, arrow: snapArrow(direction) };
+}
 
 export type MigrationErrorReason = 'missing-version' | 'newer-version' | 'missing-migration';
 

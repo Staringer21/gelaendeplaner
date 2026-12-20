@@ -1,7 +1,9 @@
 import { useMemo, type ReactNode } from 'react';
 import { personCount, widthProof } from '../domain/safety/capacity';
-import { AREA_LABEL, EXIT_LABEL, LABEL_SIZE_TEXT, SYMBOLS, type SymbolDef } from '../domain/safety/catalog';
-import type { ExitKind, PlanLabelSize, SafetyAreaKind } from '../domain/types';
+import { AREA_LABEL, LABEL_SIZE_TEXT, SYMBOLS, type SymbolDef } from '../domain/safety/catalog';
+import { isAttachable } from '../domain/safety/attach';
+import { safetyPoints } from '../domain/safety/geometry';
+import type { PlanLabelSize, SafetyAreaKind } from '../domain/types';
 import { fitPoints } from '../map/mapBridge';
 import { SafetyTool, sameMode, type SafetyMode } from '../map/tools/SafetyTool';
 import { useTools } from '../map/tools/toolStore';
@@ -41,7 +43,7 @@ export function SignBadge({ def }: { def: SymbolDef }) {
   );
 }
 
-function WidthField({ label, field }: { label: string; field: 'routeWidth' | 'exitWidth' }) {
+function WidthField({ label, field }: { label: string; field: 'routeWidth' }) {
   const value = useSafetyDraft((s) => s[field]);
   return (
     <label>
@@ -116,7 +118,8 @@ function WidthProofTable() {
     const o = project.safety.find((x) => x.id === id);
     if (!o || o.type !== 'exit') return;
     useSelection.getState().set([{ type: 'safety', id }]);
-    fitPoints([o.position]);
+    const points = safetyPoints(project, o);
+    if (points.length) fitPoints(points);
   };
   return (
     <section className="safety-proof" aria-label="Breitennachweis">
@@ -140,6 +143,7 @@ function WidthProofTable() {
                   <button type="button" className="link" onClick={() => pick(r.id)}>
                     {r.name}
                   </button>
+                  {r.through.length > 0 && <span className="muted"> · durch Zaun</span>}
                 </td>
                 <td className="num" title={`anrechenbar ${formatFixed(r.countable, 2)} m`}>
                   {formatFixed(r.width, 2)} m
@@ -168,7 +172,10 @@ function WidthProofTable() {
                 : 'Ein Ausgang ist schmaler als 1,20 m.'}
         </p>
       )}
-      <p className="hint">Im Freien: 1,20 m je 600 Personen, mindestens 1,20 m, gezählt in Schritten von 0,60 m. Die Personen werden im Verhältnis der Kapazität auf die Ausgänge verteilt.</p>
+      <p className="hint">
+        Im Freien: 1,20 m je 600 Personen, mindestens 1,20 m, gezählt in Schritten von 0,60 m. Die Personen werden im Verhältnis der Kapazität auf die
+        Ausgänge verteilt. Führt ein Korridor durch einen Notausgang im Zaun, zählen beide als ein Ausgang mit der schmaleren Breite.
+      </p>
     </section>
   );
 }
@@ -201,27 +208,21 @@ function LabelForm() {
   );
 }
 
-/** "Sicherheit" tab: escape routes, exits, areas, signs, labels and the width proof. */
+/** "Sicherheit" tab: exits, areas, signs, labels and the width proof. */
 export function SafetyPanel() {
   return (
     <div className="catalog safety-panel">
-      <p className="hint">Rettungswege, Ausgänge, Flächen und Sicherheitszeichen erscheinen auf allen Genehmigungsplänen.</p>
+      <p className="hint">Notausgänge, Flächen und Sicherheitszeichen erscheinen auf allen Genehmigungsplänen.</p>
       <People />
 
       <fieldset className="power-form">
-        <legend>Rettungsweg</legend>
-        <WidthField label="Rettungsweg: Breite in Metern" field="routeWidth" />
-        <ToolButton mode={{ type: 'route' }}>Rettungsweg zeichnen</ToolButton>
-      </fieldset>
-
-      <fieldset className="power-form">
-        <legend>Ausgänge</legend>
-        <WidthField label="Ausgang: lichte Breite in Metern" field="exitWidth" />
-        {(Object.keys(EXIT_LABEL) as ExitKind[]).map((kind) => (
-          <ToolButton key={kind} mode={{ type: 'exit', kind }}>
-            {`${EXIT_LABEL[kind]} setzen`}
-          </ToolButton>
-        ))}
+        <legend>Notausgänge</legend>
+        <WidthField label="Korridor: Breite in Metern" field="routeWidth" />
+        <ToolButton mode={{ type: 'exit' }}>Notausgang</ToolButton>
+        <p className="hint">
+          Klick auf einen Zaun: das Element wird zum Notausgang (ein Klick auf das Nachbar-Element verbreitert ihn auf 2 Elemente). Sonst zeichnest du
+          einen Korridor: das Notausgang-Zeichen steht am Start, der Pfeil am Ende.
+        </p>
       </fieldset>
 
       <fieldset className="power-form">
@@ -237,7 +238,12 @@ export function SafetyPanel() {
         <h3 className="section-title">Zeichen</h3>
         <div className="safety-signs__grid">
           {SYMBOLS.map((def) => (
-            <ToolButton key={def.kind} mode={{ type: 'symbol', kind: def.kind }} className="safety-sign" title={def.label}>
+            <ToolButton
+              key={def.kind}
+              mode={{ type: 'symbol', kind: def.kind }}
+              className="safety-sign"
+              title={isAttachable(def.kind) ? `${def.label}: rastet an Stand, Bühne, Stellplatz oder WC-Bereich ein` : def.label}
+            >
               <SignBadge def={def} />
               <span className="catalog-name">{def.label}</span>
             </ToolButton>

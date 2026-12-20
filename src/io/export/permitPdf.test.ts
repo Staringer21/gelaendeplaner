@@ -44,18 +44,20 @@ describe('permit plan PDF', () => {
     const [cx, cy] = project.footprints[0]!.placement.center;
     project.permit.info.visitors = 800;
     project.safety = [
-      { id: 'r', type: 'route', name: 'Rettungsweg Nord', points: [[cx - 20, cy + 15], [cx + 20, cy + 15]], width: 3 },
-      { id: 'e1', type: 'exit', kind: 'notausgang', name: 'Notausgang 1', position: [cx + 22, cy + 15], direction: 0, width: 2.4 },
-      { id: 'e2', type: 'exit', kind: 'tor', name: 'Tor 1', position: [cx - 22, cy + 15], direction: Math.PI, width: 1.2 },
+      { id: 'r', type: 'exit', form: 'corridor', name: 'Notausgang Nord', points: [[cx - 20, cy + 15], [cx + 20, cy + 15]], width: 3, arrow: 0 },
+      { id: 'e1', type: 'exit', form: 'fence', name: 'Notausgang 1', runId: 'f', elementIndex: 1, count: 2, side: -1 },
+      { id: 'b', type: 'boundary', points: [[cx - 30, cy - 30], [cx + 30, cy - 30]] },
       { id: 'a', type: 'area', kind: 'freihalte', name: 'Feuerwehrzufahrt', points: [[cx - 10, cy - 20], [cx + 10, cy - 20], [cx + 10, cy - 15], [cx - 10, cy - 15]] },
       { id: 's', type: 'symbol', kind: 'extinguisherAbc', position: [cx, cy + 10], note: '6 kg' },
       { id: 'd', type: 'dimension', from: [cx - 20, cy + 18], to: [cx + 20, cy + 18] },
       { id: 'l', type: 'label', position: [cx, cy + 25], text: 'Hauptstraße', size: 'street', rotation: 0 },
     ];
+    project.fences = [{ id: 'f', start: [cx - 30, cy + 30], direction: 0, count: 6, rollers: [], boundary: true }];
+    project.safety.push({ id: 'att', type: 'symbol', kind: 'extinguisherF', attached: { footprintId: project.footprints[0]!.id, local: [0, 0] }, note: '' });
     const sheet = newSheet('s', 'belegung', project, '2026-12-19');
     const bytes = permitPdf({ project, sheet, basemap: [], basemapNote: null, createdAt: new Date() });
     expect(pages(bytes)).toBe(1);
-    // The route band is drawn translucent.
+    // The corridor band is drawn translucent.
     expect(text(bytes)).toMatch(/\/ca 0\.35/);
   });
 });

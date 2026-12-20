@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { fenceMaterial, type FenceMaterial } from '../domain/fences/material';
+import { SafetyTool } from '../map/tools/SafetyTool';
 import { useTools } from '../map/tools/toolStore';
 import { useProjectStore } from '../store/projectStore';
 import { formatDecimal, formatFixed } from './names';
@@ -29,6 +30,7 @@ export function MaterialTable({ material, testId }: { material: FenceMaterial; t
 export function FencePanel() {
   const project = useProjectStore((s) => s.project)!;
   const active = useTools((s) => s.tool.name === 'fence');
+  const boundary = useTools((s) => s.tool instanceof SafetyTool && s.tool.mode.type === 'boundary');
   const material = useMemo(() => fenceMaterial(project), [project]);
   const L = project.settings.fenceElementLength;
 
@@ -47,6 +49,20 @@ export function FencePanel() {
       <p className="hint">
         Klick setzt den Startpunkt, jeder weitere Klick bestätigt einen Abschnitt. Enter oder Doppelklick beendet, ein Klick
         auf den eigenen Startpunkt schließt den Ring. Bewegliche Elemente: Zaun auswählen, dann das Element anklicken.
+      </p>
+      <button
+        type="button"
+        className={`catalog-entry${boundary ? ' is-active' : ''}`}
+        aria-pressed={boundary}
+        onClick={() => (boundary ? useTools.getState().select() : useTools.getState().safety({ type: 'boundary' }))}
+      >
+        <span className="swatch swatch--boundary" />
+        <span className="catalog-name">Begrenzung ohne Zaun</span>
+        <span className="muted">frei, ohne Material</span>
+      </button>
+      <p className="hint">
+        Für Ränder ohne Bauzaun (Hauswand, Hecke, Straße): erscheint im Genehmigungsplan als Umrandung. Im Genehmigungsplan stehen nur Zäune, die du
+        als Außenbegrenzung markierst (Zaunzug auswählen, rechts „Außenbegrenzung“).
       </p>
       <h4>Zaunmaterial gesamt</h4>
       <p className="muted">

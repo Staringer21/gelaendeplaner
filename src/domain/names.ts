@@ -10,10 +10,11 @@ export const KIND_LABEL: Record<Footprint['kind'], string> = {
   pitch: 'Stellplatz',
   stage: 'Bühnenfläche',
   special: 'Sonderbau',
+  wc: 'WC-Bereich',
 };
 
-/** "Stand" or "Bühne". */
-export const standKindName = (s: Pick<Stand, 'kind'> | undefined) => (s?.kind === 'stage' ? 'Bühne' : 'Stand');
+/** "Stand", "Bühne" or "WC-Bereich". */
+export const standKindName = (s: Pick<Stand, 'kind'> | undefined) => (s?.kind === 'stage' ? 'Bühne' : s?.kind === 'wc' ? 'WC-Bereich' : 'Stand');
 
 /** Pitches and special structures carry a free label (operator, designation). */
 export const hasFootprintLabel = (kind: Footprint['kind']) => kind === 'pitch' || kind === 'special';

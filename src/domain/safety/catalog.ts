@@ -1,4 +1,4 @@
-import type { ExitKind, PlanLabelSize, SafetyAreaKind, SafetyObject, SafetySymbolKind } from '../types';
+import type { PlanLabelSize, SafetyAreaKind, SafetyObject, SafetySymbolKind } from '../types';
 
 /**
  * German names and simplified signs of the safety objects (docs/Genehmigungsplan.md, sections 3
@@ -59,19 +59,22 @@ export const AREA_LEGEND: Record<SafetyAreaKind, string> = {
   halteverbot: 'Halteverbotszone',
 };
 
-export const EXIT_LABEL: Record<ExitKind, string> = { notausgang: 'Notausgang', tor: 'Tor' };
+export const EXIT_LABEL = 'Notausgang';
+
+/** Begrenzung ohne Zaun (outline of the site on the permit plans). */
+export const BOUNDARY_LABEL = 'Begrenzung ohne Zaun';
 
 export const LABEL_SIZE_TEXT: Record<PlanLabelSize, string> = { street: 'Straße', number: 'Hausnummer', note: 'Hinweis' };
 
-/** "Rettungsweg", "Notausgang 2", "Feuerlöscher ABC", … for lists and the inspector title. */
+/** "Notausgang 2", "Feuerlöscher ABC", … for lists and the inspector title. */
 export function safetyName(o: SafetyObject): string {
   switch (o.type) {
     case 'area':
       return o.name.trim() || AREA_LABEL[o.kind];
-    case 'route':
-      return o.name.trim() || 'Rettungsweg';
+    case 'boundary':
+      return BOUNDARY_LABEL;
     case 'exit':
-      return o.name.trim() || EXIT_LABEL[o.kind];
+      return o.name.trim() || EXIT_LABEL;
     case 'symbol':
       return symbolDef(o.kind).label;
     case 'dimension':
@@ -86,10 +89,10 @@ export function safetyKindName(o: SafetyObject): string {
   switch (o.type) {
     case 'area':
       return AREA_LABEL[o.kind];
-    case 'route':
-      return 'Rettungsweg';
+    case 'boundary':
+      return BOUNDARY_LABEL;
     case 'exit':
-      return EXIT_LABEL[o.kind];
+      return o.form === 'corridor' ? 'Notausgang mit Korridor' : 'Notausgang im Zaun';
     case 'symbol':
       return 'Symbol';
     case 'dimension':

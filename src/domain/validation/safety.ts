@@ -3,34 +3,34 @@ import { runEnd } from '../fences/geometry';
 import { projectShapeIndex, shapePolygon } from '../footprints/shapes';
 import { distance } from '../geometry/vec';
 import { networkIndex } from '../network/graph';
+import { symbolPosition } from '../safety/attach';
 import { EXTINGUISHERS, FIRE_SOURCES } from '../safety/catalog';
 import { personCount, widthProof } from '../safety/capacity';
-import { areaGeometry, overlapArea, polylineCrossings, routeBandGeometry, safetyAnchor } from '../safety/geometry';
-import type { EscapeRoute, Project, SafetyArea, SafetyExit, SafetySymbol, Vec2 } from '../types';
+import { corridorOpenings, exitGeometry, fenceOpening } from '../safety/exits';
+import { areaGeometry, corridorBandGeometry, overlapArea, polylineCrossings, safetyAnchor } from '../safety/geometry';
+import type { CorridorExit, Project, SafetyArea, SafetyExit, SafetySymbol, Vec2 } from '../types';
 import type { Issue, IssueCode, IssueLevel } from './index';
 
-/** Rules for escape routes, exits and fire safety (stage 12). */
+/** Rules for emergency exits, keep-clear areas and fire safety (stage 12 and its follow-up). */
 
 export type SafetyIssueCode =
-  | 'route-narrow'
-  | 'route-blocked'
-  | 'route-fence'
-  | 'area-blocked'
   | 'exit-narrow'
+  | 'exit-blocked'
+  | 'exit-fence'
+  | 'area-blocked'
   | 'exits-few'
   | 'exit-capacity'
-  | 'cable-route'
+  | 'cable-exit'
   | 'fire-no-extinguisher';
 
 export const SAFETY_LEVEL: Record<SafetyIssueCode, IssueLevel> = {
-  'route-narrow': 'error',
-  'route-blocked': 'error',
-  'route-fence': 'error',
-  'area-blocked': 'warning',
   'exit-narrow': 'error',
+  'exit-blocked': 'error',
+  'exit-fence': 'error',
+  'area-blocked': 'warning',
   'exits-few': 'warning',
   'exit-capacity': 'error',
-  'cable-route': 'warning',
+  'cable-exit': 'warning',
   'fire-no-extinguisher': 'warning',
 };
 
@@ -44,33 +44,40 @@ const issue = (code: SafetyIssueCode, key: string, extra: Partial<Issue>): Issue
 
 export function safetyIssues(project: Project): Issue[] {
   const issues: Issue[] = [];
-  const routes = project.safety.filter((o): o is EscapeRoute => o.type === 'route' && o.points.length > 1);
-  const areas = project.safety.filter((o): o is SafetyArea => o.type === 'area' && o.kind === 'freihalte' && o.points.length >= 3);
   const exits = project.safety.filter((o): o is SafetyExit => o.type === 'exit');
+  const corridors = exits.filter((o): o is CorridorExit => o.form === 'corridor' && o.points.length > 1);
+  const areas = project.safety.filter((o): o is SafetyArea => o.type === 'area' && o.kind === 'freihalte' && o.points.length >= 3);
   const symbols = project.safety.filter((o): o is SafetySymbol => o.type === 'symbol');
   const shapes = projectShapeIndex(project);
+  const L = project.settings.fenceElementLength;
 
-  for (const r of routes) {
-    if (r.width < SAFETY.minWidth - 1e-9) {
-      issues.push(issue('route-narrow', `route-narrow:${r.id}`, { safetyIds: [r.id], points: r.points, value: r.width }));
+  for (const e of exits) {
+    const g = exitGeometry(project, e);
+    if (g && g.width < SAFETY.minWidth - 1e-9) {
+      issues.push(issue('exit-narrow', `exit-narrow:${e.id}`, { safetyIds: [e.id], points: [g.sign], value: g.width }));
     }
-    // Areas (tents, stages, pitches) standing in the route.
-    const band = routeBandGeometry(r);
+  }
+
+  for (const c of corridors) {
+    // Areas (tents, stages, pitches) standing in the corridor.
+    const band = corridorBandGeometry(c);
     const env = band.getEnvelopeInternal();
     for (const s of shapes.search([env.getMinX(), env.getMinY(), env.getMaxX(), env.getMaxY()])) {
       if (overlapArea(shapePolygon(s), band) > TOLERANCES.overlapArea) {
-        issues.push(issue('route-blocked', `route-blocked:${r.id}:${s.id}`, { footprintIds: [s.id], safetyIds: [r.id] }));
+        issues.push(issue('exit-blocked', `exit-blocked:${c.id}:${s.id}`, { footprintIds: [s.id], safetyIds: [c.id] }));
       }
     }
-    // Fences across the route need an exit (gate) where they cross.
-    const L = project.settings.fenceElementLength;
+    // Fences across the corridor need a fence exit where they cross.
+    const openings = corridorOpenings(project, c)
+      .map((f) => fenceOpening(project, f))
+      .filter((o): o is NonNullable<typeof o> => !!o);
     for (const run of project.fences) {
-      for (const x of polylineCrossings(r.points, [run.start, runEnd(run, L)])) {
-        const open = exits.some((e) => distance(e.position, x) <= e.width / 2 + SAFETY.exitOnFence);
+      for (const x of polylineCrossings(c.points, [run.start, runEnd(run, L)])) {
+        const open = openings.some((o) => o.run.id === run.id && withinOpening(x, o.from, o.to));
         if (!open) {
           issues.push(
-            issue('route-fence', `route-fence:${r.id}:${run.id}:${x[0].toFixed(1)}:${x[1].toFixed(1)}`, {
-              safetyIds: [r.id],
+            issue('exit-fence', `exit-fence:${c.id}:${run.id}:${x[0].toFixed(1)}:${x[1].toFixed(1)}`, {
+              safetyIds: [c.id],
               fenceRunIds: [run.id],
               points: [x],
             }),
@@ -90,60 +97,66 @@ export function safetyIssues(project: Project): Issue[] {
     }
   }
 
-  for (const e of exits) {
-    if (e.width < SAFETY.minWidth - 1e-9) {
-      issues.push(issue('exit-narrow', `exit-narrow:${e.id}`, { safetyIds: [e.id], points: [e.position], value: e.width }));
-    }
-  }
-
-  // Exits and their width: as soon as the plan deals with escape (exits, routes or visitors).
+  // Exits and their width: as soon as the plan deals with escape (exits or visitors).
   const persons = personCount(project);
-  if (exits.length > 0 || routes.length > 0 || persons.visitors !== undefined) {
+  if (exits.length > 0 || persons.visitors !== undefined) {
     const proof = widthProof(project);
+    const points = exits.flatMap((e) => {
+      const g = exitGeometry(project, e);
+      return g ? [g.sign] : [];
+    });
     if (!proof.enoughExits) {
-      issues.push(
-        issue('exits-few', 'exits-few', { safetyIds: exits.map((e) => e.id), points: exits.map((e) => e.position), value: exits.length }),
-      );
+      issues.push(issue('exits-few', 'exits-few', { safetyIds: exits.map((e) => e.id), points, value: proof.rows.length }));
     }
     if (exits.length > 0 && !proof.enoughCapacity) {
-      issues.push(
-        issue('exit-capacity', 'exit-capacity', {
-          safetyIds: exits.map((e) => e.id),
-          points: exits.map((e) => e.position),
-          value: proof.persons - proof.capacity,
-        }),
-      );
+      issues.push(issue('exit-capacity', 'exit-capacity', { safetyIds: exits.map((e) => e.id), points, value: proof.persons - proof.capacity }));
     }
   }
 
-  // Cables and hoses across escape routes need a cable bridge.
-  if (routes.length > 0) {
+  // Cables and hoses across exit corridors need a cable bridge.
+  if (corridors.length > 0) {
     const ix = networkIndex(project);
-    const bridges = symbols.filter((s) => s.kind === 'cableBridge').map((s) => s.position);
+    const bridges = symbols
+      .filter((s) => s.kind === 'cableBridge')
+      .map((s) => symbolPosition(project, s))
+      .filter((p): p is Vec2 => !!p);
     for (const [segId, cable] of ix.routes) {
       if (cable.length < 2) continue;
-      for (const r of routes) {
-        const open = polylineCrossings(cable, r.points).filter((x) => !bridges.some((b) => distance(b, x) <= SAFETY.cableBridgeRadius));
+      for (const c of corridors) {
+        const open = polylineCrossings(cable, c.points).filter((x) => !bridges.some((b) => distance(b, x) <= SAFETY.cableBridgeRadius));
         if (open.length > 0) {
-          issues.push(issue('cable-route', `cable-route:${segId}:${r.id}`, { segmentIds: [segId], safetyIds: [r.id], points: open }));
+          issues.push(issue('cable-exit', `cable-exit:${segId}:${c.id}`, { segmentIds: [segId], safetyIds: [c.id], points: open }));
         }
       }
     }
   }
 
   // Fireplaces and gas bottles need an extinguisher nearby.
-  const extinguishers = symbols.filter((s) => EXTINGUISHERS.has(s.kind)).map((s) => s.position);
+  const extinguishers = symbols
+    .filter((s) => EXTINGUISHERS.has(s.kind))
+    .map((s) => symbolPosition(project, s))
+    .filter((p): p is Vec2 => !!p);
   for (const s of symbols) {
     if (!FIRE_SOURCES.has(s.kind)) continue;
-    if (!extinguishers.some((p) => distance(p, s.position) <= SAFETY.extinguisherRadius)) {
-      issues.push(issue('fire-no-extinguisher', `fire-no-extinguisher:${s.id}`, { safetyIds: [s.id], points: [s.position] }));
+    const at = symbolPosition(project, s);
+    if (at && !extinguishers.some((p) => distance(p, at) <= SAFETY.extinguisherRadius)) {
+      issues.push(issue('fire-no-extinguisher', `fire-no-extinguisher:${s.id}`, { safetyIds: [s.id], points: [at] }));
     }
   }
   return issues;
 }
 
+/** Whether a crossing point lies in the opening from–to (with a little slack at its ends). */
+function withinOpening(x: Vec2, from: Vec2, to: Vec2): boolean {
+  const len = distance(from, to);
+  return distance(x, from) <= len + SAFETY.exitOnFence && distance(x, to) <= len + SAFETY.exitOnFence;
+}
+
 /** Points to show for an issue about safety objects (their anchors if the issue has none). */
 export function safetyIssuePoints(project: Project, issue: Issue): Vec2[] {
   if (issue.points?.length) return issue.points;
-  return project.safety.filter((o) => issue.safetyIds?.includes(o.id)).map(safetyAnchor);
+  return project.safety
+    .filter((o) => issue.safetyIds?.includes(o.id))
+    .map((o) => safetyAnchor(project, o))
+    .filter((p): p is Vec2 => !!p);
 }

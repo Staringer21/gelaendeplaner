@@ -56,14 +56,12 @@ export function issueText(project: Project, issue: Issue): string {
       if (clear && other) return `${stand}: ${itemEntryOf(project, other).name} steht im ${itemEntryOf(project, clear).name}`;
       return `${stand}: Überlappung ${item(project, issue.itemIds?.[0])} und ${item(project, issue.itemIds?.[1])}`;
     }
-    case 'route-narrow':
-      return `${safety(project, issue.safetyIds?.[0])}: ${formatDecimal(issue.value ?? 0)} m sind schmaler als 1,20 m`;
-    case 'route-blocked': {
+    case 'exit-blocked': {
       const f = fp(issue.footprintIds[0]);
-      return `${f ? footprintName(project, f) : 'Objekt'} steht im ${safety(project, issue.safetyIds?.[0])}`;
+      return `${f ? footprintName(project, f) : 'Objekt'} steht im Korridor von ${safety(project, issue.safetyIds?.[0])}`;
     }
-    case 'route-fence':
-      return `${safety(project, issue.safetyIds?.[0])} führt durch einen Zaun ohne Ausgang`;
+    case 'exit-fence':
+      return `${safety(project, issue.safetyIds?.[0])}: der Korridor führt durch einen Zaun ohne Notausgang`;
     case 'area-blocked': {
       const f = fp(issue.footprintIds[0]);
       return `${f ? footprintName(project, f) : 'Objekt'} steht in der ${safety(project, issue.safetyIds?.[0])}`;
@@ -74,7 +72,7 @@ export function issueText(project: Project, issue: Issue): string {
       return issue.value ? `Nur ${issue.value} Ausgang: mindestens 2 voneinander unabhängige Ausgänge nötig` : 'Keine Ausgänge eingezeichnet: mindestens 2 nötig';
     case 'exit-capacity':
       return `Ausgänge zu schmal: ${formatInteger(issue.value ?? 0)} Personen mehr als die Breiten zulassen`;
-    case 'cable-route':
+    case 'cable-exit':
       return `${segmentName(project, issue.segmentIds?.[0])} kreuzt ${safety(project, issue.safetyIds?.[0])} ohne Kabelbrücke`;
     case 'fire-no-extinguisher':
       return `${safety(project, issue.safetyIds?.[0])}: kein Feuerlöscher im Umkreis von 10 m`;

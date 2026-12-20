@@ -22,16 +22,17 @@ describe('reports', () => {
       ['cables', 'kabelliste'],
       ['water', 'wasser'],
       ['fences', 'zaunmaterial'],
+      ['extinguishers', 'feuerloescher'],
       ['specials', 'sonderbauten'],
     ]);
     for (const r of reports) for (const t of r.tables) for (const row of t.rows) expect(row.cells).toHaveLength(t.columns.length);
   });
 
   it('lists stands before stages, with area, consumers and demand', () => {
-    const t = table('stands', 'Stände und Bühnen');
+    const t = table('stands', 'Stände, WC-Bereiche und Bühnen');
     expect(t.rows.map((r) => r.cells[0])).toEqual(['Bierstand', 'Crêpes', 'Hauptbühne']);
-    expect(rowOf(t, 'Bierstand')).toEqual(['Bierstand', 'Stand', '1 × Zelt 6 × 3, 1 × Zelt 3 × 3', 27, 3, 2, 2.5, 1]);
-    expect(rowOf(t, 'Hauptbühne')).toEqual(['Hauptbühne', 'Bühne', '1 × Bühne 8 × 6, 1 × Bühnenpodest 2 × 1', 50, null, 2, 33, 0]);
+    expect(rowOf(t, 'Bierstand')).toEqual(['Bierstand', 'Stand', '1 × Zelt 6 × 3, 1 × Zelt 3 × 3', 27, 3, 2, 2.5, 1, '']);
+    expect(rowOf(t, 'Hauptbühne')).toEqual(['Hauptbühne', 'Bühne', '1 × Bühne 8 × 6, 1 × Bühnenpodest 2 × 1', 50, null, 2, 33, 0, '']);
     expect(t.rows[0]!.ref).toEqual({ type: 'stand', id: 'bier' });
     expect(rowOf(table('stands', 'Stellplätze'), 'Stellplatz Foodtruck')?.[1]).toBe('Burger Bros');
   });
@@ -71,8 +72,30 @@ describe('reports', () => {
 
   it('sums fence material per chain', () => {
     const t = report('fences').tables[0]!;
-    expect(t.rows[0]!.cells).toEqual(['Zaunzug 1', 'offen', 2, 18, 63.8, 19, 1, 16, 'ja']);
+    expect(t.rows[0]!.cells).toEqual(['Zaunzug 1', 'offen', 2, 18, 63, 19, 1, 16, 'ja', '']);
     expect(t.rows[0]!.ref).toEqual({ type: 'fence', id: 'z1' });
+  });
+
+  it('counts extinguishers in total and per stand they hang at', () => {
+    const project = sampleProject();
+    const tentId = project.stands.find((s) => s.id === 'bier')!.footprintIds[0]!;
+    project.safety = [
+      { id: 'x1', type: 'symbol', kind: 'extinguisherAbc', attached: { footprintId: tentId, local: [1, 0] }, note: '' },
+      { id: 'x2', type: 'symbol', kind: 'extinguisherF', attached: { footprintId: tentId, local: [-1, 0] }, note: '' },
+      { id: 'x3', type: 'symbol', kind: 'extinguisherAbc', position: [0, 0], note: '' },
+    ];
+    const r = buildReports(project).find((x) => x.id === 'extinguishers')!;
+    expect(r.tables[0]!.rows.map((row) => row.cells)).toEqual([
+      ['Fettbrandlöscher (Klasse F)', 1],
+      ['Feuerlöscher ABC', 2],
+      ['Gesamt', 3],
+    ]);
+    expect(r.tables[1]!.rows.map((row) => row.cells)).toEqual([
+      ['Bierstand', 'Fettbrandlöscher (Klasse F)', 1],
+      ['Bierstand', 'Feuerlöscher ABC', 1],
+    ]);
+    const stands = buildReports(project).find((x) => x.id === 'stands')!.tables[0]!;
+    expect(stands.rows.find((row) => row.cells[0] === 'Bierstand')!.cells.at(-1)).toBe('1 × Feuerlöscher ABC, 1 × Fettbrandlöscher (Klasse F)');
   });
 
   it('gives specials with their position', () => {

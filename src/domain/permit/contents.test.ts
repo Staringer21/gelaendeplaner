@@ -61,13 +61,24 @@ describe('installations', () => {
     expect(installations(p).map((i) => i.id)).toEqual(['n', 'sw', 'se']);
   });
 
-  it('adds up the switched-on power demand of an owner', () => {
-    const p = projectWith([tent(0, 0, { id: 't' })], [stand('s', ['t'], 'Bar')]);
-    p.nodes = [
-      { id: 'c1', medium: 'power', type: 'consumer', name: 'Kühlung', anchor: { footprintId: 't', local: [0, 0] }, demandKw: 2.5, plug: 16 },
-      { id: 'c2', medium: 'power', type: 'consumer', name: 'Zapfanlage', anchor: { footprintId: 't', local: [0, 0] }, demandKw: 1, plug: 16, off: true },
+  it('lists the WC items of a WC area and the attached extinguishers as equipment', () => {
+    const p = projectWith(
+      [tent(0, 0, { id: 't' }), tent(20, 0, { id: 'w', kind: 'wc', catalogId: 'builtin:wc-area' })],
+      [stand('s', ['t'], 'Bar'), { ...stand('wc', ['w'], 'WC Nord'), kind: 'wc' }],
+    );
+    p.items = [
+      { id: 'i1', catalogId: 'builtin:item-wc', footprintId: 'w', local: [0, 0], quarterTurns: 0 },
+      { id: 'i2', catalogId: 'builtin:item-wc', footprintId: 'w', local: [1.2, 0], quarterTurns: 0 },
+      { id: 'i3', catalogId: 'builtin:item-wc-accessible', footprintId: 'w', local: [-2, 0], quarterTurns: 0 },
+      // Tables in a stand are no equipment of the permit list.
+      { id: 'i4', catalogId: 'builtin:item-table', footprintId: 't', local: [0, 0], quarterTurns: 0 },
     ];
-    expect(installations(p)[0]!.powerKw).toBe(2.5);
+    p.safety = [{ id: 'x', type: 'symbol', kind: 'extinguisherF', attached: { footprintId: 't', local: [1.5, 0] }, note: '' }];
+    const list = installations(p);
+    expect(list.map((i) => [i.name, i.kind, i.equipment])).toEqual([
+      ['Bar', 'Stand', '1 × Fettbrandlöscher (Klasse F)'],
+      ['WC Nord', 'WC-Bereich', '2 × WC-Kabine, 1 × Barrierefreies WC'],
+    ]);
   });
 });
 
@@ -80,10 +91,10 @@ describe('legend', () => {
 
   it('gives the fence height', () => {
     const p = projectWith([]);
-    p.fences = [{ id: 'f', start: [0, 0], direction: 0, count: 2, rollers: [{ elementIndex: 0, side: 'start' }] }];
+    p.fences = [{ id: 'f', start: [0, 0], direction: 0, count: 2, rollers: [{ elementIndex: 0, side: 'start' }], boundary: true }];
     p.permit.info.fenceHeight = 2;
     const texts = legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.text);
-    expect(texts).toEqual(['Absperrung Bauzaun, Höhe 2,00 m', 'Bauzaun-Element beweglich (Tor)']);
+    expect(texts).toEqual(['Außenbegrenzung Bauzaun, Höhe 2,00 m', 'Bauzaun-Element beweglich (Tor)']);
   });
 
   it('shows furniture only on detailed occupancy plans', () => {
@@ -115,15 +126,34 @@ describe('projectHeadCounts', () => {
 });
 
 describe('legend of safety objects', () => {
-  it('lists areas, routes, exits and each used sign once', () => {
+  it('lists areas, exits and each used sign once', () => {
     const p = projectWith([]);
     p.safety = [
-      { id: 'r', type: 'route', name: '', points: [[0, 0], [5, 0]], width: 3 },
+      { id: 'r', type: 'exit', form: 'corridor', name: '', points: [[0, 0], [5, 0]], width: 3, arrow: 0 },
       { id: 's1', type: 'symbol', kind: 'firstAid', position: [0, 0], note: '' },
       { id: 's2', type: 'symbol', kind: 'extinguisherAbc', position: [0, 0], note: '' },
       { id: 's3', type: 'symbol', kind: 'extinguisherAbc', position: [1, 0], note: '' },
       { id: 'a', type: 'area', kind: 'freihalte', name: '', points: [[0, 0], [1, 0], [1, 1]] },
     ];
-    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.symbol ?? e.key)).toEqual(['areaFreihalte', 'route', 'extinguisherAbc', 'firstAid']);
+    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.symbol ?? e.key)).toEqual(['areaFreihalte', 'exit', 'extinguisherAbc', 'firstAid']);
+  });
+
+  it('shows only fences marked as Außenbegrenzung, boundaries and fence exits, no power or water', () => {
+    const p = projectWith([]);
+    p.fences = [
+      { id: 'in', start: [0, 0], direction: 0, count: 2, rollers: [] },
+      { id: 'out', start: [0, 10], direction: 0, count: 2, rollers: [{ elementIndex: 0, side: 'start' }] },
+    ];
+    p.nodes = [{ id: 'src', type: 'source', medium: 'power', position: [0, 0], outlets: [] }];
+    const keys = () => legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.key);
+    expect(keys()).toEqual([]);
+    p.fences[0]!.boundary = true;
+    expect(keys()).toEqual(['fence']);
+    p.fences[1]!.boundary = true;
+    p.safety = [
+      { id: 'b', type: 'boundary', points: [[0, 0], [0, 10]] },
+      { id: 'e', type: 'exit', form: 'fence', name: '', runId: 'in', elementIndex: 0, count: 1, side: 1 },
+    ];
+    expect(keys()).toEqual(['fence', 'fenceMovable', 'boundary', 'exitFence']);
   });
 });

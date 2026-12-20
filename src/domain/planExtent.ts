@@ -21,7 +21,7 @@ export function planExtent(project: Project, margin = PLAN_MARGIN): Extent {
   points.push(...net.positions.values());
   for (const route of net.routes.values()) points.push(...route);
   points.push(...footPositions(project));
-  for (const o of project.safety) points.push(...safetyPoints(o));
+  for (const o of project.safety) points.push(...safetyPoints(project, o));
   if (points.length === 0) {
     const [cx, cy] = project.settings.homeView.center;
     return [cx - 50 - margin, cy - 50 - margin, cx + 50 + margin, cy + 50 + margin];

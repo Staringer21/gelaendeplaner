@@ -1,14 +1,18 @@
+import type { ReactNode } from 'react';
 import { SAFETY } from '../domain/config';
 import { degToRad, distance, normalizeAngle, radToDeg } from '../domain/geometry/vec';
 import { polylineLength } from '../domain/network/graph';
+import { isAttachable, symbolPosition } from '../domain/safety/attach';
 import { countableWidth, exitCapacity } from '../domain/safety/capacity';
-import { AREA_LABEL, EXIT_LABEL, LABEL_SIZE_TEXT, safetyKindName, safetyName, SYMBOLS } from '../domain/safety/catalog';
+import { AREA_LABEL, BOUNDARY_LABEL, EXIT_LABEL, LABEL_SIZE_TEXT, safetyKindName, safetyName, SYMBOLS } from '../domain/safety/catalog';
+import { exitWidth, snapArrow } from '../domain/safety/exits';
 import { polygonArea } from '../domain/safety/geometry';
-import type { ExitKind, PlanLabelSize, SafetyAreaKind, SafetyObject, SafetySymbolKind } from '../domain/types';
+import type { CorridorExit, FenceExit, PlanLabelSize, Project, SafetyAreaKind, SafetyObject, SafetySymbol, SafetySymbolKind } from '../domain/types';
 import { deleteSelection, setStaff, updateSafetyObject } from '../store/commands';
+import { useProjectStore } from '../store/projectStore';
 import { CommitInput } from './CommitInput';
 import { InspectorHead, Metric, MetricGrid, MetricInput } from './Inspector';
-import { formatDecimal, formatFixed, formatInteger, parseDecimal } from './names';
+import { footprintName, formatDecimal, formatFixed, formatInteger, parseDecimal } from './names';
 
 /** Angle shown to the user: degrees in [0, 360), one decimal. */
 const degrees = (rad: number) => formatDecimal(Math.round(radToDeg(normalizeAngle(rad)) * 10) / 10, 1);
@@ -46,8 +50,63 @@ function AngleInput({ label, value, onCommit }: { label: string; value: number; 
   );
 }
 
+/** The eight arrow directions (radians counter-clockwise from east, in 45° steps). */
+const ARROW_NAMES = ['Osten', 'Nordosten', 'Norden', 'Nordwesten', 'Westen', 'Südwesten', 'Süden', 'Südosten'];
+const arrowIndex = (rad: number) => Math.round(snapArrow(rad) / (Math.PI / 4)) % 8;
+
+/** Arrow direction of a corridor exit: eight directions, turned in steps of 45°. */
+function ArrowControl({ exit }: { exit: CorridorExit }) {
+  const set = (rad: number) => updateSafetyObject(exit.id, { arrow: snapArrow(rad) }, 'Pfeil drehen');
+  const step = Math.PI / 4;
+  return (
+    <>
+      <dt>Pfeil</dt>
+      <dd className="arrow-control">
+        <button type="button" className="btn btn--icon" aria-label="Pfeil 45° gegen den Uhrzeigersinn drehen" onClick={() => set(exit.arrow + step)}>
+          ↺
+        </button>
+        <select aria-label="Richtung des Pfeils" value={arrowIndex(exit.arrow)} onChange={(e) => set(Number(e.target.value) * step)}>
+          {ARROW_NAMES.map((name, i) => (
+            <option key={name} value={i}>
+              {`${name} (${i * 45}°)`}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn btn--icon" aria-label="Pfeil 45° im Uhrzeigersinn drehen" onClick={() => set(exit.arrow - step)}>
+          ↻
+        </button>
+      </dd>
+    </>
+  );
+}
+
+/** Where an attached sign hangs, with a button to detach it. */
+function AttachedRow({ project, sign }: { project: Project; sign: SafetySymbol }) {
+  const fp = project.footprints.find((f) => f.id === sign.attached?.footprintId);
+  if (!sign.attached || !fp) return null;
+  return (
+    <>
+      <dt>Hängt an</dt>
+      <dd>
+        <span data-testid="symbol-attached">{footprintName(project, fp)}</span>
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            const at = symbolPosition(project, sign);
+            if (at) updateSafetyObject(sign.id, { attached: undefined, position: at }, 'Lösen');
+          }}
+        >
+          Lösen
+        </button>
+      </dd>
+    </>
+  );
+}
+
 /** Inspector of one safety object. */
 export function SafetyProps({ object: o }: { object: SafetyObject }) {
+  const project = useProjectStore((s) => s.project)!;
   const update = (patch: Parameters<typeof updateSafetyObject>[1], label?: string) => updateSafetyObject(o.id, patch, label);
   const nameRow = (placeholder: string) => (
     <>
@@ -93,72 +152,70 @@ export function SafetyProps({ object: o }: { object: SafetyObject }) {
       );
       break;
     }
-    case 'route': {
+    case 'boundary': {
       const len = polylineLength(o.points);
-      type = `Rettungsweg · ${formatFixed(o.width, 2)} m breit · ${formatFixed(len, 1)} m lang`;
+      type = `${BOUNDARY_LABEL} · ${formatFixed(len, 1)} m`;
       body = (
         <>
           <MetricGrid>
-            <WidthInput label="Breite" value={o.width} onCommit={(width) => update({ width }, 'Breite ändern')} />
             <Metric label="Länge">{formatFixed(len, 1)} m</Metric>
+            <Metric label="Punkte">{o.points.length}</Metric>
           </MetricGrid>
-          {o.width < SAFETY.minWidth && <p className="alert alert--error">Rettungswege müssen mindestens 1,20 m breit sein.</p>}
-          <dl className="props">{nameRow('Rettungsweg')}</dl>
-          <p className="hint">Die Pfeile zeigen die Fluchtrichtung: vom ersten zum letzten Punkt.</p>
-          <div className="props-actions">
-            <button type="button" onClick={() => update({ points: [...o.points].reverse() }, 'Richtung umkehren')}>
-              Richtung umkehren
-            </button>
-          </div>
+          <p className="hint">Erscheint im Genehmigungsplan wie eine Außenbegrenzung, braucht aber keine Zaunelemente.</p>
         </>
       );
       break;
     }
-    case 'exit': {
-      const capacity = exitCapacity(o.width);
-      type = `${EXIT_LABEL[o.kind]} · lichte Breite ${formatFixed(o.width, 2)} m`;
-      body = (
-        <>
-          <MetricGrid>
-            <WidthInput label="Lichte Breite" value={o.width} onCommit={(width) => update({ width }, 'Breite ändern')} />
-            <Metric label="Anrechenbar" testId="exit-countable">
-              {formatFixed(countableWidth(o.width), 2)} m
-            </Metric>
-            <Metric label="Kapazität" testId="exit-capacity">
-              {formatInteger(capacity)} Pers.
-            </Metric>
-            <AngleInput label="Richtung" value={o.direction} onCommit={(direction) => update({ direction }, 'Drehen')} />
-          </MetricGrid>
-          {o.width < SAFETY.minWidth && <p className="alert alert--error">Ausgänge brauchen mindestens 1,20 m lichte Breite.</p>}
-          <dl className="props">
-            {nameRow(EXIT_LABEL[o.kind])}
-            <dt>Art</dt>
-            <dd>
-              <select aria-label="Art des Ausgangs" value={o.kind} onChange={(e) => update({ kind: e.target.value as ExitKind }, 'Art ändern')}>
-                {(Object.keys(EXIT_LABEL) as ExitKind[]).map((k) => (
-                  <option key={k} value={k}>
-                    {EXIT_LABEL[k]}
-                  </option>
-                ))}
-              </select>
-            </dd>
-          </dl>
-          <p className="hint">Je angefangene 0,60 m über 1,20 m zählen nur volle Schritte: 600 Personen je 1,20 m.</p>
-          <div className="props-actions">
-            <button type="button" onClick={() => update({ direction: o.direction + Math.PI }, 'Richtung umkehren')}>
-              Richtung umkehren
-            </button>
-          </div>
-        </>
-      );
+    case 'exit':
+      if (o.form === 'corridor') {
+        const len = polylineLength(o.points);
+        const capacity = exitCapacity(o.width);
+        type = `Notausgang mit Korridor · ${formatFixed(o.width, 2)} m breit · ${formatFixed(len, 1)} m lang`;
+        body = (
+          <>
+            <MetricGrid>
+              <WidthInput label="Breite" value={o.width} onCommit={(width) => update({ width }, 'Breite ändern')} />
+              <Metric label="Länge">{formatFixed(len, 1)} m</Metric>
+              <Metric label="Anrechenbar" testId="exit-countable">
+                {formatFixed(countableWidth(o.width), 2)} m
+              </Metric>
+              <Metric label="Kapazität" testId="exit-capacity">
+                {formatInteger(capacity)} Pers.
+              </Metric>
+            </MetricGrid>
+            {o.width < SAFETY.minWidth && <p className="alert alert--error">Notausgänge brauchen mindestens 1,20 m Breite.</p>}
+            <dl className="props">
+              {nameRow(EXIT_LABEL)}
+              <ArrowControl exit={o} />
+            </dl>
+            <p className="hint">Das Notausgang-Zeichen steht am ersten Punkt, der Pfeil am letzten. Führt der Korridor durch einen Zaun, setze dort einen Notausgang im Zaun.</p>
+            <div className="props-actions">
+              <button type="button" onClick={() => update({ points: [...o.points].reverse(), arrow: snapArrow(o.arrow + Math.PI) }, 'Richtung umkehren')}>
+                Richtung umkehren
+              </button>
+            </div>
+          </>
+        );
+      } else {
+        body = <FenceExitBody project={project} exit={o} nameRow={nameRow(EXIT_LABEL)} />;
+        type = `Notausgang im Zaun · ${o.count} ${o.count === 1 ? 'Element' : 'Elemente'} · ${formatFixed(exitWidth(project, o), 2)} m`;
+      }
       break;
-    }
     case 'symbol':
       body = (
         <dl className="props">
           <dt>Symbol</dt>
           <dd>
-            <select aria-label="Symbol" value={o.kind} onChange={(e) => update({ kind: e.target.value as SafetySymbolKind }, 'Symbol ändern')}>
+            <select
+              aria-label="Symbol"
+              value={o.kind}
+              onChange={(e) => {
+                const kind = e.target.value as SafetySymbolKind;
+                // Only extinguishers hang at a footprint; other signs stay where they are, free.
+                const at = o.attached && !isAttachable(kind) ? symbolPosition(project, o) : null;
+                update(at ? { kind, attached: undefined, position: at } : { kind }, 'Symbol ändern');
+              }}
+            >
               {SYMBOLS.map((d) => (
                 <option key={d.kind} value={d.kind}>
                   {d.label}
@@ -170,6 +227,7 @@ export function SafetyProps({ object: o }: { object: SafetyObject }) {
           <dd>
             <CommitInput key={o.note} label="Hinweis" placeholder="z. B. 6 kg" value={o.note} onCommit={(t) => update({ note: t.trim() }, 'Hinweis ändern')} />
           </dd>
+          <AttachedRow project={project} sign={o} />
         </dl>
       );
       break;
@@ -226,6 +284,41 @@ export function SafetyProps({ object: o }: { object: SafetyObject }) {
         <button type="button" onClick={() => deleteSelection([], [], [], [], [o.id])}>
           Löschen
         </button>
+      </div>
+    </>
+  );
+}
+
+/** Fence exit: width from its elements, arrow side, back to one element. */
+function FenceExitBody({ project, exit: o, nameRow }: { project: Project; exit: FenceExit; nameRow: ReactNode }) {
+  const width = exitWidth(project, o);
+  return (
+    <>
+      <MetricGrid>
+        <Metric label="Lichte Breite" testId="exit-width">
+          {formatFixed(width, 2)} m
+        </Metric>
+        <Metric label="Elemente">{o.count}</Metric>
+        <Metric label="Anrechenbar" testId="exit-countable">
+          {formatFixed(countableWidth(width), 2)} m
+        </Metric>
+        <Metric label="Kapazität" testId="exit-capacity">
+          {formatInteger(exitCapacity(width))} Pers.
+        </Metric>
+      </MetricGrid>
+      <dl className="props">{nameRow}</dl>
+      <p className="hint">
+        Das Zaunelement öffnet sich im Notfall. Mit dem Notausgang-Werkzeug ein Nachbar-Element anklicken, um den Ausgang auf 2 Elemente zu verbreitern.
+      </p>
+      <div className="props-actions">
+        <button type="button" onClick={() => updateSafetyObject(o.id, { side: o.side === 1 ? -1 : 1 }, 'Pfeil umdrehen')}>
+          Pfeil umdrehen
+        </button>
+        {o.count === 2 && (
+          <button type="button" onClick={() => updateSafetyObject(o.id, { count: 1 }, 'Notausgang verkleinern')}>
+            Auf 1 Element verkleinern
+          </button>
+        )}
       </div>
     </>
   );

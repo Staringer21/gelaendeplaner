@@ -23,8 +23,8 @@ describe('csv', () => {
     const report = buildReports(sampleProject()).find((r) => r.id === 'fences')!;
     const csv = reportCsv(report);
     expect(csv.startsWith('\uFEFFZaunzug;Form;Abschnitte;Elemente;Länge (m);')).toBe(true);
-    expect(csv).toContain('\r\nZaunzug 1;offen;2;18;63,80;19;1;16;ja\r\n');
-    expect(csv).toContain('\r\nGesamt;;2;18;63,80;19;1;16;\r\n');
+    expect(csv).toContain('\r\nZaunzug 1;offen;2;18;63,00;19;1;16;ja;\r\n');
+    expect(csv).toContain('\r\nGesamt;;2;18;63,00;19;1;16;;\r\n');
   });
 });
 
@@ -76,7 +76,7 @@ describe('archives', () => {
   it('packs all reports as CSV', () => {
     const files = unzipSync(reportsZip(sampleProject()));
     expect(Object.keys(files).sort()).toEqual(
-      ['itemliste', 'kabelliste', 'sonderbauten', 'standliste', 'stromlast', 'wasser', 'zaunmaterial', 'zeltliste'].map((f) => `${f}.csv`),
+      ['feuerloescher', 'itemliste', 'kabelliste', 'sonderbauten', 'standliste', 'stromlast', 'wasser', 'zaunmaterial', 'zeltliste'].map((f) => `${f}.csv`),
     );
   });
 

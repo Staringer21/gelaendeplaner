@@ -1,7 +1,7 @@
 import { ArrowLeft, Pencil, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { itemEntries, itemEntryOf, isClearance } from '../domain/items/catalog';
-import { isBuiltinEntryId } from '../domain/catalog/footprints';
+import { isBuiltinEntryId, isFittable } from '../domain/catalog/footprints';
 import { standFrame, standItems } from '../domain/items/frame';
 import { itemIssues } from '../domain/validation';
 import type { ConsumerNode, ItemCatalogEntry, Project } from '../domain/types';
@@ -34,10 +34,10 @@ export function StandEditor({ standId }: { standId: string }) {
     return () => useEditor.getState().reset();
   }, [standId]);
 
-  if (!stand || stand.kind !== 'stand' || !stand.name?.trim() || !standFrame(project, standId)) {
+  if (!stand || !isFittable(stand.kind) || !stand.name?.trim() || !standFrame(project, standId)) {
     return (
       <main className="main editor-missing">
-        <p>Diesen Stand gibt es nicht (mehr), oder er hat noch keinen Namen. Nur benannte Stände lassen sich einrichten.</p>
+        <p>Diesen Stand gibt es nicht (mehr), oder er hat noch keinen Namen. Nur benannte Stände und WC-Bereiche lassen sich einrichten.</p>
         <button type="button" onClick={closeStandEditor}>
           Zurück zur Karte
         </button>
@@ -55,7 +55,7 @@ export function StandEditor({ standId }: { standId: string }) {
       <main className="main editor-main">
         <div className="editor-bar">
           <h2 className="h-section" data-testid="editor-title">
-            Stand {standName(stand)} einrichten
+            {stand.kind === 'wc' ? 'WC-Bereich' : 'Stand'} {standName(stand)} einrichten
           </h2>
           <button type="button" className="btn btn--primary" onClick={closeStandEditor}>
             <ArrowLeft {...ICON} />

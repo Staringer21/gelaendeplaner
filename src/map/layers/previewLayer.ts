@@ -12,6 +12,7 @@ import { fenceFeatures, textFeature } from './fenceLayer';
 import { cableStyle, nodeStyle } from './networkLayer';
 import { mapTheme, withAlpha } from '../theme';
 import { safetyFeatures } from './safetyLayer';
+import type { SafetyContext } from '../../domain/safety/geometry';
 
 const T = mapTheme();
 const SEL = T.selected;
@@ -65,7 +66,8 @@ export function createPreviewLayer() {
 /** Handle radius in pixels. */
 const HANDLE_RADIUS_PX = 7;
 
-export function renderPreview(source: VectorSource, preview: Preview, resolution: number) {
+/** `ctx` places fence exits and attached signs of the preview (the main map passes the project). */
+export function renderPreview(source: VectorSource, preview: Preview, resolution: number, ctx?: SafetyContext) {
   const features: Feature[] = [];
   for (const r of preview.rects) {
     const f = new Feature(new Polygon([r.corners]));
@@ -118,9 +120,9 @@ export function renderPreview(source: VectorSource, preview: Preview, resolution
     f.setStyle(midpointStyle);
     features.push(f);
   }
-  if (preview.safety?.length) {
+  if (preview.safety?.length && ctx) {
     features.push(
-      ...safetyFeatures(preview.safety, { selected: new Set(preview.safety.map((o) => o.id)), faded: new Set(), labels: true, resolution }),
+      ...safetyFeatures(ctx, preview.safety, { selected: new Set(preview.safety.map((o) => o.id)), faded: new Set(), labels: true, resolution }),
     );
   }
   for (const t of preview.texts) features.push(textFeature(t.at, t.text));

@@ -10,6 +10,7 @@ import { fenceChains } from '../../domain/fences/chains';
 import { fenceMaterial } from '../../domain/fences/material';
 import { FenceTool } from './FenceTool';
 import { PlaceTool } from './PlaceTool';
+import { SafetyTool } from './SafetyTool';
 import { SelectTool } from './SelectTool';
 import type { Tool, ToolEnv, ToolPointer } from './types';
 
@@ -226,8 +227,8 @@ describe('FenceTool', () => {
     const tool = new FenceTool(env);
     const before = useProjectStore.getState().history.past.length;
     click(tool, ptr(0, 0));
-    tool.move(ptr(43.15, 0));
-    expect(tool.preview().texts[0]!.text).toBe('12 Elemente · 42,55 m · Maus +0,6 m');
+    tool.move(ptr(42.6, 0));
+    expect(tool.preview().texts[0]!.text).toBe('12 Elemente · 42,00 m · Maus +0,6 m');
     click(tool, ptr(42.8, 0.1));
     click(tool, ptr(42, 10.6));
     tool.key(key('Enter'));
@@ -329,7 +330,7 @@ describe('SelectTool with fences', () => {
     tool.drag(ptr(10.5, 0));
     tool.up(ptr(10.5, 0));
     expect(p().fences[0]!.count).toBe(3);
-    expect(p().fences[1]!.start[0]).toBeCloseTo(10.6, 9);
+    expect(p().fences[1]!.start[0]).toBeCloseTo(10.5, 9);
   });
 
   it('moves a whole chain and deletes it', () => {
@@ -369,5 +370,58 @@ describe('SelectTool with fences', () => {
     tool.drag(ptr(4, 2));
     tool.up(ptr(4, 2));
     expect(useSelection.getState().targets.map((t) => t.id)).toEqual([a, c, b]);
+  });
+});
+
+describe('SafetyTool', () => {
+  const addFence = () => {
+    const project = createEmptyProject('p', 'Test');
+    project.fences = [{ id: 'f', start: [0, 0], direction: 0, count: 6, rollers: [] }];
+    project.footprints = [{ id: 't', kind: 'tent', catalogId: 'builtin:tent-3x3', placement: { center: [10, 10], rotation: 0 } }];
+    useProjectStore.getState().load(project);
+  };
+
+  it('opens a fence element as exit and widens it with the neighbour', () => {
+    addFence();
+    const tool = new SafetyTool(env, { type: 'exit' });
+    tool.move(ptr(5, 0.2));
+    expect(tool.preview().safety?.[0]).toMatchObject({ form: 'fence', elementIndex: 1 });
+    click(tool, ptr(5, 0.2));
+    // Outwards is south: the plan lies north of the fence.
+    expect(p().safety).toEqual([expect.objectContaining({ form: 'fence', name: 'Notausgang 1', elementIndex: 1, count: 1, side: -1 })]);
+    click(tool, ptr(8, -0.2));
+    expect(p().safety).toEqual([expect.objectContaining({ elementIndex: 1, count: 2 })]);
+    expect(useSelection.getState().targets).toEqual([{ type: 'safety', id: p().safety[0]!.id }]);
+  });
+
+  it('draws a corridor away from fences, the arrow along its last section', () => {
+    addFence();
+    const tool = new SafetyTool(env, { type: 'exit' });
+    click(tool, ptr(10, 5));
+    click(tool, ptr(10, 1.5));
+    tool.dblclick();
+    expect(p().safety).toEqual([expect.objectContaining({ form: 'corridor', points: [[10, 5], [10, 1.5]], width: 3 })]);
+    const exit = p().safety[0]!;
+    expect(exit.type === 'exit' && exit.form === 'corridor' && exit.arrow).toBeCloseTo((3 * Math.PI) / 2);
+  });
+
+  it('snaps an extinguisher to a tent and drops it off again when dragged away', () => {
+    addFence();
+    const tool = new SafetyTool(env, { type: 'symbol', kind: 'extinguisherAbc' });
+    click(tool, ptr(11.7, 10.3));
+    expect(p().safety[0]).toMatchObject({ attached: { footprintId: 't', local: [1.5, expect.closeTo(0.3, 9)] } });
+    expect(p().safety[0]).not.toHaveProperty('position');
+    // Signs that are no extinguishers stay free.
+    new SafetyTool(env, { type: 'symbol', kind: 'firstAid' }).click(ptr(11.7, 10.3));
+    expect(p().safety[1]).toMatchObject({ position: [11.7, 10.3] });
+
+    const select = new SelectTool(env);
+    useSelection.getState().set([{ type: 'safety', id: p().safety[0]!.id }]);
+    select.down(ptr(11.5, 10.3));
+    select.drag(ptr(15, 10.3));
+    select.drag(ptr(20, 10.3));
+    select.up(ptr(20, 10.3));
+    expect(p().safety[0]).toMatchObject({ position: [20, 10.3] });
+    expect(p().safety[0]).not.toHaveProperty('attached');
   });
 });

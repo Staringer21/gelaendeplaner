@@ -41,7 +41,7 @@ test('draws a fence with a kink and counts its material', async ({ page }) => {
 
   const total = page.getByTestId('fence-total');
   await expect(row(total, 'Elemente')).toHaveText('15');
-  await expect(row(total, 'Länge')).toHaveText('53,15 m');
+  await expect(row(total, 'Länge')).toHaveText('52,50 m');
   await expect(row(total, 'Füße')).toHaveText('16');
   await expect(total.getByText('Gewichte')).toHaveCount(0);
   await expect(row(total, 'Schellen')).toHaveText('14');
@@ -108,4 +108,32 @@ test('closes a ring on its own start point', async ({ page }) => {
   await expect(row(total, 'Füße')).toHaveText('12');
   await expect(row(total, 'Schellen')).toHaveText('12');
   await expect(page.getByText('geschlossener Ring')).toBeVisible();
+});
+
+test('marks the outer boundary and turns elements into one emergency exit', async ({ page }) => {
+  await page.getByRole('button', { name: /Zaun zeichnen/ }).click();
+  await clickAt(page, -10, 0);
+  await clickAt(page, 4, 0); // 14 m: 4 elements
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+
+  // The chain is selected after drawing; only marked fences go into the permit plans.
+  const boundary = page.getByRole('checkbox', { name: /Außenbegrenzung/ });
+  await expect(boundary).not.toBeChecked();
+  await boundary.check();
+  await expect(boundary).toBeChecked();
+
+  // A click with the exit tool on an element opens it; the neighbour widens it to 2 elements.
+  await page.getByRole('tab', { name: /Sicherheit/ }).click();
+  await page.getByRole('button', { name: 'Notausgang', exact: true }).click();
+  await clickAt(page, -5, 0); // element 2 of 4
+  await expect(page.getByTestId('props-title')).toHaveText('Notausgang 1');
+  await expect(page.getByTestId('exit-width')).toHaveText('3,50 m');
+  await clickAt(page, -1.5, 0); // element 3: next to it
+  await expect(page.getByTestId('exit-width')).toHaveText('7,00 m');
+  await expect(page.getByTestId('exit-capacity')).toHaveText('3.300 Pers.');
+  // A third element does not widen it further: it becomes an exit of its own.
+  await clickAt(page, 2, 0); // element 4
+  await expect(page.getByTestId('props-title')).toHaveText('Notausgang 2');
+  await expect(page.getByTestId('exit-width')).toHaveText('3,50 m');
 });

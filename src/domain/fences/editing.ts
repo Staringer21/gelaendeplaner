@@ -1,9 +1,13 @@
+import { reverseFenceExits, shiftFenceExits } from '../safety/exits';
 import type { FenceRoller, FenceRun, FenceSide, Project, Vec2 } from '../types';
 import { chainOf, fenceIndex, type FenceEndRef } from './chains';
 import { runEnd, runTowards, transformRun } from './geometry';
 
-/** Geometry of a run: what fence edits change. */
-export type RunGeometry = Pick<FenceRun, 'start' | 'direction' | 'count' | 'rollers'>;
+/**
+ * Geometry of a run: what fence edits change. `shift` tells how far the element numbers moved
+ * (the start moved), so fence exits stay on their physical elements like the rollers do.
+ */
+export type RunGeometry = Pick<FenceRun, 'start' | 'direction' | 'count' | 'rollers'> & { shift?: number };
 
 const flip = (side: FenceSide): FenceSide => (side === 'start' ? 'end' : 'start');
 
@@ -38,6 +42,7 @@ export function reverseChain(project: Project, runId: string): void {
     run.start = [end[0], end[1]];
     run.direction += Math.PI;
     run.rollers = run.rollers.map((r) => ({ elementIndex: run.count - 1 - r.elementIndex, side: flip(r.side) }));
+    reverseFenceExits(project, run.id, run.count);
     if (nextId) run.startJoinsFenceId = nextId;
     else delete run.startJoinsFenceId;
     if (prevId) run.endJoinsFenceId = prevId;
@@ -118,7 +123,7 @@ export function deleteRuns(project: Project, ids: Iterable<string>): void {
   }
 }
 
-/** Writes new geometry to runs of a (draft) project. */
+/** Writes new geometry to runs of a (draft) project; fence exits move with their elements. */
 export function applyRunGeometry(project: Project, changes: ReadonlyMap<string, RunGeometry>): void {
   for (const r of project.fences) {
     const g = changes.get(r.id);
@@ -127,6 +132,17 @@ export function applyRunGeometry(project: Project, changes: ReadonlyMap<string, 
     r.direction = g.direction;
     r.count = g.count;
     r.rollers = adjustRollers(g.rollers, 0, g.count);
+    shiftFenceExits(project, r.id, g.shift ?? 0, g.count);
+  }
+}
+
+/** Außenbegrenzung on or off for runs (only these appear on the permit plans). */
+export function setBoundary(project: Project, runIds: Iterable<string>, on: boolean): void {
+  const ids = new Set(runIds);
+  for (const r of project.fences) {
+    if (!ids.has(r.id)) continue;
+    if (on) r.boundary = true;
+    else delete r.boundary;
   }
 }
 
@@ -154,6 +170,7 @@ export function copyRuns(runs: readonly FenceRun[], newId: () => string, offset:
       direction: r.direction,
       count: r.count,
       rollers: r.rollers.map((x) => ({ ...x })),
+      ...(r.boundary ? { boundary: true } : {}),
     };
     const s = r.startJoinsFenceId && ids.get(r.startJoinsFenceId);
     const e = r.endJoinsFenceId && ids.get(r.endJoinsFenceId);
@@ -191,6 +208,7 @@ export function dragFreeEnd(
     direction: t.direction + Math.PI,
     count: t.count,
     rollers: adjustRollers(run.rollers, t.count - run.count, t.count),
+    shift: t.count - run.count,
   };
 }
 
@@ -211,7 +229,10 @@ export function dragKink(
   const b = runTowards(a.end, nextEnd, elementLength);
   return new Map([
     [prev.id, { start: prev.start, direction: a.direction, count: a.count, rollers: adjustRollers(prev.rollers, 0, a.count) }],
-    [next.id, { start: a.end, direction: b.direction, count: b.count, rollers: adjustRollers(next.rollers, b.count - next.count, b.count) }],
+    [
+      next.id,
+      { start: a.end, direction: b.direction, count: b.count, rollers: adjustRollers(next.rollers, b.count - next.count, b.count), shift: b.count - next.count },
+    ],
   ]);
 }
 
@@ -224,6 +245,9 @@ export function transformRuns(runs: readonly FenceRun[], pivot: Vec2, angle: num
 export function withGeometry(runs: readonly FenceRun[], changes: ReadonlyMap<string, RunGeometry>): FenceRun[] {
   return runs.map((r) => {
     const g = changes.get(r.id);
-    return g ? { ...r, ...g } : r;
+    if (!g) return r;
+    const { shift: _shift, ...geometry } = g;
+    void _shift;
+    return { ...r, ...geometry };
   });
 }
