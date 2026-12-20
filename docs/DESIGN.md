@@ -158,7 +158,7 @@ export const mapTheme = {
 
 **Do:** use tokens and component classes · keep panels flat · one primary button per
 region · German, short labels ("Als Bild", not "Sichtbaren Kartenausschnitt als PNG speichern") –
-put long explanations in `title` tooltips · align everything to the 4px grid.
+put long explanations behind the „Info“ button (`InfoHint`, `.info-hint`) or in `title` tooltips · align everything to the 4px grid.
 
 **Don't:** hard-code hex values or px sizes in components · add new accent colors ·
 add shadows, gradients or blur · use amber for decoration · use emoji · introduce
@@ -187,7 +187,7 @@ After each step: run the app, compare against `reference/app-shell.html`, check 
 - [ ] Uses only tokens and existing component classes (new class only if no existing one fits – then add it to `design-tokens.css` and §4 of this file).
 - [ ] Fits an existing region (rail, library, inspector, toolbar, dialog). No new floating UI without reason.
 - [ ] New map object type gets a `--map-*` token + entry in `mapTheme`.
-- [ ] German copy, short; long text in tooltip.
+- [ ] German copy, short; long text behind the „Info“ button or in a tooltip.
 - [ ] Keyboard + screen-reader check (§6), works at 1024px and in the tablet view.
 
 ## 10. Decisions made while implementing (December 2026)
@@ -217,8 +217,9 @@ These refine or deviate from the sections above; they were agreed during the mig
   like `aria-current`), because the rail controls the library panel.
 - **Notices** (file loaded, errors) are a one-line bar in the layout flow under the
   header, not a floating overlay, so they never cover controls.
-- **Extra component classes:** `.alert--info`; the toolbar turns icon-only via a container
-  query when the map is ≤ 700 px wide.
+- **Extra component classes:** `.alert--info`; `.info-hint` (ghost button „Info“ with the
+  info icon that folds out a `.hint` text, component `InfoHint`); the toolbar turns icon-only
+  via a container query when the map is ≤ 700 px wide.
 - **Responsive:** inspector drawer (`.inspector--main.is-open`) below 1280 px, library
   overlay (`.library--main.is-open`, opened from the rail) below 1024 px. The stand editor
   keeps both panels. Touch targets ≥ 44 px under `(pointer: coarse)`.

@@ -1,5 +1,6 @@
 import { entryOf } from './catalog/footprints';
 import type { Footprint, NetworkNode, Project, Stand } from './types';
+import { isZoneKind, ZONE_LABEL } from './zones/zones';
 
 /** German display names shared by the UI and the reports. */
 
@@ -10,11 +11,12 @@ export const KIND_LABEL: Record<Footprint['kind'], string> = {
   pitch: 'Stellplatz',
   stage: 'Bühnenfläche',
   special: 'Sonderbau',
-  wc: 'WC-Bereich',
+  ...ZONE_LABEL,
 };
 
-/** "Stand", "Bühne" or "WC-Bereich". */
-export const standKindName = (s: Pick<Stand, 'kind'> | undefined) => (s?.kind === 'stage' ? 'Bühne' : s?.kind === 'wc' ? 'WC-Bereich' : 'Stand');
+/** "Stand", "Bühne" or the zone kind ("Toilettenbereich", …). */
+export const standKindName = (s: Pick<Stand, 'kind'> | undefined) =>
+  !s || s.kind === 'stand' ? 'Stand' : s.kind === 'stage' ? 'Bühne' : ZONE_LABEL[s.kind];
 
 /** Pitches and special structures carry a free label (operator, designation). */
 export const hasFootprintLabel = (kind: Footprint['kind']) => kind === 'pitch' || kind === 'special';
@@ -22,8 +24,10 @@ export const hasFootprintLabel = (kind: Footprint['kind']) => kind === 'pitch' |
 /** "Zelt 3 × 3", "Stellplatz Foodtruck „Burger Bros“", plus the stand if any. */
 export function footprintName(project: Project, fp: Footprint, withStand = true): string {
   const base = entryOf(project, fp).name + (hasFootprintLabel(fp.kind) && fp.label ? ` „${fp.label}“` : '');
-  if (!withStand || !fp.standId) return base;
-  const stand = project.stands.find((s) => s.id === fp.standId);
+  const stand = fp.standId ? project.stands.find((s) => s.id === fp.standId) : undefined;
+  // A zone is its own stand: its name says it all.
+  if (isZoneKind(fp.kind) && stand) return `${standKindName(stand)} ${standName(stand)}`;
+  if (!withStand || !stand) return base;
   return `${base} (${standKindName(stand)} ${standName(stand)})`;
 }
 

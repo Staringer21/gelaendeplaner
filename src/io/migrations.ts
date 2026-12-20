@@ -6,6 +6,8 @@ import { SAFETY } from '../domain/config';
 import { closestOnSegment, elementPitch, runEnd } from '../domain/fences/geometry';
 import { defaultArrow, snapArrow } from '../domain/safety/exits';
 import type { FenceRun, Vec2 } from '../domain/types';
+import { ZONE_COLOR } from '../domain/catalog/footprints';
+import { nextZoneName } from '../domain/zones/zones';
 
 export type RawDocument = Record<string, unknown>;
 
@@ -89,7 +91,40 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
     });
     return { ...doc, schemaVersion: 8, safety };
   },
+  // Schema 9 (Sonderbereiche): the rectangular WC areas become Toilettenbereiche with an editable
+  // outline (their rectangle as four corners, so items keep their places). Every zone is a named
+  // stand, so a loose WC area gets a stand of its own and unnamed ones a default name.
+  8: (doc) => migrateZones(doc),
 };
+
+/** Schema 8 → 9: WC footprints get an outline and a named stand. */
+function migrateZones(doc: RawDocument): RawDocument {
+  const footprints = Array.isArray(doc.footprints) ? (doc.footprints as RawDocument[]) : [];
+  const stands = Array.isArray(doc.stands) ? (doc.stands as RawDocument[]).map((s) => ({ ...s })) : [];
+  const own = ((doc.catalogs as RawDocument | undefined)?.footprints as RawDocument[] | undefined) ?? [];
+  const names = () => stands.map((s) => s.name as string | undefined);
+  const migrated = footprints.map((f) => {
+    if (f.kind !== 'wc') return f;
+    const entry = own.find((e) => e.id === f.catalogId);
+    const size = (f.size as { width: number; depth: number } | undefined) ?? {
+      width: Number(entry?.width) || 6,
+      depth: Number(entry?.depth) || 4,
+    };
+    const w = size.width / 2;
+    const d = size.depth / 2;
+    const { size: _size, ...rest } = f;
+    void _size;
+    const zone: RawDocument = { ...rest, outline: [[-w, -d], [w, -d], [w, d], [-w, d]] };
+    if (!zone.standId) {
+      const standId = `${String(f.id)}-zone`;
+      zone.standId = standId;
+      stands.push({ id: standId, kind: 'wc', name: nextZoneName('wc', names()), footprintIds: [f.id], referenceFootprintId: f.id, color: ZONE_COLOR.wc });
+    }
+    return zone;
+  });
+  for (const s of stands) if (s.kind === 'wc' && !String(s.name ?? '').trim()) s.name = nextZoneName('wc', names());
+  return { ...doc, schemaVersion: 9, footprints: migrated, stands };
+}
 
 /** A schema-7 point exit as a fence exit (if it sits on a fence) or as a short corridor. */
 function migrateExit(o: RawDocument, fences: FenceRun[], L: number): RawDocument {

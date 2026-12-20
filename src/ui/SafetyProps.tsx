@@ -13,6 +13,7 @@ import { useProjectStore } from '../store/projectStore';
 import { CommitInput } from './CommitInput';
 import { InspectorHead, Metric, MetricGrid, MetricInput } from './Inspector';
 import { footprintName, formatDecimal, formatFixed, formatInteger, parseDecimal } from './names';
+import { InfoHint } from './InfoHint';
 
 /** Angle shown to the user: degrees in [0, 360), one decimal. */
 const degrees = (rad: number) => formatDecimal(Math.round(radToDeg(normalizeAngle(rad)) * 10) / 10, 1);
@@ -161,7 +162,7 @@ export function SafetyProps({ object: o }: { object: SafetyObject }) {
             <Metric label="Länge">{formatFixed(len, 1)} m</Metric>
             <Metric label="Punkte">{o.points.length}</Metric>
           </MetricGrid>
-          <p className="hint">Erscheint im Genehmigungsplan wie eine Außenbegrenzung, braucht aber keine Zaunelemente.</p>
+          <InfoHint>Erscheint im Genehmigungsplan wie eine Außenbegrenzung, braucht aber keine Zaunelemente.</InfoHint>
         </>
       );
       break;
@@ -188,7 +189,7 @@ export function SafetyProps({ object: o }: { object: SafetyObject }) {
               {nameRow(EXIT_LABEL)}
               <ArrowControl exit={o} />
             </dl>
-            <p className="hint">Das Notausgang-Zeichen steht am ersten Punkt, der Pfeil am letzten. Führt der Korridor durch einen Zaun, setze dort einen Notausgang im Zaun.</p>
+            <InfoHint>Am letzten Punkt steht das Notausgang-Schild mit dem Richtungspfeil. Führt der Korridor durch einen Zaun, setze dort einen Notausgang im Zaun.</InfoHint>
             <div className="props-actions">
               <button type="button" onClick={() => update({ points: [...o.points].reverse(), arrow: snapArrow(o.arrow + Math.PI) }, 'Richtung umkehren')}>
                 Richtung umkehren
@@ -307,9 +308,9 @@ function FenceExitBody({ project, exit: o, nameRow }: { project: Project; exit: 
         </Metric>
       </MetricGrid>
       <dl className="props">{nameRow}</dl>
-      <p className="hint">
+      <InfoHint>
         Das Zaunelement öffnet sich im Notfall. Mit dem Notausgang-Werkzeug ein Nachbar-Element anklicken, um den Ausgang auf 2 Elemente zu verbreitern.
-      </p>
+      </InfoHint>
       <div className="props-actions">
         <button type="button" onClick={() => updateSafetyObject(o.id, { side: o.side === 1 ? -1 : 1 }, 'Pfeil umdrehen')}>
           Pfeil umdrehen

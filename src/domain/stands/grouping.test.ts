@@ -51,17 +51,18 @@ describe('checkJoin', () => {
     expect(checkJoin(p, ['a', 'b'])).toEqual({ ok: false, problem: 'not-tent' });
   });
 
-  it('joins WC areas into a WC-Bereich with its own colour, never with tents', () => {
+  it('never joins zones: each is a stand of its own, with its fixed colour', () => {
     const wc = (id: string, x: number) => tent(x, 0, { id, kind: 'wc', catalogId: 'builtin:wc-area' });
     const p = projectWith([wc('w1', 0), wc('w2', 6), tent(-4.5, 0, { id: 't' })]);
-    const r = checkJoin(p, ['w1', 'w2']);
-    expect(r).toEqual({ ok: true, plan: { footprintIds: ['w1', 'w2'], standIds: [], named: [], kind: 'wc' } });
+    expect(checkJoin(p, ['w1', 'w2'])).toEqual({ ok: false, problem: 'zone' });
+    expect(checkJoin(p, ['w1', 't'])).toEqual({ ok: false, problem: 'mixed' });
+    const r = checkJoin(p, ['w1']);
+    expect(r).toEqual({ ok: true, plan: { footprintIds: ['w1'], standIds: [], named: [], kind: 'wc' } });
     if (!r.ok) throw new Error();
     const next = produce(p, (d) => {
-      applyJoin(d, r.plan, 'W');
+      applyJoin(d, r.plan, 'W', 'WC Nord');
     });
-    expect(next.stands[0]).toMatchObject({ kind: 'wc', color: '#5c9ead' });
-    expect(checkJoin(p, ['w1', 't'])).toEqual({ ok: false, problem: 'mixed' });
+    expect(next.stands[0]).toMatchObject({ kind: 'wc', color: '#5c9ead', name: 'WC Nord' });
   });
 
   it('pulls in whole stands of selected tents', () => {

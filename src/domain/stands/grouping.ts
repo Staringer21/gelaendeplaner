@@ -3,8 +3,9 @@ import { fixedStandColor, isStandKind, standKindOf } from '../catalog/footprints
 import { TOLERANCES } from '../config';
 import { polygonDistance } from '../geometry/polygons';
 import { angleDiffMod90, isRightAngled } from '../geometry/vec';
-import { footprintShape, projectShapeIndex, shapePolygon, ShapeIndex, type Shape } from '../footprints/shapes';
+import { footprintShape, projectShapeIndex, shapeArea, shapePolygon, ShapeIndex, type Shape } from '../footprints/shapes';
 import type { Footprint, Placement, Project, Stand } from '../types';
+import { isZoneKind } from '../zones/zones';
 import { centroidOf, snapShapes, transformShapes } from './snapping';
 
 /** Rotations count as right-angled to each other within this tolerance (radians, ~0.006°). */
@@ -66,7 +67,7 @@ export function standShapes(project: Project, stand: Stand): Shape[] {
     .map((f) => index.byId.get(f.id) ?? footprintShape(project, f));
 }
 
-export const standArea = (shapes: Shape[]) => shapes.reduce((sum, s) => sum + s.width * s.depth, 0);
+export const standArea = (shapes: Shape[]) => shapes.reduce((sum, s) => sum + shapeArea(s), 0);
 
 export function standCentroid(project: Project, stand: Stand) {
   return centroidOf(standShapes(project, stand));
@@ -74,13 +75,13 @@ export function standCentroid(project: Project, stand: Stand) {
 
 /** The largest shape (ties: first), used as reference frame of a stand. */
 function largest(shapes: Shape[]): Shape | undefined {
-  return shapes.reduce<Shape | undefined>((best, s) => (!best || s.width * s.depth > best.width * best.depth ? s : best), undefined);
+  return shapes.reduce<Shape | undefined>((best, s) => (!best || shapeArea(s) > shapeArea(best) ? s : best), undefined);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Join
 
-export type JoinProblem = 'empty' | 'not-tent' | 'mixed' | 'not-right-angled' | 'not-connected';
+export type JoinProblem = 'empty' | 'not-tent' | 'mixed' | 'zone' | 'not-right-angled' | 'not-connected';
 
 export interface JoinPlan {
   /** All tents of the new stand (selected tents plus the full stands they belong to). */
@@ -89,7 +90,7 @@ export interface JoinPlan {
   standIds: string[];
   /** Named stands among them; with two or more the user chooses the name. */
   named: { id: string; name: string }[];
-  /** Tents form a stand, stage areas a stage, WC areas a WC-Bereich. */
+  /** Tents form a stand, stage areas a stage, a zone a stand of its kind. */
   kind: Stand['kind'];
 }
 
@@ -106,13 +107,15 @@ export function checkJoin(project: Project, selectedIds: string[]): JoinCheck {
   if (selected.length === 0) return { ok: false, problem: 'empty' };
   if (selected.some((f) => !isStandKind(f.kind))) return { ok: false, problem: 'not-tent' };
   if (selected.some((f) => f.kind !== selected[0]!.kind)) return { ok: false, problem: 'mixed' };
-  const kind = standKindOf(selected[0]!.kind as 'tent' | 'stage' | 'wc');
+  const kind = standKindOf(selected[0]!.kind as Parameters<typeof standKindOf>[0]);
 
   const stands = byId(project.stands);
   const standIds = [...new Set(selected.map((f) => f.standId).filter((id): id is string => !!id && stands.has(id)))];
   const ids = new Set(selected.map((f) => f.id));
   for (const sid of standIds) for (const id of stands.get(sid)!.footprintIds) ids.add(id);
   const footprintIds = project.footprints.filter((f) => ids.has(f.id)).map((f) => f.id);
+  // A zone is a stand of its own: its outline is drawn as large as needed instead.
+  if (isZoneKind(kind) && footprintIds.length > 1) return { ok: false, problem: 'zone' };
 
   const index = projectShapeIndex(project);
   const shapes = footprintIds.map((id) => index.byId.get(id)!);
@@ -186,7 +189,7 @@ export function applyDetach(project: Project, footprintIds: string[], newStandId
       continue;
     }
     const shapes = standShapes(project, stand);
-    const area = new Map(shapes.map((s) => [s.id, s.width * s.depth]));
+    const area = new Map(shapes.map((s) => [s.id, shapeArea(s)]));
     const parts = touchComponents(shapes).sort(
       (a, b) =>
         b.length - a.length ||
@@ -250,7 +253,7 @@ export interface AttachSuggestion {
  */
 export function suggestAttach(project: Project, footprintId: string): AttachSuggestion | null {
   const fp = project.footprints.find((f) => f.id === footprintId);
-  if (!fp || !isStandKind(fp.kind) || fp.standId) return null;
+  if (!fp || !isStandKind(fp.kind) || isZoneKind(fp.kind) || fp.standId) return null;
   const index = projectShapeIndex(project);
   const shape = index.byId.get(fp.id);
   if (!shape) return null;

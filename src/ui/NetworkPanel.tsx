@@ -8,6 +8,7 @@ import { useProjectStore } from '../store/projectStore';
 import { useSelection } from '../store/selection';
 import { LoadText, RATINGS } from './NetworkProps';
 import { formatDecimal, nodeName, parseDecimal } from './names';
+import { InfoHint } from './InfoHint';
 
 type CountField = 'src32' | 'src16' | 'dist32' | 'dist16' | 'waterSrc' | 'waterDist';
 
@@ -160,11 +161,11 @@ export function PowerPanel() {
       </fieldset>
 
       <CableButton medium="power" />
-      <p className="hint">
+      <InfoHint>
         Kabel vom Anschluss zum Verbraucher oder umgekehrt; Klicks dazwischen setzen Stützpunkte. Endet ein Kabel auf einer
         Leitung: Verteiler setzen oder parallel führen. Lastprüfung bei 400 V, cos φ = 1: 16 A ≈ 11,1 kW, 32 A ≈ 22,2 kW –
         eine Planungshilfe, keine Prüfung durch eine Elektrofachkraft.
-      </p>
+      </InfoHint>
     </div>
   );
 }
@@ -198,11 +199,11 @@ export function WaterPanel() {
       </fieldset>
 
       <CableButton medium="water" />
-      <p className="hint">
+      <InfoHint>
         Schlauch von der Zapfstelle zum Verbraucher oder umgekehrt; Klicks dazwischen setzen Stützpunkte. Endet ein Schlauch
         auf einer Leitung: Verteiler setzen (Y-Stück) oder parallel führen. Ein Verbraucher in einem Zelt oder auf einem
         Stellplatz gehört dazu und wandert mit.
-      </p>
+      </InfoHint>
     </div>
   );
 }

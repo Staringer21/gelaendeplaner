@@ -3,7 +3,7 @@ import { entryOf, footprintSize } from '../../domain/catalog/footprints';
 import { chainRuns, fenceChains } from '../../domain/fences/chains';
 import { elementSegments } from '../../domain/fences/geometry';
 import { footPositions } from '../../domain/fences/material';
-import { projectShapeIndex } from '../../domain/footprints/shapes';
+import { projectShapeIndex, shapeArea } from '../../domain/footprints/shapes';
 import { rectCorners } from '../../domain/geometry/rect';
 import { normalizeAngle } from '../../domain/geometry/vec';
 import { isClearance, itemEntryOf, itemSize } from '../../domain/items/catalog';
@@ -119,7 +119,7 @@ export function exportLayers(project: Project): Record<ExportLayer, FeatureColle
         name: s.name?.trim() || null,
         art: standKindName(s),
         farbe: s.color,
-        flaeche: Math.round(memberShapes.reduce((a, x) => a + x.width * x.depth, 0) * 10) / 10,
+        flaeche: Math.round(memberShapes.reduce((a, x) => a + shapeArea(x), 0) * 10) / 10,
         zelte: countText(members.map((f) => entryOf(project, f).name)),
         items: countText(items.map((i) => itemEntryOf(project, i).name)),
         verbraucher: power.count,

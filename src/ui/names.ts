@@ -1,5 +1,6 @@
 import { itemEntryOf } from '../domain/items/catalog';
 import type { Medium, Project } from '../domain/types';
+import { isZoneKind } from '../domain/zones/zones';
 import { footprintName, nodeName, standKindName, standName } from '../domain/names';
 import type { CableError } from '../domain/network/cables';
 import type { Issue } from '../domain/validation';
@@ -47,7 +48,9 @@ export function issueText(project: Project, issue: Issue): string {
     case 'adapter':
       return `${node(project, issue.nodeIds?.[0])}: Adapter nötig (Stecker passt nicht zum Anschluss)`;
     case 'item-outside':
-      return `${standOf(project, issue.standId)}: ${item(project, issue.itemIds?.[0])} steht außerhalb der Zelte`;
+      return `${standOf(project, issue.standId)}: ${item(project, issue.itemIds?.[0])} steht außerhalb ${isZoneKind(project.stands.find((s) => s.id === issue.standId)?.kind ?? '') ? 'der Fläche' : 'der Zelte'}`;
+    case 'item-wrong-place':
+      return `${standOf(project, issue.standId)}: ${item(project, issue.itemIds?.[0])} ist hier nicht erlaubt`;
     case 'item-overlap': {
       const [a, b] = (issue.itemIds ?? []).map((id) => project.items.find((i) => i.id === id));
       const clear = [a, b].find((i) => i && itemEntryOf(project, i).clearance);
@@ -98,7 +101,7 @@ function item(project: Project, id: string | undefined): string {
 
 function standOf(project: Project, id: string | undefined): string {
   const s = id ? project.stands.find((x) => x.id === id) : undefined;
-  return s ? `Stand ${standName(s)}` : 'Stand';
+  return s ? `${standKindName(s)} ${standName(s)}` : 'Stand';
 }
 
 const node = (project: Project, id: string | undefined) => {

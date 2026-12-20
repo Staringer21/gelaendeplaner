@@ -15,6 +15,7 @@ import { PropertiesPanel } from './PropertiesPanel';
 import { SafetyPanel } from './SafetyPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { ValidationPanel } from './ValidationPanel';
+import { ZonePanel } from './ZonePanel';
 
 /** Library on the left: the panel of the category picked in the rail, layers at the bottom. */
 export function LeftSidebar() {
@@ -47,7 +48,7 @@ export function LeftSidebar() {
             ) : tab === 'stages' ? (
               <CatalogPanel kinds={['stage']} title={def.title} />
             ) : tab === 'specials' ? (
-              <CatalogPanel kinds={['special', 'wc']} title={def.title} />
+              <CatalogPanel kinds={['special']} title={def.title} extra={<ZonePanel />} />
             ) : (
               <>
                 {head}

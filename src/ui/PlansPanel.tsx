@@ -15,6 +15,7 @@ import { downloadBlob } from './download';
 import { ICON } from './libraryStore';
 import { showNotice } from './notices';
 import { PermitInfoDialog } from './PermitInfoDialog';
+import { InfoHint } from './InfoHint';
 
 const ORIENTATION: [PaperOrientation, string][] = [
   ['landscape', 'Quer'],
@@ -68,7 +69,7 @@ export function PlansPanel() {
 
   return (
     <div className="plans">
-      <p className="hint">Maßstäbliche Pläne für den Antrag nach Versammlungsstättenverordnung. Den Rahmen auf der Karte ziehen, um den Ausschnitt zu wählen.</p>
+      <InfoHint>Maßstäbliche Pläne für den Antrag nach Versammlungsstättenverordnung. Den Rahmen auf der Karte ziehen, um den Ausschnitt zu wählen.</InfoHint>
       <fieldset className="read-only-guard plans__new" disabled={readOnly}>
         <button type="button" className="btn" onClick={() => add('belegung')} title="Belegungs- und Rettungswegeplan, mindestens 1:200">
           <Plus {...ICON} />

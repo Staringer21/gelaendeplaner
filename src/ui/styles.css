@@ -1806,3 +1806,29 @@ button.link {
 .safety-panel .power-form select { width: auto; }
 .safety-proof .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .safety-proof tr.total td { font-weight: 600; }
+
+/* Info button: long explanations stay folded (InfoHint). */
+.info-hint {
+  margin-top: var(--sp-2);
+}
+.info-hint__toggle {
+  min-height: 24px;
+  padding: 0 var(--sp-1);
+  gap: var(--sp-1);
+  font-size: var(--fs-small);
+}
+.info-hint__toggle[aria-expanded='true'] {
+  color: var(--text);
+}
+.info-hint__text {
+  margin-top: var(--sp-1);
+}
+.info-hint__text p {
+  margin: 0 0 var(--sp-1);
+}
+
+/* Sonderbereiche below the Sonderbauten: one wide entry per zone kind. */
+.catalog-group > .catalog-entry {
+  flex: none;
+  width: 100%;
+}

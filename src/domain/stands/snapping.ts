@@ -58,7 +58,7 @@ export function transformShapes(shapes: Shape[], pivot: Vec2, delta: number, off
       center: add(rotateAround(s.placement.center, pivot, delta), offset),
       rotation: s.placement.rotation + delta,
     };
-    return makeShape(s.id, p, s.width, s.depth);
+    return makeShape(s.id, p, s.width, s.depth, s.outline);
   });
 }
 

@@ -6,7 +6,8 @@ import { distributorUtilization, needsAdapter, networkIndex, outletLoads, reache
 import { consumerOwnerId } from '../network/editing';
 import { standIntegrity } from '../stands/grouping';
 import { ITEMS } from '../config';
-import { fromStand, standFrame, standItems, tentBoxes, type Box } from '../items/frame';
+import { itemAllowedIn, itemEntryOf } from '../items/catalog';
+import { fromStand, standFrame, standItems, sticksOut, tentBoxes } from '../items/frame';
 import { boxOverlap } from '../items/snapping';
 import type { Project, Vec2 } from '../types';
 import { SAFETY_LEVEL, safetyIssues, type SafetyIssueCode } from './safety';
@@ -28,6 +29,7 @@ export type IssueCode =
   | 'adapter'
   | 'item-outside'
   | 'item-overlap'
+  | 'item-wrong-place'
   | SafetyIssueCode;
 
 export interface Issue {
@@ -68,6 +70,7 @@ const LEVEL: Record<IssueCode, IssueLevel> = {
   adapter: 'info',
   'item-outside': 'warning',
   'item-overlap': 'warning',
+  'item-wrong-place': 'warning',
   ...SAFETY_LEVEL,
 };
 
@@ -213,9 +216,7 @@ function networkIssues(project: Project): Issue[] {
   return issues;
 }
 
-const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
-
-/** Items sticking out of their stand's tents and overlapping items (free areas count as items). */
+/** Items sticking out of their stand's tents or zone, in the wrong kind of place, and overlapping items (free areas count as items). */
 export function itemIssues(project: Project): Issue[] {
   const issues: Issue[] = [];
   if (project.items.length === 0) return issues;
@@ -224,7 +225,7 @@ export function itemIssues(project: Project): Issue[] {
     if (!frame) continue;
     const items = standItems(project, frame);
     if (items.length === 0) continue;
-    const tents = tentBoxes(project, frame).map((t) => t.box);
+    const rooms = tentBoxes(project, frame);
     const base = (code: IssueCode, key: string, ids: string[]): Issue => ({
       key,
       code,
@@ -235,10 +236,8 @@ export function itemIssues(project: Project): Issue[] {
       points: items.filter((i) => ids.includes(i.item.id)).map((i) => fromStand(frame, i.center)),
     });
     for (const it of items) {
-      const t = ITEMS.outsideTolerance;
-      const inner: Box = [it.box[0] + t, it.box[1] + t, it.box[2] - t, it.box[3] - t];
-      const covered = tents.reduce((sum, b) => sum + boxOverlap(inner, b), 0);
-      if (covered < area(inner) - 1e-6) issues.push(base('item-outside', `item-outside:${it.item.id}`, [it.item.id]));
+      if (sticksOut(it.box, rooms)) issues.push(base('item-outside', `item-outside:${it.item.id}`, [it.item.id]));
+      if (!itemAllowedIn(itemEntryOf(project, it.item), stand.kind)) issues.push(base('item-wrong-place', `item-wrong-place:${it.item.id}`, [it.item.id]));
     }
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {

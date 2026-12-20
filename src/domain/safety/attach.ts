@@ -5,12 +5,12 @@ import type { Footprint, Project, SafetySymbol, SafetySymbolKind, SymbolAttachme
 import { EXTINGUISHERS } from './catalog';
 
 /**
- * Extinguishers snapped to stands, stages, food trucks (pitches) and WC areas (schema 8). An
+ * Extinguishers snapped to stands, stages, food trucks (pitches) and zones (schema 8/9). An
  * attached sign stores its position in the footprint's frame: it moves, is copied and deleted with
  * the footprint and counts for the stand in the material lists.
  */
 
-/** Footprints an extinguisher can snap to: tents, stage areas, pitches and WC areas. */
+/** Footprints an extinguisher can snap to: tents, stage areas, pitches and zones. */
 export const canCarryExtinguisher = (f: Pick<Footprint, 'kind'>) => f.kind !== 'special';
 
 export const isAttachable = (kind: SafetySymbolKind) => EXTINGUISHERS.has(kind);

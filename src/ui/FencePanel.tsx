@@ -4,6 +4,7 @@ import { SafetyTool } from '../map/tools/SafetyTool';
 import { useTools } from '../map/tools/toolStore';
 import { useProjectStore } from '../store/projectStore';
 import { formatDecimal, formatFixed } from './names';
+import { InfoHint } from './InfoHint';
 
 /** Material list of fences: elements, length, feet, clamps, wheels. */
 export function MaterialTable({ material, testId }: { material: FenceMaterial; testId?: string }) {
@@ -46,10 +47,10 @@ export function FencePanel() {
         <span className="catalog-name">Zaun zeichnen</span>
         <span className="muted">Element {formatDecimal(L)} m</span>
       </button>
-      <p className="hint">
+      <InfoHint>
         Klick setzt den Startpunkt, jeder weitere Klick bestätigt einen Abschnitt. Enter oder Doppelklick beendet, ein Klick
         auf den eigenen Startpunkt schließt den Ring. Bewegliche Elemente: Zaun auswählen, dann das Element anklicken.
-      </p>
+      </InfoHint>
       <button
         type="button"
         className={`catalog-entry${boundary ? ' is-active' : ''}`}
@@ -60,10 +61,10 @@ export function FencePanel() {
         <span className="catalog-name">Begrenzung ohne Zaun</span>
         <span className="muted">frei, ohne Material</span>
       </button>
-      <p className="hint">
+      <InfoHint>
         Für Ränder ohne Bauzaun (Hauswand, Hecke, Straße): erscheint im Genehmigungsplan als Umrandung. Im Genehmigungsplan stehen nur Zäune, die du
         als Außenbegrenzung markierst (Zaunzug auswählen, rechts „Außenbegrenzung“).
-      </p>
+      </InfoHint>
       <h4>Zaunmaterial gesamt</h4>
       <p className="muted">
         {material.chains.length} {material.chains.length === 1 ? 'Zaunzug' : 'Zaunzüge'}

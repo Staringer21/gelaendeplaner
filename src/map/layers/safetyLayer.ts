@@ -5,17 +5,17 @@ import Point from 'ol/geom/Point';
 import Polygon from 'ol/geom/Polygon';
 import type VectorSource from 'ol/source/Vector';
 import { Fill, Icon, RegularShape, Stroke, Style, Text } from 'ol/style';
-import { polylineLength } from '../../domain/network/graph';
 import { symbolPosition } from '../../domain/safety/attach';
-import { EXIT_LABEL, symbolDef, type SignGroup } from '../../domain/safety/catalog';
+import { symbolDef, type SignGroup } from '../../domain/safety/catalog';
 import { exitGeometry } from '../../domain/safety/exits';
-import { corridorBand, pointAlong, polygonArea, safetyAnchor, type SafetyContext } from '../../domain/safety/geometry';
+import { corridorBand, polygonArea, safetyAnchor, type SafetyContext } from '../../domain/safety/geometry';
 import type { PlanLabel, SafetyObject, Vec2 } from '../../domain/types';
 import { mapTheme, withAlpha } from '../theme';
 
 /**
  * Safety objects on the map (stage 12): areas with name and m², exits (corridors as green bands
- * with the exit sign at the start and the escape arrow at the end, fence exits as a green opening),
+ * with the Notausgang sign and its direction arrow at the end, fence exits as a green opening with
+ * the sign outside; no labels),
  * boundaries without fence, signs as small coloured plates with a code, dimensions and free
  * labels. Drawn above the plan; the preview layer reuses `safetyFeatures`.
  */
@@ -65,54 +65,54 @@ function label(at: Vec2, text: string, opts: { font?: string; rotation?: number;
   return f;
 }
 
-function arrowHead(at: Vec2, angle: number, color: string, radius = 6, z = 36): Feature {
-  const f = new Feature(new Point(at));
-  f.setStyle(
-    new Style({
-      zIndex: z,
-      image: new RegularShape({
-        points: 3,
-        radius,
-        // A triangle points up at rotation 0; OpenLayers rotates clockwise.
-        rotation: Math.PI / 2 - angle,
-        fill: new Fill({ color }),
-        stroke: new Stroke({ color: mapTheme().halo, width: 1 }),
-      }),
-    }),
-  );
-  return f;
-}
-
 const exitSignCache = new Map<string, Style>();
 
-/** Notausgang sign: green plate with a running figure and a door (after ISO 7010 E001). */
-function exitSign(at: Vec2, selected: boolean): Feature {
+/** Running figure and door (after ISO 7010 E001), drawn in a 30 × 20 box, white. */
+const FIGURE =
+  `<rect x="19.5" y="3.5" width="7" height="13" fill="none" stroke="#fff" stroke-width="1.4"/>` +
+  `<circle cx="11" cy="4.6" r="1.9" fill="#fff"/>` +
+  `<path d="M10.2 7.4 L8.4 11.6 L5.2 14.6 M8.4 11.6 L11.4 13.4 L11 17.2 M10.2 7.4 L13.6 10 L16.6 9.2 M10.2 8.2 L6.4 9.2" ` +
+  `stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+/**
+ * Notausgang sign with its direction arrow: a green plate with the running figure and door on one
+ * half and the arrow on the other. The arrow sits on the side it points to (left-pointing arrows on
+ * the left, the figure then runs left as well). `angle` in radians, counter-clockwise from east.
+ */
+export function exitSignSvg(angle: number, green: string, outline: string, outlineWidth: number): string {
+  const left = Math.cos(angle) < -1e-6;
+  const deg = Math.round((angle * 180) / Math.PI);
+  const figure = left ? `<g transform="translate(45 2.5) scale(-0.78 0.78)">${FIGURE}</g>` : `<g transform="translate(1 2.5) scale(0.78)">${FIGURE}</g>`;
+  const arrowX = left ? 12 : 34;
+  const arrow =
+    `<g transform="translate(${arrowX} 11) rotate(${-deg})">` +
+    `<path d="M-6.5 0 H2" stroke="#fff" stroke-width="2.6" stroke-linecap="butt"/>` +
+    `<path d="M1 -5 L7.5 0 L1 5 Z" fill="#fff"/></g>`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="46" height="22" viewBox="0 0 46 22">` +
+    `<rect x="1" y="1" width="44" height="20" rx="2" fill="${green}" stroke="${outline}" stroke-width="${outlineWidth}"/>` +
+    `<path d="M23 3.5 V18.5" stroke="#fff" stroke-width="0.8" opacity="0.7"/>` +
+    figure +
+    arrow +
+    `</svg>`
+  );
+}
+
+/** The sign of an exit at `at`, its arrow in the escape direction. */
+function exitSign(at: Vec2, angle: number, selected: boolean): Feature {
   const t = mapTheme();
   const green = t.rettungsweg;
-  const key = `${green}|${t.halo}|${selected ? t.selected : ''}`;
+  const deg = Math.round((angle * 180) / Math.PI);
+  const key = `${green}|${t.halo}|${selected ? t.selected : ''}|${deg}`;
   let style = exitSignCache.get(key);
   if (!style) {
-    const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20" viewBox="0 0 30 20">` +
-      `<rect x="1" y="1" width="28" height="18" rx="2" fill="${green}" stroke="${selected ? t.selected : t.halo}" stroke-width="${selected ? 2 : 1.2}"/>` +
-      `<rect x="19.5" y="3.5" width="7" height="13" fill="none" stroke="#fff" stroke-width="1.4"/>` +
-      `<circle cx="11" cy="4.6" r="1.9" fill="#fff"/>` +
-      `<path d="M10.2 7.4 L8.4 11.6 L5.2 14.6 M8.4 11.6 L11.4 13.4 L11 17.2 M10.2 7.4 L13.6 10 L16.6 9.2 M10.2 8.2 L6.4 9.2" ` +
-      `stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    style = new Style({ zIndex: 52, image: new Icon({ src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, width: 30, height: 20 }) });
+    const svg = exitSignSvg(angle, green, selected ? t.selected : t.halo, selected ? 2 : 1.2);
+    style = new Style({ zIndex: 52, image: new Icon({ src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, width: 46, height: 22 }) });
     exitSignCache.set(key, style);
   }
   const f = new Feature(new Point(at));
   f.setStyle(style);
   return f;
-}
-
-/** Arrow from `from` in direction `angle`, `reach` metres long. */
-function escapeArrow(from: Vec2, angle: number, reach: number, color: string): Feature[] {
-  const tip: Vec2 = [from[0] + Math.cos(angle) * reach, from[1] + Math.sin(angle) * reach];
-  const shaft = new Feature(new LineString([from, tip]));
-  shaft.setStyle(new Style({ zIndex: 35, stroke: new Stroke({ color, width: 3 }) }));
-  return [shaft, arrowHead(tip, angle, color, 8)];
 }
 
 const LABEL_FONT: Record<PlanLabel['size'], () => string> = {
@@ -177,27 +177,16 @@ export function safetyFeatures(ctx: SafetyContext, objects: readonly SafetyObjec
           const axis = new Feature(new LineString(o.points));
           axis.setStyle(new Style({ zIndex: 11, stroke: new Stroke({ color: withAlpha(green, 0.9), width: 1, lineDash: [6, 6] }) }));
           out.push(axis);
-          // Small arrows every ~80 px along the corridor point in the escape direction.
-          const len = polylineLength(o.points);
-          const n = Math.floor(len / Math.max(80 * r, 1));
-          for (let i = 1; i <= n; i++) {
-            const { point, angle } = pointAlong(o.points, (i * len) / (n + 1));
-            out.push(arrowHead(point, angle, green, 5, 12));
-          }
-          if (opts.labels) {
-            const mid = pointAlong(o.points, len / 2);
-            out.push(
-              label(mid.point, `${o.name.trim() || EXIT_LABEL} · ${metresText(o.width)}`, { rotation: readableRotation(mid.angle), color: sel ? SEL : t.label, z: 41 }),
-            );
-          }
+          out.push(exitSign(g.sign, g.arrow, sel));
         } else {
           const opening = new Feature(new LineString(g.path));
           opening.setStyle(new Style({ zIndex: 34, stroke: new Stroke({ color: green, width: 6, lineCap: 'butt' }) }));
           out.push(opening);
-          if (opts.labels) out.push(label(g.sign, `${o.name.trim() || EXIT_LABEL} · ${metresText(g.width)}`, { offsetY: 20, color: sel ? SEL : t.label, z: 42 }));
+          // The sign stands just outside the fence, in the escape direction.
+          const off = 18 * r;
+          out.push(exitSign([g.sign[0] + Math.cos(g.arrow) * off, g.sign[1] + Math.sin(g.arrow) * off], g.arrow, sel));
         }
-        out.push(...escapeArrow(g.arrowAt, g.arrow, Math.max(g.corridor ? 2 : g.width * 0.6, 30 * r), green));
-        out.push(exitSign(g.sign, sel));
+        // No name or width on the map: the width proof in the "Sicherheit" tab lists them.
         break;
       }
       case 'symbol': {

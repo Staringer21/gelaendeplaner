@@ -12,6 +12,7 @@ import { fileSlug } from '../io/projectFile';
 import { downloadBlob } from './download';
 import { showNotice } from './notices';
 import { ICON } from './libraryStore';
+import { InfoHint } from './InfoHint';
 
 const display = (v: Cell, c: Column) =>
   v === null
@@ -138,7 +139,7 @@ export function ReportsView() {
             </div>
           ))}
           {(report.id === 'power' || report.id === 'cables') && (
-            <p className="hint">Planungshilfe: Die Lastrechnung ersetzt keine Prüfung durch eine Elektrofachkraft.</p>
+            <InfoHint>Planungshilfe: Die Lastrechnung ersetzt keine Prüfung durch eine Elektrofachkraft.</InfoHint>
           )}
         </section>
       </div>

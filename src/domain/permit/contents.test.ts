@@ -61,7 +61,7 @@ describe('installations', () => {
     expect(installations(p).map((i) => i.id)).toEqual(['n', 'sw', 'se']);
   });
 
-  it('lists the WC items of a WC area and the attached extinguishers as equipment', () => {
+  it('lists the items of a zone and the attached extinguishers as equipment', () => {
     const p = projectWith(
       [tent(0, 0, { id: 't' }), tent(20, 0, { id: 'w', kind: 'wc', catalogId: 'builtin:wc-area' })],
       [stand('s', ['t'], 'Bar'), { ...stand('wc', ['w'], 'WC Nord'), kind: 'wc' }],
@@ -77,7 +77,7 @@ describe('installations', () => {
     const list = installations(p);
     expect(list.map((i) => [i.name, i.kind, i.equipment])).toEqual([
       ['Bar', 'Stand', '1 × Fettbrandlöscher (Klasse F)'],
-      ['WC Nord', 'WC-Bereich', '2 × WC-Kabine, 1 × Barrierefreies WC'],
+      ['WC Nord', 'Toilettenbereich', '2 × WC-Kabine, 1 × Barrierefreies WC'],
     ]);
   });
 });

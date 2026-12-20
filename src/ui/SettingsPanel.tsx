@@ -1,6 +1,7 @@
 import { useDisplaySettings, type ScaleSetting } from '../map/displaySettings';
 import { scaleDenominator, useMapStatus } from '../map/mapStatus';
 import { formatResolution } from './format';
+import { InfoHint } from './InfoHint';
 
 /** Thresholds offered in the selects (m/px); a stored odd value is added. */
 const STEPS = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2];
@@ -20,9 +21,9 @@ export function SettingsPanel() {
   const resolution = useMapStatus((s) => s.resolution);
   return (
     <div className="scale-settings" aria-label="Einstellungen">
-      <p className="hint">
+      <InfoHint>
         Details erscheinen erst, wenn die Karte weit genug vergrößert ist. Die Einstellungen gelten für dieses Gerät.
-      </p>
+      </InfoHint>
       {SETTINGS.map(([key, label]) => {
         const value = scales[key];
         const steps = STEPS.includes(value) ? STEPS : [...STEPS, value].sort((a, b) => a - b);

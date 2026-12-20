@@ -326,7 +326,7 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 
 ## Stand-Detaileditor und Items
 
-Ein benannter Stand öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem. Items stehen dort nur rechtwinklig zum Zelt.
+Ein benannter Stand (oder Sonderbereich, siehe „Genehmigungspläne“, Schema 9) öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem. Items stehen dort nur rechtwinklig zum Zelt.
 
 **Ansicht**
 
@@ -642,6 +642,17 @@ Anpassung Genehmigungspläne nach Etappe 12 (Schema 8; ersetzt die Punkte oben, 
 - **Begrenzung ohne Zaun:** im Reiter „Zäune“ als freie Linie (ohne Raster, ohne Material) für den Umriss im Genehmigungsplan, gestrichelt in Zaunrot.
 - **Feuerlöscher** (ABC, Fettbrand) rasten an Stände, Bühnen, Stellplätze (Foodtrucks) und WC-Bereiche an und bewegen sich mit ihnen. Sie stehen in der Standliste (Spalte „Feuerlöscher“), in der neuen Auswertung „Feuerlöscher“ und in der Aufbautenliste. Ein angehängter Feuerlöscher zählt für die Prüfregel „Feuerstelle ohne Feuerlöscher“.
 
+Sonderbereiche und Notausgang-Schild (Schema 9; ersetzt die Punkte oben, wo sie sich widersprechen):
+
+- **Reiter „Bauten“** hat zwei Teile: die Sonderbauten aus dem Katalog wie bisher und darunter die **Sonderbereiche** Toilettenbereich (`wc`), Lagerbereich (`storage`) und Custom-Bereich (`custom`).
+- **Sonderbereich = Fläche mit Polygon:** Ecke für Ecke gezeichnet (Doppelklick oder Enter schließt), gespeichert als Fläche (`Footprint`) mit `outline` in lokalen Metern um `placement`. Die erste Kante gibt die Achsen vor; daran stehen die Items rechtwinklig. Ausgewählt lassen sich die Ecken ziehen, auf Kantenmitten neue Ecken einfügen, und eine Ecke auf ihre Nachbarecke gezogen verschwindet (mindestens 3). Sich kreuzende Kanten werden abgelehnt. Eckenänderungen verschieben keine Items.
+- **Jeder Sonderbereich ist ein Stand für sich** (Art = Bereichsart, feste Farbe) mit automatischem Namen „Toilettenbereich 1“, „Lagerbereich 1“ …; er verbindet sich nie mit anderen Flächen und wird wie ein Stand im Editor bestückt.
+- **Item-Regeln:** Toilettenbereich nur WC-Items (WC-Kabine, Barrierefreies WC, Urinal, Handwaschbecken) und Freiräume; Stände und Lagerbereiche alles außer WC-Items (Lager also auch Biertische); Custom-Bereich alles. Eigene Items gelten wie Biertische. Der Editor bietet nur passende Items an; ein unpassendes Item (z. B. aus einer alten Datei) erscheint als Warnung in der Prüfliste.
+- **Migration 8 → 9:** Die rechteckigen WC-Bereiche werden Toilettenbereiche, ihr Rechteck wird zum Umriss mit 4 Ecken (Items bleiben stehen); WC-Bereiche ohne Stand bekommen einen eigenen, unbenannte einen Standardnamen.
+- **Notausgang-Schild:** Statt Zeichen am Start und Pfeil am Ende gibt es nur noch ein Schild am Ende des Korridors: grünes Rettungszeichen mit Figur und Tür plus Richtungspfeil (45°-Schritte); zeigt der Pfeil nach links, stehen Pfeil und Figur links. Keine weiteren Pfeile im Korridor. Beim Zaun-Notausgang steht das Schild außen vor der Öffnung.
+- **Keine Beschriftung an Notausgängen**, weder auf der Karte noch im Genehmigungsplan; Namen und Breiten stehen im Breitennachweis.
+- **Infobutton:** Längere Erklärtexte in den Panels und Dialogen sind hinter einem kleinen „Info“-Knopf eingeklappt.
+
 ## Benutzer, Rechte und Bearbeitungssperre
 
 Jedes Projekt hat Mitglieder mit Rollen. Bearbeiten kann immer nur eine Person gleichzeitig, und nur wer vom Besitzer das Recht dazu bekommen hat. Alle anderen Mitglieder sehen den Plan nur an und bekommen Änderungen live angezeigt.
@@ -761,6 +772,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
     - Besucherflächen, Rettungswege mit lichter Breite und Breitennachweis, Notausgänge und Tore mit Fluchtrichtung, Sicherheitszeichen (ISO 7010), Feuerlöscher, Feuerstellen und Gas, Sanitätsstation, Ordnungsdienst, Einlass, Sammelplatz, Feuerwehr-Freihalteflächen, Hydranten, Bemaßungen, Beschriftungen (Straßennamen, Hausnummern, Hauseingänge)
     - Festgelegt: keine Besucherberechnung aus Flächen (Besucher von Hand), Rettungswege als grünes Band mit Breite, Breitennachweis automatisch nach Kapazität, Mitwirkende je Stand/Bühne/Fläche plus Zuschlag (siehe „Genehmigungspläne“)
     - Anpassung danach (Schema 8): Strom/Wasser aus den Plänen, WC-Bereich, Notausgänge mit Korridor oder im Zaun (max. 2 Elemente), Außenbegrenzung, Begrenzung ohne Zaun, Zaunraster exakt 3,50 m, Feuerlöscher an Ständen
+    - Danach (Schema 9): Sonderbereiche als Polygon (Toiletten, Lager, Custom) mit Item-Regeln, Notausgang-Schild mit Pfeil am Ende, keine Beschriftung an Notausgängen, Infobutton für lange Erklärungen
 
 **Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
 
@@ -838,3 +850,10 @@ Die mit (E1) bis (E8) markierten Fragen müssen spätestens vor der jeweiligen E
 - [ ] Pfeil am Ende eines Notausgangs: frei drehbar oder in Stufen? -> Winkel sollen einstellbar sein in 45 grad Schritten
 - [ ] Welche Zäune kommen in den Genehmigungsplan? -> Immer nur markierte (Außenbegrenzung)
 - [ ] Strom und Wasser im Plan: nur ausblenden oder samt kW-Spalte raus? -> Komplett raus
+
+**Sonderbereiche und Notausgang-Schild (Schema 9)**
+
+- [ ] Was passiert mit dem rechteckigen WC-Bereich? -> Ersetzen + umwandeln (Polygon-Toilettenbereich, Items bleiben)
+- [ ] Was darf in den Lagerbereich, wohin dürfen eigene Items? -> Lager: alles außer WC; eigene Items überall außer im Toilettenbereich
+- [ ] Wie sieht ein Korridor-Notausgang mit nur einem Pfeil aus? -> Nur das Schild mit Pfeil am Ende, kein Zeichen am Start
+- [ ] Gilt „keine Beschriftung“ auch im PDF? -> Überall weg

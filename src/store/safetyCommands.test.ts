@@ -112,3 +112,47 @@ describe('safety commands', () => {
     expect(p().footprints[0]).not.toHaveProperty('staff');
   });
 });
+
+describe('zones', () => {
+  const square: [number, number][] = [[0, 0], [6, 0], [6, 4], [0, 4]];
+
+  it('draws a zone as its own named stand and reshapes it in one undo step', async () => {
+    const { addZone, setZoneOutline, addItem } = await import('./commands');
+    const standId = addZone('wc', square)!;
+    const s = p().stands.find((x) => x.id === standId)!;
+    expect(s).toMatchObject({ kind: 'wc', name: 'Toilettenbereich 1', color: '#5c9ead' });
+    expect(store().history.past.at(-1)?.label).toBe('Toilettenbereich zeichnen');
+    const fp = p().footprints[0]!;
+    expect(fp).toMatchObject({ kind: 'wc', standId, outline: [[-3, -2], [3, -2], [3, 2], [-3, 2]] });
+    expect(addZone('storage', square)).not.toBeNull();
+    expect(p().stands.at(-1)?.name).toBe('Lagerbereich 1');
+
+    // A crossing outline is refused; a valid one changes only the corners.
+    expect(setZoneOutline(fp.id, [[0, 0], [6, 4], [6, 0], [0, 4]])).toBe(false);
+    expect(setZoneOutline(fp.id, [[0, 0], [8, 0], [8, 4], [0, 4]])).toBe(true);
+    expect(p().footprints[0]!.outline).toEqual([[-3, -2], [5, -2], [5, 2], [-3, 2]]);
+    expect(p().footprints[0]!.placement).toEqual(fp.placement);
+    store().undo();
+    expect(p().footprints[0]!.outline).toEqual(fp.outline);
+
+    // Only items that fit the kind of zone go in.
+    expect(addItem(standId, 'builtin:item-table', [0, 0], 0)).toBeNull();
+    expect(addItem(standId, 'builtin:item-wc', [0, 0], 0)).not.toBeNull();
+  });
+
+  it('refuses a polygon that crosses itself', async () => {
+    const { addZone } = await import('./commands');
+    expect(addZone('custom', [[0, 0], [4, 4], [4, 0], [0, 4]])).toBeNull();
+    expect(p().footprints).toEqual([]);
+  });
+
+  it('copies a zone with its outline as a new named zone', async () => {
+    const { addZone } = await import('./commands');
+    addZone('wc', square);
+    const fp = p().footprints[0]!;
+    const copy = duplicateSelection([fp.id], [], [10, 0]).footprints[0]!;
+    const c = p().footprints.find((f) => f.id === copy)!;
+    expect(c.outline).toEqual(fp.outline);
+    expect(p().stands.find((s) => s.id === c.standId)).toMatchObject({ kind: 'wc', name: 'Toilettenbereich 2' });
+  });
+});

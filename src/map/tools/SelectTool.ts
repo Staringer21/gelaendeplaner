@@ -24,8 +24,9 @@ import {
   translateSafety,
   withVertices,
 } from '../../domain/safety/geometry';
-import type { FenceRun, Placement, Project, SafetyObject, SafetySymbol, Vec2 } from '../../domain/types';
-import { deleteSelection, duplicateSelection, setFenceGeometry, setNetworkGeometry, transformSelection, type NetworkGeometry } from '../../store/commands';
+import type { FenceRun, Footprint, Placement, Project, SafetyObject, SafetySymbol, Vec2 } from '../../domain/types';
+import { isSimpleRing, isZoneKind, outlineWorld } from '../../domain/zones/zones';
+import { deleteSelection, duplicateSelection, setFenceGeometry, setNetworkGeometry, setZoneOutline, transformSelection, type NetworkGeometry } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import {
   sameTarget,
@@ -97,7 +98,8 @@ type State =
     }
   | { kind: 'box'; start: Vec2; end: Vec2 }
   | { kind: 'cableVertex'; segmentId: string; index: number; vertices: Vec2[]; start: Vec2; moved: boolean }
-  | { kind: 'safetyVertex'; original: SafetyObject; index: number; vertices: Vec2[]; start: Vec2; moved: boolean };
+  | { kind: 'safetyVertex'; original: SafetyObject; index: number; vertices: Vec2[]; start: Vec2; moved: boolean }
+  | { kind: 'zoneVertex'; footprintId: string; index: number; vertices: Vec2[]; start: Vec2; moved: boolean };
 
 const project = () => useProjectStore.getState().project;
 const targets = () => useSelection.getState().targets;
@@ -149,7 +151,7 @@ function movingSafety(p: Project, footprintIds: ReadonlySet<string>): SafetyObje
     .filter((o): o is SafetyObject => !!o);
 }
 
-/** A dragged extinguisher snaps to the stand, stage, pitch or WC area it is dropped at. */
+/** A dragged extinguisher snaps to the stand, stage, pitch or zone it is dropped at. */
 function resnap(p: Project, o: SafetyObject, resolution: number): SafetyObject {
   if (o.type !== 'symbol' || !isAttachable(o.kind) || !o.position) return o;
   const snap = attachAt(p, o.position, snapRadiusMetres(resolution));
@@ -165,6 +167,30 @@ function singleShaped(p: Project): SafetyObject | null {
   if (t.length !== 1 || t[0]!.type !== 'safety') return null;
   const o = p.safety.find((x) => x.id === t[0]!.id);
   return o && safetyVertices(o).length > 0 ? o : null;
+}
+
+/** The one selected zone (selected as its stand or as the area), unless its position is locked. */
+function singleZone(p: Project): Footprint | null {
+  const t = targets();
+  if (t.length !== 1) return null;
+  const target = t[0]!;
+  let id: string | undefined;
+  if (target.type === 'footprint') id = target.id;
+  else if (target.type === 'stand') {
+    const stand = p.stands.find((s) => s.id === target.id);
+    if (stand && !stand.locked && stand.footprintIds.length === 1) id = stand.footprintIds[0];
+  }
+  const fp = id ? p.footprints.find((f) => f.id === id) : undefined;
+  if (!fp || !isZoneKind(fp.kind) || !fp.outline || fp.outline.length < 3) return null;
+  return hasLockedPosition(p, [fp.id]) ? null : fp;
+}
+
+/** Edge midpoints of a closed polygon, with the index a new corner gets. */
+function ringMidpoints(points: Vec2[]): { at: Vec2; index: number }[] {
+  return points.map((a, i) => {
+    const b = points[(i + 1) % points.length]!;
+    return { at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], index: i + 1 };
+  });
 }
 
 /** The one selected cable (for vertex handles), if exactly one cable is selected. */
@@ -240,6 +266,8 @@ export class SelectTool implements Tool {
   readonly name = 'select';
   private state: State = { kind: 'idle' };
   private readonly env: ToolEnv;
+  /** Resolution of the last corner drag, for merging a corner into its neighbour. */
+  private zoneResolution = 1;
 
   constructor(env: ToolEnv) {
     this.env = env;
@@ -259,6 +287,8 @@ export class SelectTool implements Tool {
         return 'Ziehen verschiebt den Stützpunkt · Esc bricht ab';
       case 'safetyVertex':
         return 'Ziehen verschiebt den Punkt · Esc bricht ab';
+      case 'zoneVertex':
+        return 'Ziehen verschiebt die Ecke · auf die Nachbarecke ziehen entfernt sie · Esc bricht ab';
     }
     const t = targets();
     const multi = useSelection.getState().multi;
@@ -286,6 +316,7 @@ export class SelectTool implements Tool {
     if (locked) {
       return 'Position gesperrt: Verschieben und Drehen sind aus · Entf löscht · Strg+D dupliziert';
     }
+    if (pr && singleZone(pr)) return 'Ziehen verschiebt · Ecken ziehen ändert die Form, Punkte auf den Kanten fügen Ecken ein · R dreht 15° · Entf löscht';
     return 'Ziehen verschiebt · Griff dreht · R dreht 15° · Entf löscht · Strg+D dupliziert · Doppelklick wählt ein Zelt';
   }
 
@@ -293,8 +324,8 @@ export class SelectTool implements Tool {
     const p = project();
     if (!p) return '';
     if (this.state.kind === 'rotating' || this.state.kind === 'fenceHandle') return 'grabbing';
-    if (this.state.kind === 'safetyVertex') return 'grabbing';
-    if (this.onHandle(p, e) || this.fenceHandleAt(p, e) || this.cableVertex(p, e) || this.safetyVertex(p, e)) return 'grab';
+    if (this.state.kind === 'safetyVertex' || this.state.kind === 'zoneVertex') return 'grabbing';
+    if (this.onHandle(p, e) || this.fenceHandleAt(p, e) || this.cableVertex(p, e) || this.safetyVertex(p, e) || this.zoneVertex(p, e)) return 'grab';
     const nh = netHit(p, e);
     if (nh) return readOnly() || nh.kind === 'segment' ? 'pointer' : 'move';
     if (safetyHit(p, e)) return readOnly() ? 'pointer' : 'move';
@@ -362,6 +393,19 @@ export class SelectTool implements Tool {
     return mid ? { o, index: mid.index, insert: true } : null;
   }
 
+  /** Corner or edge midpoint of the selected zone under the pointer. */
+  private zoneVertex(p: Project, e: ToolPointer): { fp: Footprint; index: number; insert: boolean } | null {
+    if (readOnly()) return null;
+    const fp = singleZone(p);
+    if (!fp) return null;
+    const r = NETWORK.hitPx * e.resolution;
+    const corners = outlineWorld(fp);
+    const vi = corners.findIndex((v) => distance(v, e.coordinate) <= r);
+    if (vi >= 0) return { fp, index: vi, insert: false };
+    const mid = ringMidpoints(corners).find((m) => distance(m.at, e.coordinate) <= r);
+    return mid ? { fp, index: mid.index, insert: true } : null;
+  }
+
   down(e: ToolPointer): boolean {
     const p = project();
     if (!p) return false;
@@ -388,6 +432,14 @@ export class SelectTool implements Tool {
       const vertices = seg.vertices.map((v): Vec2 => [v[0], v[1]]);
       if (cv.insert) vertices.splice(cv.index, 0, [e.coordinate[0], e.coordinate[1]]);
       this.state = { kind: 'cableVertex', segmentId: cv.id, index: cv.index, vertices, start: e.coordinate, moved: cv.insert };
+      return true;
+    }
+
+    const zv = this.zoneVertex(p, e);
+    if (zv) {
+      const vertices = outlineWorld(zv.fp);
+      if (zv.insert) vertices.splice(zv.index, 0, [e.coordinate[0], e.coordinate[1]]);
+      this.state = { kind: 'zoneVertex', footprintId: zv.fp.id, index: zv.index, vertices, start: e.coordinate, moved: zv.insert };
       return true;
     }
 
@@ -515,10 +567,11 @@ export class SelectTool implements Tool {
       if (s.safetyOriginals.length) s.safetyMoved = s.safetyOriginals.map((o) => translateSafety(o, offset));
       if (s.attachedFollow.length) s.followMoved = followed(s.attachedFollow, s.moved);
       s.resolution = e.resolution;
-    } else if (s.kind === 'cableVertex' || s.kind === 'safetyVertex') {
+    } else if (s.kind === 'cableVertex' || s.kind === 'safetyVertex' || s.kind === 'zoneVertex') {
       if (!s.moved && distance(e.coordinate, s.start) < DRAG_THRESHOLD_PX * e.resolution) return;
       s.moved = true;
       s.vertices[s.index] = [e.coordinate[0], e.coordinate[1]];
+      if (s.kind === 'zoneVertex') this.zoneResolution = e.resolution;
     } else if (s.kind === 'rotating') {
       const v = sub(e.coordinate, s.pivot);
       let angle = Math.atan2(v[1], v[0]) - s.startAngle;
@@ -566,6 +619,8 @@ export class SelectTool implements Tool {
       if (s.moved) setNetworkGeometry({ nodes: new Map(), segments: new Map([[s.segmentId, s.vertices]]) }, 'Leitung ändern');
     } else if (s.kind === 'safetyVertex') {
       if (s.moved) transformSelection(new Map(), new Map(), 'Form ändern', undefined, new Map([[s.original.id, withVertices(s.original, s.vertices)]]));
+    } else if (s.kind === 'zoneVertex') {
+      if (s.moved) setZoneOutline(s.footprintId, dropMergedCorner(s.vertices, s.index, NETWORK.hitPx * this.zoneResolution));
     } else if (s.kind === 'pressed') {
       if (s.moved || s.fencesMoved || s.netMoved || s.safetyMoved) {
         const safety = s.safetyMoved ? new Map(s.safetyMoved.map((o) => [o.id, resnap(p, o, s.resolution)])) : undefined;
@@ -773,6 +828,11 @@ export class SelectTool implements Tool {
       pv.safety = [withVertices(s.original, s.vertices)];
       pv.movingIds = [s.original.id];
       pv.points = s.vertices.map((at, i) => ({ at, active: i === s.index }));
+    } else if (s.kind === 'zoneVertex') {
+      const corners = dropMergedCorner(s.vertices, s.index, NETWORK.hitPx * this.zoneResolution);
+      pv.rects = [{ corners, conflict: !isSimpleRing(corners) }];
+      pv.movingIds = [s.footprintId];
+      pv.points = s.vertices.map((at, i) => ({ at, active: i === s.index }));
     } else if (s.kind === 'rotating') {
       pv.rects = conflictRects(s.rotated);
       pv.movingIds = s.rotated.map((x) => x.id);
@@ -808,9 +868,24 @@ export class SelectTool implements Tool {
         pv.points.push(...safetyVertices(shaped).map((at) => ({ at })));
         pv.midpoints.push(...safetyMidpoints(shaped).map((m) => m.at));
       }
+      const zone = readOnly() ? null : singleZone(p);
+      if (zone) {
+        const corners = outlineWorld(zone);
+        pv.points.push(...corners.map((at) => ({ at })));
+        pv.midpoints.push(...ringMidpoints(corners).map((m) => m.at));
+      }
     }
     return pv;
   }
+}
+
+/** A dragged corner dropped onto a neighbour merges with it (a zone keeps at least three corners). */
+function dropMergedCorner(vertices: Vec2[], index: number, radius: number): Vec2[] {
+  if (vertices.length <= 3) return vertices;
+  const n = vertices.length;
+  const v = vertices[index]!;
+  const near = [vertices[(index + n - 1) % n]!, vertices[(index + 1) % n]!].some((w) => distance(v, w) <= radius);
+  return near ? vertices.filter((_, i) => i !== index) : vertices;
 }
 
 /** Signs attached to any of these footprints. */

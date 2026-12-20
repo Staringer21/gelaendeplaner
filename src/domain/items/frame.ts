@@ -2,6 +2,8 @@ import { footprintShape } from '../footprints/shapes';
 import { localToWorld, worldToLocal } from '../geometry/rect';
 import { normalizeAngle } from '../geometry/vec';
 import type { Footprint, ItemInstance, Placement, Project, Stand, Vec2 } from '../types';
+import { ITEMS } from '../config';
+import { areaInBox } from '../zones/zones';
 import { itemEntryOf, itemSize } from './catalog';
 
 /**
@@ -46,8 +48,13 @@ export function standTents(project: Project, stand: Stand): Footprint[] {
 
 export interface TentBox {
   id: string;
+  /** Bounding box in stand-local metres (the tent itself for rectangles). */
   box: Box;
   turns: Turns;
+  /** Corners in stand-local metres: four for a tent, the polygon for a zone. */
+  polygon: Vec2[];
+  /** True for a zone polygon. */
+  zone: boolean;
 }
 
 /** The stand's tents as boxes in stand-local metres. */
@@ -55,11 +62,51 @@ export function tentBoxes(project: Project, frame: StandFrame): TentBox[] {
   const stand = project.stands.find((s) => s.id === frame.standId);
   if (!stand) return [];
   return standTents(project, stand).map((f) => {
-    const corners = footprintShape(project, f).corners.map((c) => toStand(frame, c));
+    const shape = footprintShape(project, f);
+    const corners = shape.corners.map((c) => toStand(frame, c));
     const xs = corners.map((c) => c[0]);
     const ys = corners.map((c) => c[1]);
-    return { id: f.id, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], turns: tentTurns(frame, f) };
+    return {
+      id: f.id,
+      box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      turns: tentTurns(frame, f),
+      polygon: corners,
+      zone: !!shape.outline,
+    };
   });
+}
+
+const boxArea = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+
+/** True if a box (stand-local) sticks out of the tents or zone polygons (beyond the tolerance). */
+export function sticksOut(box: Box, rooms: readonly TentBox[]): boolean {
+  const t = ITEMS.outsideTolerance;
+  const inner: Box = [box[0] + t, box[1] + t, box[2] - t, box[3] - t];
+  const covered = rooms.reduce((sum, r) => sum + areaInBox(r.polygon, inner), 0);
+  return covered < boxArea(inner) - 1e-6;
+}
+
+/**
+ * Snap targets of the rooms: a tent's box; for a zone, its axis-parallel edges as flat boxes
+ * (slanted edges give no target).
+ */
+export function roomSnapTargets(rooms: readonly TentBox[]): Box[] {
+  const out: Box[] = [];
+  for (const r of rooms) {
+    if (!r.zone) {
+      out.push(r.box);
+      continue;
+    }
+    const n = r.polygon.length;
+    for (let i = 0; i < n; i++) {
+      const a = r.polygon[i]!;
+      const b = r.polygon[(i + 1) % n]!;
+      if (Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6) {
+        out.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
+      }
+    }
+  }
+  return out;
 }
 
 /** An item as the editor sees it. */

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useCloud, type CloudSession } from '../store/cloud';
 import { Dialog } from './Dialog';
 import { backendErrorText, showNotice } from './notices';
+import { InfoHint } from './InfoHint';
 
 /** Sign in, create an account, change the password, sign out. No e-mails are sent. */
 export function AccountDialog({ cloud, onClose }: { cloud: CloudSession; onClose: () => void }) {
@@ -119,10 +120,10 @@ export function AccountDialog({ cloud, onClose }: { cloud: CloudSession; onClose
           </button>
         </div>
       </form>
-      <p className="hint">
+      <InfoHint>
         Mit einem Konto liegen Projekte in der Cloud und können mit anderen geteilt werden. Es werden keine E-Mails
         verschickt; ein neues Konto ist sofort nutzbar. Passwort: mindestens 8 Zeichen.
-      </p>
+      </InfoHint>
     </Dialog>
   );
 }

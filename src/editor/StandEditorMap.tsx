@@ -14,7 +14,7 @@ import { Fill, Stroke, Style, Text } from 'ol/style';
 import 'ol/ol.css';
 import { ITEMS } from '../domain/config';
 import { itemEntryOf } from '../domain/items/catalog';
-import { fromStand, standFrame, standItems, tentBoxes, type Box, type StandFrame } from '../domain/items/frame';
+import { fromStand, standFrame, standItems, tentBoxes, type Box, type StandFrame, type TentBox } from '../domain/items/frame';
 import { itemIssues } from '../domain/validation';
 import type { Project, Vec2 } from '../domain/types';
 import { itemFeatures } from '../map/layers/itemLayer';
@@ -86,10 +86,26 @@ function gridFeatures(extent: number[], resolution: number): Feature[] {
 
 /**
  * Tents with their side lengths as dimension chains outside the stand: widths below it,
- * depths left of it (one chain segment per distinct tent side).
+ * depths left of it (one chain segment per distinct tent side). A zone shows its polygon with
+ * each edge length next to the edge.
  */
-function tentFeatures(boxes: Box[], resolution: number): Feature[] {
+function tentFeatures(rooms: TentBox[], resolution: number): Feature[] {
   const out: Feature[] = [];
+  const boxes = rooms.filter((r) => !r.zone).map((r) => r.box);
+  for (const r of rooms) {
+    if (!r.zone) continue;
+    const f = new Feature(new Polygon([[...r.polygon, r.polygon[0]!]]));
+    f.setStyle(tentStyle);
+    out.push(f);
+    r.polygon.forEach((a, i) => {
+      const b = r.polygon[(i + 1) % r.polygon.length]!;
+      const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const upright = angle > Math.PI / 2 || angle < -Math.PI / 2 ? angle + Math.PI : angle;
+      const t = new Feature(new Point([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]));
+      t.setStyle(dimText(`${formatDecimal(Math.hypot(b[0] - a[0], b[1] - a[1]), 2)} m`, -upright));
+      out.push(t);
+    });
+  }
   if (boxes.length === 0) return out;
   const gap = 18 * resolution;
   const minX = Math.min(...boxes.map((b) => b[0]));
@@ -207,7 +223,7 @@ export function StandEditorMap({ standId }: { standId: string }) {
         preview.getSource()!.clear(true);
         if (!project || !frame) return;
         grid.getSource()!.addFeatures(gridFeatures(extent, resolution));
-        tents.getSource()!.addFeatures(tentFeatures(tentBoxes(project, frame).map((t) => t.box), resolution));
+        tents.getSource()!.addFeatures(tentFeatures(tentBoxes(project, frame), resolution));
         const { selected } = useEditor.getState();
         const pv = tool.preview();
         const moving = new Set(pv.movingIds);

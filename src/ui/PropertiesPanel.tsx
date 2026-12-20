@@ -5,12 +5,13 @@ import { chainOf, chainRuns, fenceGaps, type FenceChain } from '../domain/fences
 import { runLength } from '../domain/fences/geometry';
 import { chainMaterial } from '../domain/fences/material';
 import { fenceExitAt, outwardSide } from '../domain/safety/exits';
-import { projectShapeIndex, type Shape } from '../domain/footprints/shapes';
+import { projectShapeIndex, shapeArea, type Shape } from '../domain/footprints/shapes';
 import { degToRad, normalizeAngle, radToDeg } from '../domain/geometry/vec';
 import { STAND_PALETTE } from '../domain/stands/colors';
 import { checkJoin, standArea, standShapes, type JoinProblem } from '../domain/stands/grouping';
 import { centroidOf, transformShapes } from '../domain/stands/snapping';
-import type { FenceSide, Footprint, Placement, Project, Stand } from '../domain/types';
+import type { FenceSide, Footprint, Placement, Project, Stand, ZoneKind } from '../domain/types';
+import { isZoneKind, ZONE_LABEL } from '../domain/zones/zones';
 import {
   deleteFootprints,
   deleteSelection,
@@ -39,17 +40,47 @@ import { SafetyProps, StaffRow } from './SafetyProps';
 import { formatCoordinate } from './format';
 import { InspectorHead, Metric, MetricGrid, MetricInput } from './Inspector';
 import { formatDecimal, formatFixed, footprintName, hasFootprintLabel, KIND_LABEL, parseDecimal, standName } from './names';
+import { InfoHint } from './InfoHint';
 
 const JOIN_PROBLEM_TEXT: Record<JoinProblem, string> = {
   empty: 'Nichts ausgewählt.',
-  'not-tent':
-    'Nur Zelte (zu einem Stand), Bühnenflächen (zu einer Bühne) oder WC-Bereiche lassen sich verbinden, keine Stellplätze oder Sonderbauten.',
-  mixed: 'Zelte, Bühnenflächen und WC-Bereiche lassen sich nicht miteinander verbinden.',
+  'not-tent': 'Nur Zelte (zu einem Stand) oder Bühnenflächen (zu einer Bühne) lassen sich verbinden, keine Stellplätze oder Sonderbauten.',
+  mixed: 'Zelte, Bühnenflächen und Sonderbereiche lassen sich nicht miteinander verbinden.',
+  zone: 'Sonderbereiche werden nicht verbunden: zieh stattdessen die Ecken eines Bereichs größer.',
   'not-right-angled': 'Die Flächen stehen nicht rechtwinklig zueinander.',
   'not-connected': 'Die Flächen berühren sich nicht zu einem zusammenhängenden Verbund.',
 };
 
-/** Texts that depend on the kind of stand: stand (tents), stage, WC area. */
+/** Tooltip of the "einrichten" button: what goes into this kind of stand. */
+const FIT_TITLE: Record<Stand['kind'], string> = {
+  stand: 'Items wie Biertische im Stand setzen',
+  stage: '',
+  wc: 'WC-Kabinen, Urinale und Waschbecken setzen',
+  storage: 'Items wie Kühlschränke oder Biertische ins Lager setzen (keine WC-Items)',
+  custom: 'Beliebige Items setzen',
+};
+
+/** Texts of a zone (Sonderbereich); it never joins, so join texts are not shown. */
+function zoneText(kind: ZoneKind) {
+  const one = ZONE_LABEL[kind];
+  return {
+    one,
+    part: 'Fläche',
+    parts: 'Flächen',
+    unnamed: `${one} ohne Namen`,
+    nameLabel: `Name des ${one}s`,
+    newName: `Name des neuen ${one}s`,
+    placeholder: 'Name (Pflicht)',
+    create: `Als ${one} anlegen`,
+    detach: '',
+    dissolve: '',
+    join: '',
+    merge: '',
+    fit: `${one} einrichten`,
+  };
+}
+
+/** Texts that depend on the kind of stand: stand (tents), stage, zone. */
 const STAND_TEXT: Record<
   Stand['kind'],
   { one: string; part: string; parts: string; unnamed: string; nameLabel: string; newName: string; placeholder: string; create: string; detach: string; dissolve: string; join: string; merge: string; fit: string }
@@ -84,21 +115,9 @@ const STAND_TEXT: Record<
     merge: 'Bühnen zusammenführen',
     fit: '',
   },
-  wc: {
-    one: 'WC-Bereich',
-    part: 'Fläche',
-    parts: 'Flächen',
-    unnamed: 'WC-Bereich ohne Namen',
-    nameLabel: 'Name des WC-Bereichs',
-    newName: 'Name des neuen WC-Bereichs',
-    placeholder: 'Name, z. B. WC Nord (Pflicht)',
-    create: 'Als WC-Bereich anlegen',
-    detach: 'Aus WC-Bereich lösen',
-    dissolve: 'WC-Bereich auflösen',
-    join: 'Zu WC-Bereich verbinden',
-    merge: 'WC-Bereiche zusammenführen',
-    fit: 'WC-Bereich einrichten',
-  },
+  wc: zoneText('wc'),
+  storage: zoneText('storage'),
+  custom: zoneText('custom'),
 };
 
 /** Rotation shown to the user: degrees in [0, 360), one decimal. */
@@ -191,14 +210,22 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
   };
 
   const label = hasFootprintLabel(fp.kind) && fp.label?.trim() ? ` · ${fp.label.trim()}` : '';
+  const zone = isZoneKind(fp.kind);
+  const area = shapeArea(shape);
   return (
     <>
       <InspectorHead
-        title={entry.name}
-        type={`${KIND_LABEL[fp.kind]} ${formatDecimal(size.width)} × ${formatDecimal(size.depth)} m · ${formatDecimal(size.width * size.depth, 1)} m²${label}`}
+        title={zone && stand ? stand.name?.trim() || entry.name : entry.name}
+        type={
+          zone
+            ? `${KIND_LABEL[fp.kind]} · ${fp.outline?.length ?? 0} Ecken · ${formatDecimal(area, 1)} m²`
+            : `${KIND_LABEL[fp.kind]} ${formatDecimal(size.width)} × ${formatDecimal(size.depth)} m · ${formatDecimal(area, 1)} m²${label}`
+        }
       />
       <MetricGrid>
-        {individual ? (
+        {zone ? (
+          <Metric label="Ecken">{fp.outline?.length ?? 0}</Metric>
+        ) : individual ? (
           <>
             <MetricInput label="Breite" inputLabel="Breite in Metern" unit="m" value={formatDecimal(size.width)} onCommit={commitSize('width')} />
             <MetricInput label="Tiefe" inputLabel="Tiefe in Metern" unit="m" value={formatDecimal(size.depth)} onCommit={commitSize('depth')} />
@@ -210,7 +237,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
           </>
         )}
         <RotationInput shapes={[shape]} reference={shape} locked={!!stand?.locked} />
-        <Metric label="Fläche">{formatDecimal(size.width * size.depth, 1)} m²</Metric>
+        <Metric label="Fläche">{formatDecimal(area, 1)} m²</Metric>
       </MetricGrid>
       {individual && fp.size && (
         <button type="button" className="link" onClick={() => setFootprintSize(fp.id, null)}>
@@ -239,7 +266,7 @@ function FootprintProps({ project, fp }: { project: Project; fp: Footprint }) {
       </dl>
       <FoodTruckPower project={project} fp={fp} />
       <div className="props-actions">
-        {stand && (
+        {stand && !zone && (
           <button type="button" onClick={() => detachFromStand([fp.id])}>
             {STAND_TEXT[stand.kind].detach}
           </button>
@@ -272,7 +299,9 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
   }
   const text = STAND_TEXT[stand.kind];
   const fittable = isFittable(stand.kind);
+  const zone = isZoneKind(stand.kind);
   const n = stand.footprintIds.length;
+  const corners = zone && n === 1 ? (project.footprints.find((f) => f.id === stand.footprintIds[0])?.outline?.length ?? 0) : 0;
   const area = standArea(shapes);
   return (
     <>
@@ -284,7 +313,7 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
       <MetricGrid>
         <Metric label="Fläche">{formatDecimal(area, 1)} m²</Metric>
         {reference && <RotationInput shapes={shapes} reference={reference} locked={!!stand.locked} />}
-        <Metric label={text.parts}>{n}</Metric>
+        {corners ? <Metric label="Ecken">{corners}</Metric> : <Metric label={text.parts}>{n}</Metric>}
         {fittable && <StandItemsMetric project={project} standId={stand.id} />}
       </MetricGrid>
       <dl className="props">
@@ -310,37 +339,44 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             gesperrt (nicht verschieben/drehen)
           </label>
         </dd>
-        <dt>{text.parts}</dt>
-        <dd>
-          {[...counts].map(([name, n]) => (
-            <div key={name}>
-              {n} × {name}
-            </div>
-          ))}
-        </dd>
+        {!zone && (
+          <>
+            <dt>{text.parts}</dt>
+            <dd>
+              {[...counts].map(([name, n]) => (
+                <div key={name}>
+                  {n} × {name}
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
         <OwnerNetworkRows project={project} ownerId={stand.id} />
       </dl>
-      <p className="hint">{`Doppelklick auf ${stand.kind === 'stand' ? 'ein Zelt wählt nur dieses Zelt' : 'eine Fläche wählt nur diese Fläche'}.`}</p>
+      {zone ? (
+        <InfoHint>
+          Ecken ziehen ändert die Form, ein Punkt auf einer Kante fügt eine Ecke ein, eine Ecke auf ihre Nachbarecke gezogen entfernt sie. Die Items
+          bleiben dabei stehen.
+        </InfoHint>
+      ) : (
+        <p className="hint">{`Doppelklick auf ${stand.kind === 'stand' ? 'ein Zelt wählt nur dieses Zelt' : 'eine Fläche wählt nur diese Fläche'}.`}</p>
+      )}
       <div className="props-actions">
         {fittable && (
           <button
             type="button"
             disabled={!stand.name?.trim()}
-            title={
-              !stand.name?.trim()
-                ? 'Erst einen Namen vergeben'
-                : stand.kind === 'wc'
-                  ? 'WC-Kabinen, Urinale und Waschbecken setzen'
-                  : 'Items wie Biertische im Stand setzen'
-            }
+            title={!stand.name?.trim() ? 'Erst einen Namen vergeben' : FIT_TITLE[stand.kind]}
             onClick={() => openStandEditor(stand.id)}
           >
             {text.fit}
           </button>
         )}
-        <button type="button" onClick={() => dissolveStand(stand.id)}>
-          {text.dissolve}
-        </button>
+        {!zone && (
+          <button type="button" onClick={() => dissolveStand(stand.id)}>
+            {text.dissolve}
+          </button>
+        )}
         <button type="button" onClick={() => deleteFootprints([...stand.footprintIds])}>
           Löschen
         </button>
@@ -535,11 +571,11 @@ function FenceChainProps({ project, chain }: { project: Project; chain: FenceCha
       </dl>
       <h4>Material</h4>
       <MaterialTable material={material} testId="fence-chain-material" />
-      <p className="hint">
+      <InfoHint>
         {locked
           ? 'Die Lage ist gesperrt. Elemente lassen sich weiterhin anklicken und beweglich machen.'
           : 'Enden und Knicke ziehen ändert Richtung und Elementzahl (Umschalt: 15°-Schritte). Ein Element anklicken, um es beweglich zu machen.'}
-      </p>
+      </InfoHint>
       <div className="props-actions">
         <button type="button" onClick={() => deleteSelection([], [...chain.runIds])}>
           Löschen

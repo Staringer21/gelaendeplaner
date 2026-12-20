@@ -160,3 +160,25 @@ describe('migration 7 → 8', () => {
     expect(doc.safety).toEqual([{ id: 'e', type: 'exit', form: 'corridor', name: '', points: [[50, 50], [53, 50]], width: 2.4, arrow: 0 }, symbol]);
   });
 });
+
+describe('migration 8 → 9', () => {
+  it('turns WC areas into Toilettenbereiche with their rectangle as outline and a named stand', () => {
+    const footprints = [
+      { id: 'w', kind: 'wc', catalogId: 'builtin:wc-area', placement: { center: [10, 10], rotation: 0 } },
+      { id: 'v', kind: 'wc', catalogId: 'builtin:wc-area', size: { width: 4, depth: 2 }, placement: { center: [30, 10], rotation: 0 }, standId: 's' },
+      { id: 't', kind: 'tent', catalogId: 'builtin:tent-3x3', placement: { center: [0, 0], rotation: 0 } },
+    ];
+    const stands = [{ id: 's', kind: 'wc', footprintIds: ['v'], referenceFootprintId: 'v', color: '#5c9ead' }];
+    const doc = MIGRATIONS[8]!({ schemaVersion: 8, footprints, stands, catalogs: { footprints: [], items: [] } });
+    expect(doc.schemaVersion).toBe(9);
+    const [w, v, t] = doc.footprints as Record<string, unknown>[];
+    expect(w).toMatchObject({ outline: [[-3, -2], [3, -2], [3, 2], [-3, 2]], standId: 'w-zone' });
+    expect(v).toMatchObject({ outline: [[-2, -1], [2, -1], [2, 1], [-2, 1]], standId: 's' });
+    expect(v).not.toHaveProperty('size');
+    expect(t).toEqual(footprints[2]);
+    expect(doc.stands).toEqual([
+      { ...stands[0], name: 'Toilettenbereich 2' },
+      { id: 'w-zone', kind: 'wc', name: 'Toilettenbereich 1', footprintIds: ['w'], referenceFootprintId: 'w', color: '#5c9ead' },
+    ]);
+  });
+});

@@ -123,9 +123,9 @@ describe('exits', () => {
     expect(defaultArrow([[0, 0], [10, 0], [10, 9]])).toBeCloseTo(Math.PI / 2);
   });
 
-  it('places the sign at the corridor start and the arrow at its end', () => {
+  it('places the sign with the arrow at the corridor end', () => {
     const g = exitGeometry(projectWith([]), corridor('c', [[0, 0], [10, 0]], 2))!;
-    expect(g).toMatchObject({ sign: [0, 0], arrowAt: [10, 0], width: 2, corridor: true });
+    expect(g).toMatchObject({ sign: [10, 0], width: 2, corridor: true });
   });
 
   it('opens fence elements, the arrow across the fence', () => {

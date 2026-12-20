@@ -31,6 +31,7 @@ import { InspectorHead } from './Inspector';
 import { ownerName } from '../domain/names';
 import { footprintName, formatDecimal, formatPercent, nodeName, parseDecimal, standName } from './names';
 import { showNotice } from './notices';
+import { InfoHint } from './InfoHint';
 
 export const RATINGS: CeeRating[] = [16, 32];
 
@@ -320,7 +321,7 @@ function ConsumerProps({ project, node }: { project: Project; node: ConsumerNode
         <dd>{node.off ? <span className="muted">ausgeschaltet</span> : <FeedPath project={project} nodeId={node.id} />}</dd>
       </dl>
       {node.itemId && <p className="hint">Verschoben und gelöscht wird das Item im Stand-Editor.</p>}
-      {node.fromCatalog && <p className="hint">Kommt aus dem Katalog: wandert mit dem Objekt und wird mit ihm kopiert und gelöscht.</p>}
+      {node.fromCatalog && <InfoHint>Kommt aus dem Katalog: wandert mit dem Objekt und wird mit ihm kopiert und gelöscht.</InfoHint>}
       {!node.foodTruck && !node.itemId && (
         <div className="props-actions">
           <button type="button" onClick={() => deleteSelection([], [], [node.id], [])}>

@@ -37,9 +37,9 @@ const collator = new Intl.Collator('de');
 /** Display name of a stand or stage without quotes; empty for unnamed ones. */
 const plainName = (s: Stand) => s.name?.trim() ?? '';
 
-const STAND_ORDER: Record<Stand['kind'], number> = { stand: 0, wc: 1, stage: 2 };
+const STAND_ORDER: Record<Stand['kind'], number> = { stand: 0, wc: 1, storage: 2, custom: 3, stage: 4 };
 
-/** Stands first, then WC areas and stages; by name, unnamed last. */
+/** Stands first, then zones and stages; by name, unnamed last. */
 function sortedStands(project: Project): Stand[] {
   return [...project.stands].sort(
     (a, b) =>
@@ -147,7 +147,7 @@ function standReport(project: Project): Report {
     file: 'standliste',
     tables: [
       {
-        title: 'Stände, WC-Bereiche und Bühnen',
+        title: 'Stände, Sonderbereiche und Bühnen',
         columns: [
           text('Name'),
           text('Art'),

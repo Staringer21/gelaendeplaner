@@ -1,10 +1,10 @@
 import { ArrowLeft, Pencil, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { itemEntries, itemEntryOf, isClearance } from '../domain/items/catalog';
+import { itemAllowedIn, itemEntries, itemEntryOf, isClearance } from '../domain/items/catalog';
 import { isBuiltinEntryId, isFittable } from '../domain/catalog/footprints';
 import { standFrame, standItems } from '../domain/items/frame';
 import { itemIssues } from '../domain/validation';
-import type { ConsumerNode, ItemCatalogEntry, Project } from '../domain/types';
+import type { ConsumerNode, ItemCatalogEntry, Project, Stand } from '../domain/types';
 import { deleteItems, rotateItems, setItemSize } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
 import { closeStandEditor } from '../store/route';
@@ -14,11 +14,12 @@ import { InspectorHead, IssueList } from '../ui/Inspector';
 import { LibraryHead, TileShape } from '../ui/CatalogPanel';
 import { ICON } from '../ui/libraryStore';
 import { EditorToolHint } from '../ui/MapChips';
-import { formatDecimal, issueText, parseDecimal, standName } from '../ui/names';
+import { formatDecimal, issueText, parseDecimal, standKindName, standName } from '../ui/names';
 import { useEditor } from './editorStore';
 import { ItemEntryDialog } from './ItemEntryDialog';
 import { duplicateBelow } from './ItemTool';
 import { StandEditorMap } from './StandEditorMap';
+import { InfoHint } from '../ui/InfoHint';
 
 /**
  * Stand editor (PLAN, "Stand-Detaileditor"): the stand straightened in its own metre system,
@@ -37,7 +38,7 @@ export function StandEditor({ standId }: { standId: string }) {
   if (!stand || !isFittable(stand.kind) || !stand.name?.trim() || !standFrame(project, standId)) {
     return (
       <main className="main editor-missing">
-        <p>Diesen Stand gibt es nicht (mehr), oder er hat noch keinen Namen. Nur benannte Stände und WC-Bereiche lassen sich einrichten.</p>
+        <p>Diesen Stand gibt es nicht (mehr), oder er hat noch keinen Namen. Nur benannte Stände und Sonderbereiche lassen sich einrichten.</p>
         <button type="button" onClick={closeStandEditor}>
           Zurück zur Karte
         </button>
@@ -49,13 +50,13 @@ export function StandEditor({ standId }: { standId: string }) {
     <>
       <section className="panel panel--left library" aria-label="Item-Katalog">
         <div className="library__scroll">
-          <ItemCatalog />
+          <ItemCatalog kind={stand.kind} />
         </div>
       </section>
       <main className="main editor-main">
         <div className="editor-bar">
           <h2 className="h-section" data-testid="editor-title">
-            {stand.kind === 'wc' ? 'WC-Bereich' : 'Stand'} {standName(stand)} einrichten
+            {standKindName(stand)} {standName(stand)} einrichten
           </h2>
           <button type="button" className="btn btn--primary" onClick={closeStandEditor}>
             <ArrowLeft {...ICON} />
@@ -77,6 +78,14 @@ export function StandEditor({ standId }: { standId: string }) {
   );
 }
 
+const ITEM_RULE: Record<Stand['kind'], string> = {
+  stand: 'Im Stand stehen alle Items außer WC-Items.',
+  stage: '',
+  wc: 'Im Toilettenbereich stehen nur WC-Items und Freiräume.',
+  storage: 'Im Lagerbereich stehen alle Items außer WC-Items.',
+  custom: 'Im Custom-Bereich sind alle Items erlaubt.',
+};
+
 /** Outline colour of an item tile, from the map tokens. */
 const ITEM_COLOR: Record<string, string> = {
   table: 'var(--map-item-table)',
@@ -86,12 +95,13 @@ const ITEM_COLOR: Record<string, string> = {
   box: 'var(--map-item-box)',
 };
 
-function ItemCatalog() {
+/** Items that fit this kind of stand or zone (no WC items in stands, only WC items in Toilettenbereiche). */
+function ItemCatalog({ kind }: { kind: Stand['kind'] }) {
   const project = useProjectStore((s) => s.project)!;
   const readOnly = useProjectStore((s) => s.readOnly);
   const placing = useEditor((s) => s.placing);
   const [editing, setEditing] = useState<ItemCatalogEntry | 'new' | null>(null);
-  const entries = itemEntries(project);
+  const entries = itemEntries(project).filter((e) => itemAllowedIn(e, kind));
 
   return (
     <div className="catalog">
@@ -107,7 +117,7 @@ function ItemCatalog() {
                   className={`tile${on ? ' is-active' : ''}`}
                   aria-pressed={on}
                   onClick={() => useEditor.getState().place(on ? null : e.id)}
-                  title={`${e.name}: wählen und in die Zelte setzen; R dreht`}
+                  title={`${e.name}: wählen und in die Fläche setzen; R dreht`}
                 >
                   <TileShape width={e.width} depth={e.depth} color={ITEM_COLOR[e.symbol] ?? ITEM_COLOR.box} />
                   <span className="tile__name">{e.name}</span>
@@ -129,10 +139,13 @@ function ItemCatalog() {
           </button>
         </div>
       </fieldset>
-      <p className="hint">
-        Items stehen rechtwinklig zum Zelt und fangen an Zeltwänden, an anderen Items und am 10-cm-Raster. Ein Freiraum hält z. B.
-        einen Gang frei; seine Größe ist pro Objekt einstellbar.
-      </p>
+      <InfoHint>
+        <p>
+          Items stehen rechtwinklig zum Zelt (im Sonderbereich: zu seiner ersten Kante) und fangen an Wänden, an anderen Items und am 10-cm-Raster. Ein
+          Freiraum hält z. B. einen Gang frei; seine Größe ist pro Objekt einstellbar.
+        </p>
+        <p>{ITEM_RULE[kind]}</p>
+      </InfoHint>
       {editing && <ItemEntryDialog entry={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );

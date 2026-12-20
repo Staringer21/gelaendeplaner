@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { fold } from '../domain/search';
 import { footprintEntries, isBuiltinEntryId } from '../domain/catalog/footprints';
@@ -12,6 +12,7 @@ import { downloadText } from './download';
 import { EntryDialog } from './EntryDialog';
 import { ICON } from './libraryStore';
 import { formatDecimal } from './names';
+import { InfoHint } from './InfoHint';
 import { showNotice } from './notices';
 
 const CATALOG_ERROR_TEXT: Record<CatalogFileError['reason'], string> = {
@@ -27,7 +28,9 @@ const GROUP_TITLE: Record<Kind, string> = {
   pitch: 'Stellplätze',
   stage: 'Bühnenflächen',
   special: 'Sonderbauten',
-  wc: 'WC-Bereiche',
+  wc: 'Toilettenbereiche',
+  storage: 'Lagerbereiche',
+  custom: 'Custom-Bereiche',
 };
 
 const GROUP_HINT: Partial<Record<Kind, string>> = {
@@ -43,8 +46,11 @@ function consumerSummary(e: FootprintCatalogEntry): string | null {
     .join(' · ');
 }
 
-/** Catalog entries of some kinds: pick an entry to place it, drag it onto the map, manage own entries. */
-export function CatalogPanel({ kinds, title }: { kinds: readonly Kind[]; title: string }) {
+/**
+ * Catalog entries of some kinds: pick an entry to place it, drag it onto the map, manage own entries.
+ * `extra` follows the catalog groups (e.g. the Sonderbereiche below the Sonderbauten).
+ */
+export function CatalogPanel({ kinds, title, extra }: { kinds: readonly Kind[]; title: string; extra?: ReactNode }) {
   const project = useProjectStore((s) => s.project)!;
   const activeEntry = useTools((s) => s.placeEntryId);
   const [editing, setEditing] = useState<FootprintCatalogEntry | 'new' | null>(null);
@@ -97,8 +103,8 @@ export function CatalogPanel({ kinds, title }: { kinds: readonly Kind[]; title: 
         const list = group(kind);
         return (
           <div key={kind} className="catalog-group">
-            {kinds.length > 1 && <h3 className="label">{GROUP_TITLE[kind]}</h3>}
-            {GROUP_HINT[kind] && <p className="hint">{GROUP_HINT[kind]}</p>}
+            {(kinds.length > 1 || extra) && <h3 className="label">{GROUP_TITLE[kind]}</h3>}
+            {GROUP_HINT[kind] && <InfoHint>{GROUP_HINT[kind]}</InfoHint>}
             <div className="tile-grid">
               {list.map((e) => (
                 <div key={e.id} className="tile-wrap">
@@ -136,6 +142,8 @@ export function CatalogPanel({ kinds, title }: { kinds: readonly Kind[]; title: 
           </div>
         );
       })}
+
+      {extra}
 
       <div className="catalog-actions">
         <button type="button" className="btn btn--ghost" onClick={exportOwn} disabled={own.length === 0} title="Eigene Vorlagen als Datei sichern">

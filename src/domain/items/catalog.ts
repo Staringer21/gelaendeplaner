@@ -1,4 +1,4 @@
-import type { CeeRating, ItemCatalogEntry, ItemInstance, Project } from '../types';
+import type { CeeRating, ItemCatalogEntry, ItemInstance, Project, Stand } from '../types';
 import { SIZE_LIMITS } from '../catalog/footprints';
 
 /** Built-in item entries; ids are stable because projects reference them. */
@@ -7,11 +7,11 @@ export const BUILTIN_ITEM_ENTRIES: readonly ItemCatalogEntry[] = [
   { id: 'builtin:item-set', name: 'Bierzeltgarnitur', width: 2.2, depth: 1.5, symbol: 'set' },
   { id: 'builtin:item-fridge', name: 'Kühlschrank', width: 0.6, depth: 0.6, symbol: 'fridge', consumer: { demandKw: 0.5, plug: 16 } },
   { id: 'builtin:item-clearance', name: 'Freiraum', width: 1, depth: 3, symbol: 'clearance', clearance: true },
-  // WC areas (schema 8): mobile toilet cabins and what goes with them.
-  { id: 'builtin:item-wc', name: 'WC-Kabine', width: 1.2, depth: 1.2, symbol: 'wc' },
-  { id: 'builtin:item-wc-accessible', name: 'Barrierefreies WC', width: 1.6, depth: 1.6, symbol: 'wc' },
-  { id: 'builtin:item-urinal', name: 'Urinal', width: 1.2, depth: 1.2, symbol: 'wc' },
-  { id: 'builtin:item-sink', name: 'Handwaschbecken', width: 1, depth: 0.6, symbol: 'wc' },
+  // Sanitary items (schema 8): only in Toilettenbereiche and Custom-Bereiche.
+  { id: 'builtin:item-wc', name: 'WC-Kabine', width: 1.2, depth: 1.2, symbol: 'wc', wc: true },
+  { id: 'builtin:item-wc-accessible', name: 'Barrierefreies WC', width: 1.6, depth: 1.6, symbol: 'wc', wc: true },
+  { id: 'builtin:item-urinal', name: 'Urinal', width: 1.2, depth: 1.2, symbol: 'wc', wc: true },
+  { id: 'builtin:item-sink', name: 'Handwaschbecken', width: 1, depth: 0.6, symbol: 'wc', wc: true },
 ];
 
 /** Built-in item entries followed by the project's own ones. */
@@ -58,3 +58,13 @@ export function validateItemEntry(e: ItemEntryDraft): ItemEntryProblem[] {
 }
 
 export const isClearance = (e: ItemCatalogEntry) => !!e.clearance;
+
+/**
+ * Which items a stand or zone takes: a Custom-Bereich everything; a Toilettenbereich only sanitary
+ * items and free areas; stands and Lagerbereiche everything but sanitary items.
+ */
+export function itemAllowedIn(entry: ItemCatalogEntry, kind: Stand['kind']): boolean {
+  if (kind === 'custom') return true;
+  if (kind === 'wc') return !!entry.wc || !!entry.clearance;
+  return !entry.wc;
+}

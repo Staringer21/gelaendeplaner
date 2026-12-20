@@ -1,7 +1,8 @@
-import { entryOf, footprintSize } from '../catalog/footprints';
+import { entryOf } from '../catalog/footprints';
 import { PERMIT } from '../config';
 import { KIND_LABEL, standKindName } from '../names';
-import { projectShapeIndex } from '../footprints/shapes';
+import { projectShapeIndex, shapeArea } from '../footprints/shapes';
+import { isZoneKind, ZONE_LABEL } from '../zones/zones';
 import { itemEntryOf, isClearance } from '../items/catalog';
 import { symbolOwnerId } from '../safety/attach';
 import { AREA_LEGEND, BOUNDARY_LABEL, EXTINGUISHERS, symbolDef, SYMBOLS } from '../safety/catalog';
@@ -20,7 +21,7 @@ export interface Installation {
   id: string;
   footprintIds: string[];
   name: string;
-  /** "Bühne", "Stand", "WC-Bereich", "Zelt", "Stellplatz", "Sonderbau". */
+  /** "Bühne", "Stand", "Toilettenbereich", "Lagerbereich", "Zelt", "Stellplatz", "Sonderbau", … */
   kind: string;
   /** Outer dimensions along the stand's axes, "10,00 × 6,00 m". */
   size: string;
@@ -28,7 +29,7 @@ export interface Installation {
   area: number;
   /** Operator of a pitch (its label), else empty. */
   operator: string;
-  /** WC items of a WC area and attached extinguishers, e.g. "4 × WC-Kabine, 1 × Feuerlöscher ABC". */
+  /** Items of a zone and attached extinguishers, e.g. "4 × WC-Kabine, 1 × Feuerlöscher ABC". */
   equipment: string;
   /** Mitwirkende working there (0 if not entered). */
   staff: number;
@@ -39,8 +40,8 @@ export interface Installation {
 const metres = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const dimensionText = (w: number, d: number) => `${metres.format(w)} × ${metres.format(d)} m`;
 
-/** Stages first, then stands, WC areas, single tents, pitches and special structures. */
-const GROUP_ORDER = ['stage', 'stand', 'wc', 'tent', 'pitch', 'special'] as const;
+/** Stages first, then stands, zones (WC, storage, custom), single tents, pitches and special structures. */
+const GROUP_ORDER = ['stage', 'stand', 'wc', 'storage', 'custom', 'tent', 'pitch', 'special'] as const;
 /** Rows of this height (metres) read west to east, top to bottom, like text on the plan. */
 const READING_BAND = 10;
 
@@ -50,9 +51,10 @@ const READING_BAND = 10;
  */
 export function installations(project: Project): Installation[] {
   const draft: (Omit<Installation, 'no'> & { group: number })[] = [];
+  const shapes = projectShapeIndex(project);
   const areaOf = (fp: Footprint) => {
-    const { width, depth } = footprintSize(project, fp);
-    return width * depth;
+    const s = shapes.byId.get(fp.id);
+    return s ? shapeArea(s) : 0;
   };
   const anchorOf = (fps: Footprint[]): Vec2 => {
     let sum = 0;
@@ -66,7 +68,6 @@ export function installations(project: Project): Installation[] {
     }
     return sum > 0 ? [x / sum, y / sum] : (fps[0]?.placement.center ?? [0, 0]);
   };
-  const shapes = projectShapeIndex(project);
   /** Width × depth of the box around all areas, measured along the first area's axes. */
   const outer = (fps: Footprint[]) => {
     const r = fps[0]!.placement.rotation;
@@ -136,10 +137,10 @@ export function installations(project: Project): Installation[] {
 
 const counted = (counts: Map<string, number>) => [...counts].map(([name, n]) => `${n} × ${name}`).join(', ');
 
-/** Equipment per owner (stand or single area): items of WC areas, then attached extinguishers. */
+/** Equipment per owner (stand or single area): items of zones, then attached extinguishers. */
 function equipmentTexts(project: Project): Map<string, string> {
   const fps = new Map(project.footprints.map((f) => [f.id, f]));
-  const wcStands = new Set(project.stands.filter((s) => s.kind === 'wc').map((s) => s.id));
+  const zoneStands = new Set(project.stands.filter((s) => isZoneKind(s.kind)).map((s) => s.id));
   const parts = new Map<string, Map<string, number>>();
   const add = (owner: string, name: string) => {
     const m = parts.get(owner) ?? new Map<string, number>();
@@ -148,9 +149,9 @@ function equipmentTexts(project: Project): Map<string, string> {
   };
   for (const item of project.items) {
     const fp = fps.get(item.footprintId);
-    const owner = fp?.standId ?? (fp?.kind === 'wc' ? fp.id : undefined);
+    const owner = fp?.standId ?? (fp && isZoneKind(fp.kind) ? fp.id : undefined);
     const entry = itemEntryOf(project, item);
-    if (owner && (wcStands.has(owner) || fp?.kind === 'wc') && !isClearance(entry)) add(owner, entry.name);
+    if (owner && (zoneStands.has(owner) || (fp && isZoneKind(fp.kind))) && !isClearance(entry)) add(owner, entry.name);
   }
   for (const o of project.safety) {
     if (o.type !== 'symbol' || !EXTINGUISHERS.has(o.kind)) continue;
@@ -166,6 +167,8 @@ export type LegendKey =
   | 'stage'
   | 'stand'
   | 'wc'
+  | 'storage'
+  | 'custom'
   | 'pitch'
   | 'special'
   | 'entrance'
@@ -211,7 +214,9 @@ export function legendEntries(project: Project, sheet: PlanSheet): LegendEntry[]
   add('number', 'Nr. des Aufbaus, siehe Aufbautenliste', project.footprints.length > 0);
   add('stage', 'Bühne / Bühnenfläche', kinds.has('stage'));
   add('stand', 'Stand, Zelt', hasStand);
-  add('wc', 'WC-Bereich', kinds.has('wc'));
+  add('wc', ZONE_LABEL.wc, kinds.has('wc'));
+  add('storage', ZONE_LABEL.storage, kinds.has('storage'));
+  add('custom', ZONE_LABEL.custom, kinds.has('custom'));
   add('pitch', 'Stellplatz (Foodtruck, Wagen)', kinds.has('pitch'));
   add('special', 'Sonderbau', kinds.has('special'));
   add('entrance', 'Eingang, Laufrichtung', arrows);
@@ -224,8 +229,8 @@ export function legendEntries(project: Project, sheet: PlanSheet): LegendEntry[]
   add('areaBesucher', AREA_LEGEND.besucher, areas.has('besucher'));
   add('areaFreihalte', AREA_LEGEND.freihalte, areas.has('freihalte'));
   add('areaHalteverbot', AREA_LEGEND.halteverbot, areas.has('halteverbot'));
-  add('exit', 'Notausgang mit Fluchtweg-Korridor und Breite', safety.some((o) => o.type === 'exit' && o.form === 'corridor'));
-  add('exitFence', 'Notausgang im Bauzaun mit lichter Breite', safety.some((o) => o.type === 'exit' && o.form === 'fence'));
+  add('exit', 'Notausgang mit Fluchtweg-Korridor, Schild zeigt die Fluchtrichtung', safety.some((o) => o.type === 'exit' && o.form === 'corridor'));
+  add('exitFence', 'Notausgang im Bauzaun (Breiten siehe Breitennachweis)', safety.some((o) => o.type === 'exit' && o.form === 'fence'));
   const used = new Set(safety.flatMap((o) => (o.type === 'symbol' ? [o.kind] : [])));
   for (const def of SYMBOLS) if (used.has(def.kind)) out.push({ key: 'symbol', text: symbolDef(def.kind).label, symbol: def.kind });
   add('dimension', 'Bemaßung in m', safety.some((o) => o.type === 'dimension'));

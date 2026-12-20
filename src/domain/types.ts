@@ -66,7 +66,7 @@ export type FootprintSymbol = 'arrow';
 export interface FootprintCatalogEntry {
   id: string;
   name: string;
-  /** Stages and special structures share this catalog since schema 5; WC areas since schema 8. */
+  /** Stages and special structures share this catalog since schema 5; zones since schema 8/9 (built-in only). */
   kind: FootprintKind;
   width: number;
   depth: number;
@@ -88,6 +88,8 @@ export interface ItemCatalogEntry {
   consumer?: { demandKw: number; plug: CeeRating };
   /** A free area (e.g. an aisle) that items must keep clear; sized per object. Schema 4. */
   clearance?: boolean;
+  /** Sanitary item (WC cabin, urinal, sink): only in Toilettenbereiche and Custom-Bereiche. */
+  wc?: boolean;
 }
 
 export interface Catalogs {
@@ -99,8 +101,13 @@ export interface Catalogs {
 // ---------------------------------------------------------------------------------------------
 // Footprints and stands
 
-/** `wc`: WC-Bereich, a free-sized area that is fitted out with WC items like a stand (schema 8). */
-export type FootprintKind = 'tent' | 'pitch' | 'stage' | 'special' | 'wc';
+/**
+ * Sonderbereiche (schema 9): areas drawn as an editable polygon (`Footprint.outline`) and fitted
+ * out with items like a stand. `wc`: Toilettenbereich, `storage`: Lagerbereich, `custom`: any item.
+ */
+export type ZoneKind = 'wc' | 'storage' | 'custom';
+
+export type FootprintKind = 'tent' | 'pitch' | 'stage' | 'special' | ZoneKind;
 
 export interface Footprint {
   id: string;
@@ -109,7 +116,12 @@ export interface Footprint {
   /** Per-object override, e.g. one specific food truck. */
   size?: { width: number; depth: number };
   placement: Placement;
-  /** Only tent, stage and WC footprints may have one; the three kinds never share a stand. */
+  /**
+   * Zones only (schema 9): the polygon in footprint-local metres (around `placement`, axes along
+   * its rotation). Items stand in the same frame, so editing corners never moves them.
+   */
+  outline?: Vec2[];
+  /** Tents, stage areas and zones have one; kinds never share a stand, a zone is a stand of its own. */
   standId?: string;
   /** E.g. food truck operator on a pitch. */
   label?: string;
@@ -119,8 +131,8 @@ export interface Footprint {
 
 export interface Stand {
   id: string;
-  /** Tents form a stand, stage areas a stage, WC areas a WC-Bereich (schema 8). */
-  kind: 'stand' | 'stage' | 'wc';
+  /** Tents form a stand, stage areas a stage; every zone is a stand of its kind (schema 9). */
+  kind: 'stand' | 'stage' | ZoneKind;
   /** Detail editor unlocks once set. */
   name?: string;
   /** One touching cluster, rotations equal modulo 90 deg. */
@@ -138,9 +150,9 @@ export interface Stand {
 export interface ItemInstance {
   id: string;
   catalogId: string;
-  /** The tent the item stands in. */
+  /** The tent or zone the item stands in. */
   footprintId: string;
-  /** Centre in tent-local metres. */
+  /** Centre in tent-local (zone-local) metres. */
   local: Vec2;
   /** Only right angles to the tent. */
   quarterTurns: 0 | 1 | 2 | 3;
@@ -406,7 +418,7 @@ export interface SafetySymbol {
   kind: SafetySymbolKind;
   /** World position of a free sign; absent while attached. */
   position?: Vec2;
-  /** Extinguishers snapped to a stand tent, stage, pitch or WC area. */
+  /** Extinguishers snapped to a stand tent, stage, pitch or zone. */
   attached?: SymbolAttachment;
   /** Free note, e.g. "6 kg" or "2 × 11 kg". */
   note: string;

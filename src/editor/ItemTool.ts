@@ -1,6 +1,6 @@
 import { ITEMS, snapRadiusMetres } from '../domain/config';
 import { findItemEntry } from '../domain/items/catalog';
-import { boxOf, mod4, standFrame, standItems, tentBoxes, type Box, type StandItem, type Turns } from '../domain/items/frame';
+import { boxOf, mod4, roomSnapTargets, standFrame, standItems, sticksOut, tentBoxes, type Box, type StandItem, type TentBox, type Turns } from '../domain/items/frame';
 import { boxOverlap, snapItem } from '../domain/items/snapping';
 import type { Project, Vec2 } from '../domain/types';
 import { emptyPreview, type Preview, type Tool, type ToolKey, type ToolPointer } from '../map/tools/types';
@@ -29,12 +29,9 @@ const corners = (b: Box): Vec2[] => [
 const contains = (b: Box, p: Vec2) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
 const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
 
-/** True if a box at this place would stick out of the tents or overlap an item. */
-export function conflicts(box: Box, clearance: boolean, tents: Box[], others: StandItem[]): boolean {
-  const t = ITEMS.outsideTolerance;
-  const inner: Box = [box[0] + t, box[1] + t, box[2] - t, box[3] - t];
-  const covered = tents.reduce((sum, b) => sum + boxOverlap(inner, b), 0);
-  if (covered < area(inner) - 1e-6) return true;
+/** True if a box at this place would stick out of the tents (or zone) or overlap an item. */
+export function conflicts(box: Box, clearance: boolean, rooms: readonly TentBox[], others: StandItem[]): boolean {
+  if (sticksOut(box, rooms)) return true;
   return others.some((o) => !(clearance && o.clearance) && boxOverlap(box, o.box) > ITEMS.overlapArea);
 }
 
@@ -58,7 +55,8 @@ export class ItemTool implements Tool {
   private context(p: Project) {
     const frame = standFrame(p, this.standId);
     if (!frame) return null;
-    return { frame, tents: tentBoxes(p, frame).map((t) => t.box), items: standItems(p, frame) };
+    const rooms = tentBoxes(p, frame);
+    return { frame, rooms, walls: roomSnapTargets(rooms), items: standItems(p, frame) };
   }
 
   /** Topmost item under a point: items before free areas, small before large. */
@@ -79,9 +77,9 @@ export class ItemTool implements Tool {
     const d = box[3] - box[1];
     const snap = e.alt
       ? { center: e.coordinate, lines: [] }
-      : snapItem(e.coordinate, w, d, [...ctx.tents, ...ctx.items.map((i) => i.box)], snapRadiusMetres(e.resolution));
+      : snapItem(e.coordinate, w, d, [...ctx.walls, ...ctx.items.map((i) => i.box)], snapRadiusMetres(e.resolution));
     const snapped = boxOf(snap.center, entry.width, entry.depth, placing.turns);
-    return { center: snap.center, turns: placing.turns, box: snapped, lines: snap.lines, conflict: conflicts(snapped, !!entry.clearance, ctx.tents, ctx.items) };
+    return { center: snap.center, turns: placing.turns, box: snapped, lines: snap.lines, conflict: conflicts(snapped, !!entry.clearance, ctx.rooms, ctx.items) };
   }
 
   hint() {
@@ -96,7 +94,7 @@ export class ItemTool implements Tool {
         ? 'Ansichtsmodus: nur Auswählen'
         : 'Ziehen verschiebt · R dreht · Strg+D dupliziert · Pfeiltasten: 10 cm (Umschalt: 1 m) · Entf löscht';
     }
-    return 'Item links wählen und in die Zelte setzen · Klick wählt ein Item · Strg+Klick wählt mehrere';
+    return 'Item links wählen und in die Fläche setzen · Klick wählt ein Item · Strg+Klick wählt mehrere';
   }
 
   cursor(e: ToolPointer) {
@@ -143,7 +141,7 @@ export class ItemTool implements Tool {
           wanted,
           g.box[2] - g.box[0],
           g.box[3] - g.box[1],
-          [...ctx.tents, ...ctx.items.filter((i) => !ids.has(i.item.id)).map((i) => i.box)],
+          [...ctx.walls, ...ctx.items.filter((i) => !ids.has(i.item.id)).map((i) => i.box)],
           snapRadiusMetres(e.resolution),
         );
     s.delta = [snap.center[0] - g.center[0], snap.center[1] - g.center[1]];
@@ -264,7 +262,7 @@ export class ItemTool implements Tool {
       const others = ctx?.items.filter((i) => !ids.has(i.item.id)) ?? [];
       for (const i of s.moving) {
         const box: Box = [i.box[0] + s.delta[0], i.box[1] + s.delta[1], i.box[2] + s.delta[0], i.box[3] + s.delta[1]];
-        pv.rects.push({ corners: corners(box), conflict: conflicts(box, i.clearance, ctx?.tents ?? [], others) });
+        pv.rects.push({ corners: corners(box), conflict: conflicts(box, i.clearance, ctx?.rooms ?? [], others) });
       }
       pv.movingIds = [...ids];
       pv.lines = s.lines;

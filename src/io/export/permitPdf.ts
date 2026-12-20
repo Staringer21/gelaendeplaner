@@ -4,11 +4,11 @@ import { installations, projectHeadCounts, legendEntries, showsItems, type Insta
 import { scaleBar, scaleLabel, sheetExtent, sheetLayout, toPaper, type Rect } from '../../domain/permit/sheet';
 import { widthProof, type WidthProof } from '../../domain/safety/capacity';
 import { symbolPosition } from '../../domain/safety/attach';
-import { EXIT_LABEL, symbolDef, type SignGroup } from '../../domain/safety/catalog';
+import { symbolDef, type SignGroup } from '../../domain/safety/catalog';
 import { exitGeometry } from '../../domain/safety/exits';
-import { corridorBand, pointAlong, polygonArea, polygonCentroid } from '../../domain/safety/geometry';
-import { polylineLength } from '../../domain/network/graph';
+import { corridorBand, polygonArea, polygonCentroid } from '../../domain/safety/geometry';
 import type { PlanSheet, Project, SafetyObject, SafetySymbolKind, Vec2 } from '../../domain/types';
+import { ZONE_LABEL } from '../../domain/zones/zones';
 import { exportLayers } from './geojson';
 
 /**
@@ -37,6 +37,10 @@ const INK = {
   fence: '#d0021b',
   wcFill: '#e1f0f3',
   wcLine: '#2c6e7f',
+  storageFill: '#f1e9dc',
+  storageLine: '#7a5c32',
+  customFill: '#ece9f3',
+  customLine: '#5e5480',
   building: '#c8c8c8',
   parcel: '#9a9a9a',
   white: '#ffffff',
@@ -78,6 +82,13 @@ const germanDate = (d: Date) => d.toLocaleDateString('de-DE', { day: '2-digit', 
 const isoToGerman = (iso: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
+};
+
+/** Fill and outline of each zone kind, by the label the GeoJSON layers carry ("art"). */
+const ZONE_INK: Record<string, [string, string]> = {
+  [ZONE_LABEL.wc]: [INK.wcFill, INK.wcLine],
+  [ZONE_LABEL.storage]: [INK.storageFill, INK.storageLine],
+  [ZONE_LABEL.custom]: [INK.customFill, INK.customLine],
 };
 const area = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const metres = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -182,15 +193,13 @@ function drawMap(doc: jsPDF, input: PermitPdfInput, map: Rect) {
           ? [INK.pitchFill, INK.standLine]
           : kind === 'Sonderbau'
             ? [INK.specialFill, INK.specialLine]
-            : kind === 'WC-Bereich'
-              ? [INK.wcFill, INK.wcLine]
-              : [INK.standFill, INK.standLine];
+            : (ZONE_INK[kind as string] ?? [INK.standFill, INK.standLine]);
     polygon(doc, ring, fill, stroke, 0.25);
   }
   // Stand outlines on top, a bit stronger.
   for (const f of layers.staende.features) {
     const art = f.properties.art;
-    const color = art === 'Bühne' ? INK.stageLine : art === 'WC-Bereich' ? INK.wcLine : INK.standLine;
+    const color = art === 'Bühne' ? INK.stageLine : (ZONE_INK[art as string]?.[1] ?? INK.standLine);
     for (const poly of (f.geometry as { coordinates: Vec2[][][] }).coordinates) {
       for (const ring of poly) polygon(doc, ring.map(P), null, color, 0.5);
     }
@@ -312,10 +321,9 @@ const BOUNDARY_DASH = [3, 0.8, 0.6, 0.8];
 /** Exits, signs, dimensions and labels above the plan. */
 function drawSafetyObjects(doc: jsPDF, project: Project, sheet: PlanSheet, P: (p: Vec2) => Vec2) {
   const objects = project.safety;
-  const mm = (m: number) => (m * 1000) / sheet.scale;
   const metresOf = (paperMm: number) => (paperMm * sheet.scale) / 1000;
   areaLabels(doc, objects, P);
-  // Exit corridors: translucent green band with outline and arrows in the escape direction.
+  // Exit corridors: translucent green band with outline; the sign at the end shows the direction.
   for (const o of objects) {
     if (o.type !== 'exit' || o.form !== 'corridor' || o.points.length < 2) continue;
     for (const ring of corridorBand(o)) {
@@ -325,36 +333,21 @@ function drawSafetyObjects(doc: jsPDF, project: Project, sheet: PlanSheet, P: (p
       doc.restoreGraphicsState();
       polygon(doc, ring.map(P), null, INK.escape, 0.3);
     }
-    const len = polylineLength(o.points);
-    const n = Math.floor(mm(len) / 30);
-    for (let i = 1; i <= n; i++) {
-      const at = (i * len) / (n + 1);
-      const a = pointAlong(o.points, Math.max(0, at - metresOf(2))).point;
-      const b = pointAlong(o.points, at + metresOf(2)).point;
-      arrow(doc, P(a), P(b), INK.escape);
-    }
-    const mid = pointAlong(o.points, len / 2);
-    const [x, y] = P(mid.point);
-    font(doc, PT.legend, 'bold', INK.escape);
-    haloText(doc, `${o.name.trim() || EXIT_LABEL} ${metres.format(o.width)} m`, x, y, 'center', readableDeg(mid.angle));
   }
   for (const o of objects) {
     if (o.type === 'exit') {
       const g = exitGeometry(project, o);
       if (!g) continue;
+      // Sign with the direction arrow: at the corridor end, or just outside the opened fence.
+      // No name or width: the widths stand in the width proof.
+      let at = g.sign;
       if (!g.corridor) {
         line(doc, g.path.map(P), INK.escape, 1.4);
-        const [x, y] = P(g.sign);
-        // Label on the side away from the arrow.
-        const back: Vec2 = [-Math.cos(g.arrow), Math.sin(g.arrow)];
-        font(doc, PT.legend, 'bold', INK.escape);
-        haloText(doc, `${o.name.trim() || EXIT_LABEL} · ${metres.format(g.width)} m`, x + back[0] * 6, y + back[1] * 6);
+        const off = metresOf(5);
+        at = [g.sign[0] + Math.cos(g.arrow) * off, g.sign[1] + Math.sin(g.arrow) * off];
       }
-      // Escape arrow at the end of the corridor or across the fence, then the exit sign on top.
-      const reach = Math.max(g.corridor ? 0 : g.width * 0.5, metresOf(7));
-      arrow(doc, P(g.arrowAt), P([g.arrowAt[0] + Math.cos(g.arrow) * reach, g.arrowAt[1] + Math.sin(g.arrow) * reach]), INK.escape, 0.7);
-      const [sx, sy] = P(g.sign);
-      exitSign(doc, sx, sy);
+      const [sx, sy] = P(at);
+      exitSign(doc, sx, sy, g.arrow);
     } else if (o.type === 'symbol') {
       const at = symbolPosition(project, o);
       if (!at) continue;
@@ -387,21 +380,30 @@ function drawSafetyObjects(doc: jsPDF, project: Project, sheet: PlanSheet, P: (p
 }
 
 /** Notausgang sign: green plate with a running figure and a door (after ISO 7010 E001). */
-function exitSign(doc: jsPDF, x: number, y: number, w = 6.4) {
-  const h = w * 0.66;
-  const k = w / 30;
-  const X = (v: number) => x - w / 2 + v * k;
-  const Y = (v: number) => y - h / 2 + v * k;
+/**
+ * Notausgang sign with its direction arrow (as on the map): green plate, running figure and door on
+ * one half, the arrow on the half it points to. `angle` counter-clockwise from east.
+ */
+function exitSign(doc: jsPDF, x: number, y: number, angle: number, w = 9.2) {
+  const h = (w * 22) / 46;
+  const k = w / 46;
+  const left = Math.cos(angle) < -1e-6;
   doc.setFillColor(INK.escape);
   doc.setDrawColor(INK.white);
   doc.setLineWidth(0.25);
   doc.rect(x - w / 2, y - h / 2, w, h, 'FD');
-  doc.setLineWidth(1.4 * k);
-  doc.rect(X(19.5), Y(3.5), 7 * k, 13 * k, 'S');
+  // Figure and door in a 30 × 20 box, scaled to 0.78, mirrored when the arrow points left.
+  const f = 0.78 * k;
+  const ox = left ? x - w / 2 + 45 * k : x - w / 2 + 1 * k;
+  const sx = left ? -f : f;
+  const X = (v: number) => ox + v * sx;
+  const Y = (v: number) => y - h / 2 + 2.5 * k + v * f;
+  doc.setLineWidth(1.4 * f);
+  doc.rect(Math.min(X(19.5), X(26.5)), Y(3.5), 7 * f, 13 * f, 'S');
   doc.setFillColor(INK.white);
-  doc.circle(X(11), Y(4.6), 1.9 * k, 'F');
+  doc.circle(X(11), Y(4.6), 1.9 * f, 'F');
   doc.setLineCap('round');
-  doc.setLineWidth(1.8 * k);
+  doc.setLineWidth(1.8 * f);
   const strokes: [number, number][][] = [
     [[10.2, 7.4], [8.4, 11.6], [5.2, 14.6]],
     [[8.4, 11.6], [11.4, 13.4], [11, 17.2]],
@@ -412,6 +414,12 @@ function exitSign(doc: jsPDF, x: number, y: number, w = 6.4) {
     if (path(doc, st.map(([a, b]): Vec2 => [X(a), Y(b)]), false)) doc.stroke();
   }
   doc.setLineCap('butt');
+  // Arrow: shaft and head along +x, turned by the angle (paper y points down).
+  const cx = x - w / 2 + (left ? 12 : 34) * k;
+  const turn = ([u, v]: Vec2): Vec2 => [cx + (u * Math.cos(angle) - v * Math.sin(angle)) * k, y - (u * Math.sin(angle) + v * Math.cos(angle)) * k];
+  doc.setLineWidth(2.6 * k);
+  if (path(doc, [turn([-6.5, 0]), turn([2, 0])], false)) doc.stroke();
+  polygon(doc, [turn([1, 5]), turn([7.5, 0]), turn([1, -5])], INK.white, null, 0);
 }
 
 /** Simplified safety sign: square plate (fire red, rescue green, info blue) or yellow triangle. */
@@ -640,6 +648,10 @@ function legendSymbol(doc: jsPDF, key: LegendKey, x: number, y: number, w: numbe
       return polygon(doc, box, INK.standFill, INK.standLine, 0.4);
     case 'wc':
       return polygon(doc, box, INK.wcFill, INK.wcLine, 0.4);
+    case 'storage':
+      return polygon(doc, box, INK.storageFill, INK.storageLine, 0.4);
+    case 'custom':
+      return polygon(doc, box, INK.customFill, INK.customLine, 0.4);
     case 'pitch':
       return polygon(doc, box, INK.pitchFill, INK.standLine, 0.25);
     case 'special':
@@ -671,12 +683,10 @@ function legendSymbol(doc: jsPDF, key: LegendKey, x: number, y: number, w: numbe
       polygon(doc, box, INK.escape, null, 0);
       doc.restoreGraphicsState();
       polygon(doc, box, null, INK.escape, 0.3);
-      arrow(doc, [x + 6, mid], [x + w - 0.5, mid], INK.escape, 0.7);
-      return exitSign(doc, x + 3, mid, 5);
+      return exitSign(doc, x + w - 3.2, mid, 0, 6.2);
     case 'exitFence':
-      line(doc, [[x + 4, y], [x + 4, y + h]], INK.escape, 1.4);
-      arrow(doc, [x + 4, mid], [x + w - 0.5, mid], INK.escape, 0.7);
-      return exitSign(doc, x + 4, mid, 5);
+      line(doc, [[x + 1.5, y], [x + 1.5, y + h]], INK.escape, 1.4);
+      return exitSign(doc, x + w - 3.2, mid, 0, 6.2);
     case 'symbol':
       if (symbol) sign(doc, symbol, x + w / 2, mid, 3.8);
       return;

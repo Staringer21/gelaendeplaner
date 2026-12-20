@@ -29,7 +29,7 @@ describe('reports', () => {
   });
 
   it('lists stands before stages, with area, consumers and demand', () => {
-    const t = table('stands', 'Stände, WC-Bereiche und Bühnen');
+    const t = table('stands', 'Stände, Sonderbereiche und Bühnen');
     expect(t.rows.map((r) => r.cells[0])).toEqual(['Bierstand', 'Crêpes', 'Hauptbühne']);
     expect(rowOf(t, 'Bierstand')).toEqual(['Bierstand', 'Stand', '1 × Zelt 6 × 3, 1 × Zelt 3 × 3', 27, 3, 2, 2.5, 1, '']);
     expect(rowOf(t, 'Hauptbühne')).toEqual(['Hauptbühne', 'Bühne', '1 × Bühne 8 × 6, 1 × Bühnenpodest 2 × 1', 50, null, 2, 33, 0, '']);

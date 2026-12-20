@@ -6,6 +6,7 @@ import { Dialog } from './Dialog';
 import { formatDateTime } from './format';
 import { ROLE_TEXT } from './MembersDialog';
 import { backendErrorText, showNotice } from './notices';
+import { InfoHint } from './InfoHint';
 
 /** Cloud projects (when signed in) and the projects of this browser: create, open, delete, upload. */
 export function ProjectsDialog({
@@ -199,7 +200,7 @@ export function ProjectsDialog({
           })}
         </ul>
       </section>
-      <p className="hint">
+      <InfoHint>
         Projekte in diesem Browser sind nur hier gespeichert. Mit „Als Datei sichern“ legst du eine Sicherung an.
         {cloud && !signedIn && (
           <>
@@ -211,7 +212,7 @@ export function ProjectsDialog({
             .
           </>
         )}
-      </p>
+      </InfoHint>
     </Dialog>
   );
 }

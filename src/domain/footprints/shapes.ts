@@ -1,10 +1,11 @@
 import RBush from 'rbush';
 import type Polygon from 'jsts/org/locationtech/jts/geom/Polygon.js';
 import { footprintSize } from '../catalog/footprints';
-import { rectCorners } from '../geometry/rect';
+import { localToWorld, rectCorners } from '../geometry/rect';
 import { toPolygon } from '../geometry/polygons';
 import { bbox } from '../geometry/vec';
 import type { Footprint, Placement, Project, Vec2 } from '../types';
+import { insideRing, ringArea } from '../zones/zones';
 
 /** Derived geometry of one footprint. Never stored. */
 export interface Shape {
@@ -14,19 +15,29 @@ export interface Shape {
   depth: number;
   corners: Vec2[];
   bbox: [number, number, number, number];
+  /** Zones: the polygon in local metres; `corners` then follow it instead of the rectangle. */
+  outline?: Vec2[];
 }
 
-export function makeShape(id: string, placement: Placement, width: number, depth: number): Shape {
-  // Copy the placement so a shape never holds on to an immer draft.
+export function makeShape(id: string, placement: Placement, width: number, depth: number, outline?: readonly Vec2[]): Shape {
+  // Copy the placement (and outline) so a shape never holds on to an immer draft.
   const p: Placement = { center: [placement.center[0], placement.center[1]], rotation: placement.rotation };
+  if (outline && outline.length >= 3) {
+    const local = outline.map((v): Vec2 => [v[0], v[1]]);
+    const corners = local.map((v) => localToWorld(p, v));
+    return { id, placement: p, width, depth, corners, bbox: bbox(corners), outline: local };
+  }
   const corners = rectCorners(p, width, depth);
   return { id, placement: p, width, depth, corners, bbox: bbox(corners) };
 }
 
 export function footprintShape(project: Project, fp: Footprint, placement: Placement = fp.placement): Shape {
   const { width, depth } = footprintSize(project, fp);
-  return makeShape(fp.id, placement, width, depth);
+  return makeShape(fp.id, placement, width, depth, fp.outline);
 }
+
+/** Area in m²: the zone polygon, else the rectangle. */
+export const shapeArea = (s: Shape) => (s.outline ? ringArea(s.outline) : s.width * s.depth);
 
 const polygonCache = new WeakMap<Shape, Polygon>();
 
@@ -89,8 +100,9 @@ export function projectShapeIndex(project: Project): ShapeIndex {
   return index;
 }
 
-/** Point-in-convex-polygon test (corners counter-clockwise). */
+/** Point-in-shape test: convex rectangle (corners counter-clockwise), or the zone polygon. */
 export function containsPoint(shape: Shape, p: Vec2): boolean {
+  if (shape.outline) return insideRing(shape.corners, p);
   const c = shape.corners;
   for (let i = 0; i < c.length; i++) {
     const a = c[i]!;

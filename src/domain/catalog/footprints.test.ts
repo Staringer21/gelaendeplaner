@@ -15,7 +15,9 @@ describe('footprint catalog', () => {
       ['Eingangsschleuse', 'special', 4, 2],
       ['Kühlanhänger', 'special', 6, 2.5],
       ['Toilettenwagen', 'special', 6, 2.5],
-      ['WC-Bereich', 'wc', 6, 4],
+      ['Toilettenbereich', 'wc', 6, 4],
+      ['Lagerbereich', 'storage', 6, 4],
+      ['Custom-Bereich', 'custom', 6, 4],
     ]);
     const stage = BUILTIN_FOOTPRINT_ENTRIES.find((e) => e.id === 'builtin:stage-8x6')!;
     expect(stage.consumers).toEqual([

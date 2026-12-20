@@ -5,8 +5,9 @@ import { attachAt, isAttachable } from '../../domain/safety/attach';
 import { AREA_LABEL, BOUNDARY_LABEL, EXIT_LABEL, symbolDef } from '../../domain/safety/catalog';
 import { defaultArrow, fenceElementAt, planFenceExit } from '../../domain/safety/exits';
 import { polygonArea } from '../../domain/safety/geometry';
-import type { Project, SafetyAreaKind, SafetyObject, SafetySymbolKind, Vec2 } from '../../domain/types';
-import { addSafetyObject, openFenceExit, type SafetyDraft } from '../../store/commands';
+import type { Project, SafetyAreaKind, SafetyObject, SafetySymbolKind, Vec2, ZoneKind } from '../../domain/types';
+import { isSimpleRing, ZONE_LABEL } from '../../domain/zones/zones';
+import { addSafetyObject, addZone, openFenceExit, type SafetyDraft } from '../../store/commands';
 import { useProjectStore } from '../../store/projectStore';
 import { useSafetyDraft } from '../../store/safetyDraft';
 import { useSelection } from '../../store/selection';
@@ -19,7 +20,9 @@ export type SafetyMode =
   | { type: 'exit' }
   | { type: 'symbol'; kind: SafetySymbolKind }
   | { type: 'dimension' }
-  | { type: 'label' };
+  | { type: 'label' }
+  /** Sonderbereich (zone): drawn like an area, becomes a footprint with its own stand. */
+  | { type: 'zone'; kind: ZoneKind };
 
 export const sameMode = (a: SafetyMode | null, b: SafetyMode) =>
   !!a && a.type === b.type && (a as { kind?: string }).kind === (b as { kind?: string }).kind;
@@ -30,16 +33,16 @@ const metres = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximu
 const PREVIEW_ID = 'preview';
 
 /** Lines need this many points; areas need three, dimensions exactly two. */
-const minPoints = (m: SafetyMode) => (m.type === 'area' ? 3 : 2);
-const isLine = (m: SafetyMode) => m.type === 'area' || m.type === 'boundary' || m.type === 'exit' || m.type === 'dimension';
+const minPoints = (m: SafetyMode) => (m.type === 'area' || m.type === 'zone' ? 3 : 2);
+const isLine = (m: SafetyMode) => m.type !== 'symbol' && m.type !== 'label';
 
 const project = (): Project | null => useProjectStore.getState().project;
 
 /**
- * Draws areas, boundaries and exit corridors (click per corner, double click or Enter finishes),
+ * Draws areas, zones, boundaries and exit corridors (click per corner, double click or Enter finishes),
  * dimensions (two clicks) and places signs and labels (one click each). With the exit tool, a first
  * click on a fence opens that element as Notausgang instead (a neighbouring one-element exit grows
- * to two elements). Extinguishers snap to stands, stages, pitches and WC areas. Stays active until
+ * to two elements). Extinguishers snap to stands, stages, pitches and zones. Stays active until
  * Esc; every new object is selected so its properties show on the right.
  * States: idle -> drawing (points + live point) -> idle.
  */
@@ -71,18 +74,22 @@ export class SafetyTool implements Tool {
         return 'Bemaßung';
       case 'label':
         return 'Beschriftung';
+      case 'zone':
+        return ZONE_LABEL[m.kind];
     }
   }
 
   hint() {
     const m = this.mode;
     if (!isLine(m)) {
-      const tip = m.type === 'symbol' && isAttachable(m.kind) ? ' · an Stand, Bühne, Stellplatz oder WC-Bereich rastet er ein' : '';
+      const tip = m.type === 'symbol' && isAttachable(m.kind) ? ' · an Stand, Bühne, Stellplatz oder Sonderbereich rastet er ein' : '';
       return `Klick setzt „${this.what()}“${tip} · Esc beendet`;
     }
     if (this.points.length === 0 && m.type === 'exit') {
       return 'Notausgang: Klick auf einen Zaun öffnet das Element (Nachbar-Element: wird breiter, höchstens 2) · sonst Klick setzt den Start des Korridors · Esc beendet';
     }
+    if (m.type === 'zone' && this.points.length === 0) return `${this.what()}: Klick setzt die erste Ecke · die erste Kante gibt die Richtung der Items vor · Esc beendet`;
+    if (m.type === 'zone' && this.points.length >= 3 && !isSimpleRing(this.points)) return 'Die Kanten kreuzen sich · Rücktaste nimmt die letzte Ecke zurück · Esc bricht ab';
     if (this.points.length === 0) return `${this.what()}: Klick setzt den ersten Punkt · Esc beendet`;
     if (m.type === 'dimension') return 'Klick setzt den Endpunkt · Umschalt: 15°-Schritte · Esc bricht ab';
     const finish = this.points.length + 1 >= minPoints(m) ? ' · Doppelklick oder Enter beendet' : '';
@@ -165,6 +172,11 @@ export class SafetyTool implements Tool {
     return null;
   }
 
+  /** Corners drawn so far, with the live point. */
+  private corners(withLive: boolean): Vec2[] {
+    return withLive && this.live && this.points.length > 0 ? [...this.points, this.live] : this.points;
+  }
+
   private create(draft: SafetyDraft) {
     const id = addSafetyObject(draft);
     if (id) useSelection.getState().set([{ type: 'safety', id }]);
@@ -172,6 +184,17 @@ export class SafetyTool implements Tool {
   }
 
   private finish() {
+    if (this.mode.type === 'zone') {
+      const corners = this.points;
+      // A polygon that crosses itself stays open so the last corners can be taken back.
+      if (corners.length >= 3 && !isSimpleRing(corners)) return;
+      this.points = [];
+      this.live = null;
+      const standId = corners.length >= 3 ? addZone(this.mode.kind, corners) : null;
+      if (standId) useSelection.getState().set([{ type: 'stand', id: standId }]);
+      this.env.render();
+      return;
+    }
     const draft = this.points.length >= minPoints(this.mode) ? this.drawn(false) : null;
     this.points = [];
     this.live = null;
@@ -235,7 +258,12 @@ export class SafetyTool implements Tool {
       }
       return pv;
     }
-    const draft = this.drawn(true);
+    if (m.type === 'zone') {
+      const pts = this.corners(true);
+      if (pts.length >= 3) pv.rects = [{ corners: pts, conflict: !isSimpleRing(pts) }];
+      else if (pts.length > 0) pv.cables = [{ points: pts }];
+    }
+    const draft = m.type === 'zone' ? null : this.drawn(true);
     if (draft) {
       if (draft.type === 'area' && draft.points.length < 3) pv.cables = [{ points: draft.points }];
       else pv.safety = [{ ...draft, id: PREVIEW_ID } as SafetyObject];
@@ -245,7 +273,7 @@ export class SafetyTool implements Tool {
     if (this.live && this.points.length > 0) {
       const { total, segments } = measure(pts);
       const text =
-        m.type === 'area' && pts.length >= 3
+        (m.type === 'area' || m.type === 'zone') && pts.length >= 3
           ? `${area.format(polygonArea(pts))} m²`
           : m.type === 'dimension'
             ? `${metres.format(segments.at(-1) ?? 0)} m`

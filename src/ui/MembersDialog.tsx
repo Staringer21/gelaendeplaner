@@ -3,6 +3,7 @@ import type { Invite, Member, Role } from '../backend/types';
 import { useCloud, type CloudSession } from '../store/cloud';
 import { Dialog } from './Dialog';
 import { backendErrorText, showNotice } from './notices';
+import { InfoHint } from './InfoHint';
 
 export const ROLE_TEXT: Record<Role, string> = {
   owner: 'Eigentümer',
@@ -201,11 +202,11 @@ export function MembersDialog({ cloud, onClose }: { cloud: CloudSession; onClose
           Link zur App kopieren
         </button>
       </div>
-      <p className="hint">
+      <InfoHint>
         Es werden keine E-Mails verschickt. Hat die Person schon ein Konto, ist sie sofort Mitglied; sonst erscheint das
         Projekt, sobald sie sich mit dieser Adresse registriert. Eigentümer verwalten Mitglieder, Bearbeiter ändern den
         Plan, Betrachter sehen ihn nur an.
-      </p>
+      </InfoHint>
     </Dialog>
   );
 }

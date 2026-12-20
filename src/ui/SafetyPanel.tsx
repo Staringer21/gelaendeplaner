@@ -13,6 +13,7 @@ import { useSafetyDraft } from '../store/safetyDraft';
 import { useSelection } from '../store/selection';
 import { CommitInput } from './CommitInput';
 import { formatDecimal, formatFixed, formatInteger, parseDecimal } from './names';
+import { InfoHint } from './InfoHint';
 
 function useMode(): SafetyMode | null {
   const tool = useTools((s) => s.tool);
@@ -105,7 +106,7 @@ function People() {
           <strong>{formatInteger(count.total)}</strong>
         </dd>
       </dl>
-      <p className="hint">Mitwirkende je Stand, Bühne oder Fläche trägst du rechts in den Eigenschaften ein.</p>
+      <InfoHint>Mitwirkende je Stand, Bühne oder Fläche trägst du rechts in den Eigenschaften ein.</InfoHint>
     </fieldset>
   );
 }
@@ -172,10 +173,10 @@ function WidthProofTable() {
                 : 'Ein Ausgang ist schmaler als 1,20 m.'}
         </p>
       )}
-      <p className="hint">
+      <InfoHint>
         Im Freien: 1,20 m je 600 Personen, mindestens 1,20 m, gezählt in Schritten von 0,60 m. Die Personen werden im Verhältnis der Kapazität auf die
         Ausgänge verteilt. Führt ein Korridor durch einen Notausgang im Zaun, zählen beide als ein Ausgang mit der schmaleren Breite.
-      </p>
+      </InfoHint>
     </section>
   );
 }
@@ -212,17 +213,17 @@ function LabelForm() {
 export function SafetyPanel() {
   return (
     <div className="catalog safety-panel">
-      <p className="hint">Notausgänge, Flächen und Sicherheitszeichen erscheinen auf allen Genehmigungsplänen.</p>
+      <InfoHint>Notausgänge, Flächen und Sicherheitszeichen erscheinen auf allen Genehmigungsplänen.</InfoHint>
       <People />
 
       <fieldset className="power-form">
         <legend>Notausgänge</legend>
         <WidthField label="Korridor: Breite in Metern" field="routeWidth" />
         <ToolButton mode={{ type: 'exit' }}>Notausgang</ToolButton>
-        <p className="hint">
+        <InfoHint>
           Klick auf einen Zaun: das Element wird zum Notausgang (ein Klick auf das Nachbar-Element verbreitert ihn auf 2 Elemente). Sonst zeichnest du
-          einen Korridor: das Notausgang-Zeichen steht am Start, der Pfeil am Ende.
-        </p>
+          einen Korridor: am Ende steht das Notausgang-Schild mit dem Richtungspfeil.
+        </InfoHint>
       </fieldset>
 
       <fieldset className="power-form">
@@ -242,7 +243,7 @@ export function SafetyPanel() {
               key={def.kind}
               mode={{ type: 'symbol', kind: def.kind }}
               className="safety-sign"
-              title={isAttachable(def.kind) ? `${def.label}: rastet an Stand, Bühne, Stellplatz oder WC-Bereich ein` : def.label}
+              title={isAttachable(def.kind) ? `${def.label}: rastet an Stand, Bühne, Stellplatz oder Sonderbereich ein` : def.label}
             >
               <SignBadge def={def} />
               <span className="catalog-name">{def.label}</span>

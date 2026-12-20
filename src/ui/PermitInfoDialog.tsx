@@ -4,6 +4,7 @@ import { updatePermitInfo } from '../store/commands';
 import { useProjectStore } from '../store/projectStore';
 import { Dialog } from './Dialog';
 import { formatDecimal, parseDecimal } from './names';
+import { InfoHint } from './InfoHint';
 
 type TextKey = Exclude<keyof PermitInfo, 'visitors' | 'staff' | 'fenceHeight'>;
 
@@ -62,10 +63,10 @@ export function PermitInfoDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Planetikett" onClose={onClose}>
       <form className="form" onSubmit={save}>
         <fieldset className="read-only-guard form" disabled={readOnly}>
-          <p className="hint">
+          <InfoHint>
             Steht im Schriftfeld jedes Plans. Personenzahlen: beantragte Besucher und weitere Mitwirkende (Helfer, Ordner, Veranstalter). Das
             Standpersonal trägst du je Stand, Bühne oder Fläche ein; der Plan zählt alles zusammen.
-          </p>
+          </InfoHint>
           {TEXT_FIELDS.map(input)}
           <div className="form-row form-row--3">
             <label>

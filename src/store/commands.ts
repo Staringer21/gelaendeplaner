@@ -1,5 +1,6 @@
 import { current } from 'immer';
-import { cleanEntry, findFootprintEntry, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry, templatePositions } from '../domain/catalog/footprints';
+import { cleanEntry, findFootprintEntry, fixedStandColor, hasIndividualSize, isBuiltinEntryId, footprintsUsingEntry, templatePositions, ZONE_ENTRY_ID } from '../domain/catalog/footprints';
+import { isSimpleRing, isZoneKind, nextZoneName, outlineFromWorld, zoneFrom } from '../domain/zones/zones';
 import { add } from '../domain/geometry/vec';
 import { addRun, applyRunGeometry, copyRuns, deleteRuns, setBoundary, setRoller, type NewRun, type RunGeometry } from '../domain/fences/editing';
 import { applyDirect, applyDistributor, applyParallel, materialize, type DirectPlan, type LinePlan } from '../domain/network/cables';
@@ -14,7 +15,7 @@ import {
 } from '../domain/network/editing';
 import { buildNetworkIndex } from '../domain/network/graph';
 import { copyItems, normalizeItems } from '../domain/items/editing';
-import { findItemEntry, itemsUsingEntry, type ItemEntryDraft } from '../domain/items/catalog';
+import { findItemEntry, itemAllowedIn, itemsUsingEntry, type ItemEntryDraft } from '../domain/items/catalog';
 import { itemPlacementIn, mod4, standFrame, standItems, type Turns } from '../domain/items/frame';
 import { newSheet } from '../domain/permit/sheet';
 import { isColor, nextStandColor } from '../domain/stands/colors';
@@ -23,7 +24,7 @@ import { pruneAttachedSymbols, symbolPosition } from '../domain/safety/attach';
 import { EXIT_LABEL } from '../domain/safety/catalog';
 import { planFenceExit, pruneFenceExits, type ElementHit } from '../domain/safety/exits';
 import { translateSafety } from '../domain/safety/geometry';
-import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SafetyObject, SheetKind, Vec2 } from '../domain/types';
+import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SafetyObject, SheetKind, Vec2, ZoneKind } from '../domain/types';
 import { useProjectStore } from './projectStore';
 
 /**
@@ -104,8 +105,46 @@ const KIND_NAME: Record<FootprintCatalogEntry['kind'], string> = {
   pitch: 'Stellplatz',
   stage: 'Bühnenfläche',
   special: 'Sonderbau',
-  wc: 'WC-Bereich',
+  wc: 'Toilettenbereich',
+  storage: 'Lagerbereich',
+  custom: 'Custom-Bereich',
 };
+
+/**
+ * Draws a zone (Sonderbereich) from corners in world coordinates. It is a stand of its own with
+ * the next free default name, so it can be fitted out right away. Returns the stand id, or null
+ * for a polygon that crosses itself or has no area.
+ */
+export function addZone(kind: ZoneKind, corners: readonly Vec2[]): string | null {
+  const p = project();
+  if (!p || !isSimpleRing(corners)) return null;
+  const { placement, outline } = zoneFrom(corners);
+  const fpId = newId();
+  const standId = newId();
+  execute(`${KIND_NAME[kind]} zeichnen`, (d) => {
+    d.footprints.push({ id: fpId, kind, catalogId: ZONE_ENTRY_ID[kind], placement, outline, standId });
+    d.stands.push({
+      id: standId,
+      kind,
+      name: nextZoneName(kind, d.stands.map((s) => s.name)),
+      footprintIds: [fpId],
+      referenceFootprintId: fpId,
+      color: fixedStandColor(kind)!,
+    });
+  });
+  return standId;
+}
+
+/** New corners (world coordinates) of a zone; refused if the polygon would cross itself. */
+export function setZoneOutline(footprintId: string, corners: readonly Vec2[]): boolean {
+  const fp = project()?.footprints.find((f) => f.id === footprintId);
+  if (!fp || !isZoneKind(fp.kind) || !isSimpleRing(corners)) return false;
+  execute('Form ändern', (d) => {
+    const f = d.footprints.find((x) => x.id === footprintId);
+    if (f) f.outline = outlineFromWorld(f.placement, corners);
+  });
+  return true;
+}
 
 /** Sets new placements for several footprints in one step (move, rotate). */
 export function setPlacements(placements: ReadonlyMap<string, Placement>, label = 'Verschieben'): void {
@@ -209,18 +248,22 @@ function copyFootprints(d: Project, source: Project, ids: string[], offset: Vec2
       catalogId: f.catalogId,
       placement: { center: add(f.placement.center, offset), rotation: f.placement.rotation },
       ...(f.size ? { size: { ...f.size } } : {}),
+      ...(f.outline ? { outline: f.outline.map((v): Vec2 => [v[0], v[1]]) } : {}),
       ...(f.label ? { label: f.label } : {}),
     });
   }
   for (const s of fullStands) {
     const standId = newId();
     const members = s.footprintIds.map((id) => idMap.get(id)!);
+    // A copied zone stays a named zone; other copies start unnamed.
+    const zone = isZoneKind(s.kind);
     d.stands.push({
       id: standId,
       kind: s.kind,
+      ...(zone ? { name: nextZoneName(s.kind as ZoneKind, d.stands.map((x) => x.name)) } : {}),
       footprintIds: members,
       referenceFootprintId: idMap.get(s.referenceFootprintId)!,
-      color: nextStandColor(d.stands),
+      color: fixedStandColor(s.kind) ?? nextStandColor(d.stands),
     });
     for (const f of d.footprints) if (members.includes(f.id)) f.standId = standId;
   }
@@ -672,7 +715,9 @@ export interface ItemMove {
 export function addItem(standId: string, entryId: string, center: Vec2, turns: Turns): string | null {
   const p = project();
   const frame = p && standFrame(p, standId);
-  if (!p || !frame || !findItemEntry(p, entryId)) return null;
+  const entry = p && findItemEntry(p, entryId);
+  const stand = p?.stands.find((s) => s.id === standId);
+  if (!p || !frame || !entry || !stand || !itemAllowedIn(entry, stand.kind)) return null;
   const at = itemPlacementIn(p, frame, center, turns);
   if (!at) return null;
   const id = newId();
