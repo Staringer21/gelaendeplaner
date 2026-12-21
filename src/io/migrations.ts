@@ -95,6 +95,9 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   // outline (their rectangle as four corners, so items keep their places). Every zone is a named
   // stand, so a loose WC area gets a stand of its own and unnamed ones a default name.
   8: (doc) => migrateZones(doc),
+  // Schema 10: items in zones may follow slanted edges (`skew`), stands and stages get a Betreiber
+  // (`operator`). Both are optional, old documents stay as they are.
+  9: (doc) => ({ ...doc, schemaVersion: 10 }),
 };
 
 /** Schema 8 → 9: WC footprints get an outline and a named stand. */

@@ -108,29 +108,41 @@ export function insideRing(points: readonly Vec2[], p: Vec2): boolean {
   return inside;
 }
 
-/** Area of a polygon that lies inside an axis-parallel box (clipped Sutherland–Hodgman). */
+/** Area of a polygon that lies inside an axis-parallel box. */
 export function areaInBox(points: readonly Vec2[], box: readonly [number, number, number, number]): number {
+  return areaInConvex(points, [
+    [box[0], box[1]],
+    [box[2], box[1]],
+    [box[2], box[3]],
+    [box[0], box[3]],
+  ]);
+}
+
+/**
+ * Area of a polygon (convex or not) that lies inside a convex polygon `clip` of either
+ * orientation (Sutherland–Hodgman, one half-plane per clip edge).
+ */
+export function areaInConvex(points: readonly Vec2[], clip: readonly Vec2[]): number {
+  if (clip.length < 3) return 0;
+  let signed = 0;
+  for (let i = 0; i < clip.length; i++) signed += cross([0, 0], clip[i]!, clip[(i + 1) % clip.length]!);
+  const dir = signed >= 0 ? 1 : -1;
   let poly: Vec2[] = [...points];
-  const edges: [0 | 1, number, 1 | -1][] = [
-    [0, box[0], 1],
-    [0, box[2], -1],
-    [1, box[1], 1],
-    [1, box[3], -1],
-  ];
-  for (const [axis, at, dir] of edges) {
-    if (poly.length === 0) break;
-    const inside = (p: Vec2) => (p[axis] - at) * dir >= 0;
+  for (let k = 0; k < clip.length && poly.length > 0; k++) {
+    const a = clip[k]!;
+    const b = clip[(k + 1) % clip.length]!;
+    const side = (p: Vec2) => cross(a, b, p) * dir;
     const out: Vec2[] = [];
     for (let i = 0; i < poly.length; i++) {
       const cur = poly[i]!;
       const prev = poly[(i + poly.length - 1) % poly.length]!;
-      const cin = inside(cur);
-      const pin = inside(prev);
-      if (cin !== pin) {
-        const t = (at - prev[axis]) / (cur[axis] - prev[axis]);
+      const sc = side(cur);
+      const sp = side(prev);
+      if (sc >= 0 !== sp >= 0) {
+        const t = sp / (sp - sc);
         out.push([prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t]);
       }
-      if (cin) out.push(cur);
+      if (sc >= 0) out.push(cur);
     }
     poly = out;
   }

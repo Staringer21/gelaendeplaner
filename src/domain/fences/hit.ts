@@ -1,7 +1,7 @@
 import { distance } from '../geometry/vec';
 import type { FenceRun, FenceSide, Project, Vec2 } from '../types';
 import { fenceJoints, freeEnds } from './chains';
-import { closestOnSegment, elementPitch, runEnd, runLength } from './geometry';
+import { closestOnSegment, elementPitch, footPoints, runEnd, runLength } from './geometry';
 
 export interface FenceHit {
   runId: string;
@@ -63,3 +63,22 @@ export const runMidpoint = (run: FenceRun, elementLength: number): Vec2 => {
   const e = runEnd(run, elementLength);
   return [(run.start[0] + e[0]) / 2, (run.start[1] + e[1]) / 2];
 };
+
+/**
+ * Where a point drawn near a fence lands (e.g. a corner of a Begrenzung): on a fence foot (element
+ * joint or end) within `radius` metres, else on the fence line itself; null if no fence is near.
+ */
+export function snapToFence(project: Pick<Project, 'fences' | 'settings'>, point: Vec2, radius: number): Vec2 | null {
+  const L = project.settings.fenceElementLength;
+  let foot: { at: Vec2; dist: number } | null = null;
+  let onLine: { at: Vec2; dist: number } | null = null;
+  for (const run of project.fences) {
+    for (const f of footPoints(run, L)) {
+      const d = distance(f, point);
+      if (d <= radius && (!foot || d < foot.dist)) foot = { at: f, dist: d };
+    }
+    const c = closestOnSegment(point, run.start, runEnd(run, L));
+    if (c.dist <= radius && (!onLine || c.dist < onLine.dist)) onLine = { at: c.point, dist: c.dist };
+  }
+  return foot?.at ?? onLine?.at ?? null;
+}

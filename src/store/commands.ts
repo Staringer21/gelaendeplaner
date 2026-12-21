@@ -16,15 +16,16 @@ import {
 import { buildNetworkIndex } from '../domain/network/graph';
 import { copyItems, normalizeItems } from '../domain/items/editing';
 import { findItemEntry, itemAllowedIn, itemsUsingEntry, type ItemEntryDraft } from '../domain/items/catalog';
-import { itemPlacementIn, mod4, standFrame, standItems, type Turns } from '../domain/items/frame';
+import { itemPlacementIn, standFrame, standItems } from '../domain/items/frame';
 import { newSheet } from '../domain/permit/sheet';
+import { DEFAULT_OPERATOR } from '../domain/permit/contents';
 import { isColor, nextStandColor } from '../domain/stands/colors';
 import { applyDelete, applyDetach, applyJoin, checkJoin } from '../domain/stands/grouping';
 import { pruneAttachedSymbols, symbolPosition } from '../domain/safety/attach';
 import { EXIT_LABEL } from '../domain/safety/catalog';
 import { planFenceExit, pruneFenceExits, type ElementHit } from '../domain/safety/exits';
 import { translateSafety } from '../domain/safety/geometry';
-import type { CeeRating, FenceSide, FootprintCatalogEntry, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SafetyObject, SheetKind, Vec2, ZoneKind } from '../domain/types';
+import type { CeeRating, FenceSide, FootprintCatalogEntry, ItemInstance, MapViewState, Medium, PermitInfo, Placement, PlanSheet, Project, SafetyObject, SheetKind, Vec2, ZoneKind } from '../domain/types';
 import { useProjectStore } from './projectStore';
 
 /**
@@ -395,6 +396,17 @@ export function renameStand(standId: string, name: string): void {
   });
 }
 
+/** Betreiber of a stand or stage; "Eigenbetrieb" (the default) is not stored. */
+export function setStandOperator(standId: string, operator: string): void {
+  const trimmed = operator.trim();
+  execute('Betreiber ändern', (d) => {
+    const s = d.stands.find((x) => x.id === standId);
+    if (!s) return;
+    if (trimmed === DEFAULT_OPERATOR) delete s.operator;
+    else s.operator = trimmed;
+  });
+}
+
 export function setStandColor(standId: string, color: string): void {
   if (!isColor(color)) return;
   execute('Standfarbe ändern', (d) => {
@@ -708,17 +720,18 @@ export function detachParallel(segmentId: string): void {
 export interface ItemMove {
   id: string;
   center: Vec2;
-  turns: Turns;
+  /** Turn in stand-local terms (radians). */
+  angle: number;
 }
 
 /** Places an item in a stand. Returns its id, or null for an unknown stand or entry. */
-export function addItem(standId: string, entryId: string, center: Vec2, turns: Turns): string | null {
+export function addItem(standId: string, entryId: string, center: Vec2, angle: number): string | null {
   const p = project();
   const frame = p && standFrame(p, standId);
   const entry = p && findItemEntry(p, entryId);
   const stand = p?.stands.find((s) => s.id === standId);
   if (!p || !frame || !entry || !stand || !itemAllowedIn(entry, stand.kind)) return null;
-  const at = itemPlacementIn(p, frame, center, turns);
+  const at = itemPlacementIn(p, frame, center, angle);
   if (!at) return null;
   const id = newId();
   execute('Item setzen', (d) => {
@@ -732,7 +745,7 @@ export function moveItems(standId: string, moves: readonly ItemMove[], label = '
   const p = project();
   const frame = p && standFrame(p, standId);
   if (!p || !frame || moves.length === 0) return;
-  const placed = new Map(moves.map((m) => [m.id, itemPlacementIn(p, frame, m.center, m.turns)]));
+  const placed = new Map(moves.map((m) => [m.id, itemPlacementIn(p, frame, m.center, m.angle)]));
   execute(label, (d) => {
     for (const item of d.items) {
       const at = placed.get(item.id);
@@ -740,6 +753,8 @@ export function moveItems(standId: string, moves: readonly ItemMove[], label = '
       item.footprintId = at.footprintId;
       item.local = at.local;
       item.quarterTurns = at.quarterTurns;
+      if (at.skew) item.skew = at.skew;
+      else delete item.skew;
     }
   });
 }
@@ -752,7 +767,7 @@ export function rotateItems(standId: string, ids: readonly string[]): void {
   const wanted = new Set(ids);
   const moves = standItems(p, frame)
     .filter((i) => wanted.has(i.item.id))
-    .map((i) => ({ id: i.item.id, center: i.center, turns: mod4(i.turns + 1) }));
+    .map((i) => ({ id: i.item.id, center: i.center, angle: i.angle + Math.PI / 2 }));
   moveItems(standId, moves, 'Items drehen');
 }
 
@@ -772,12 +787,14 @@ export function duplicateItems(standId: string, ids: readonly string[], offset: 
   const wanted = new Set(ids);
   const copies = standItems(p, frame)
     .filter((i) => wanted.has(i.item.id))
-    .map((i) => ({ source: i.item, id: newId(), at: itemPlacementIn(p, frame, add(i.center, offset), i.turns) }));
+    .map((i) => ({ source: i.item, id: newId(), at: itemPlacementIn(p, frame, add(i.center, offset), i.angle) }));
   if (copies.length === 0) return [];
   execute('Items duplizieren', (d) => {
     for (const c of copies) {
       if (!c.at) continue;
-      d.items.push({ ...structuredClone(c.source), id: c.id, ...c.at });
+      const copy: ItemInstance = { ...structuredClone(c.source), id: c.id, ...c.at };
+      if (!c.at.skew) delete copy.skew;
+      d.items.push(copy);
       const consumer = p.nodes.find((n) => n.type === 'consumer' && n.itemId === c.source.id);
       if (consumer?.type === 'consumer') {
         d.nodes.push({ ...structuredClone(consumer), id: newId(), itemId: c.id, anchor: { footprintId: c.at.footprintId, local: c.at.local } });

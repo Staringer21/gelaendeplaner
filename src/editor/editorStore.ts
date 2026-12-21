@@ -1,10 +1,9 @@
 import { create } from 'zustand';
-import type { Turns } from '../domain/items/frame';
-
 /** State of the stand editor besides the document: selection and the item being placed. */
 interface EditorState {
   selected: string[];
-  placing: { entryId: string; turns: Turns } | null;
+  /** Entry being placed and its turn (radians, stand-local). */
+  placing: { entryId: string; angle: number } | null;
   /** Bumped to redraw the editor map and hints. */
   version: number;
   /** Status bar hint of the editor tool. */
@@ -23,7 +22,7 @@ export const useEditor = create<EditorState>((set) => ({
   select: (ids) => set((s) => ({ selected: ids, version: s.version + 1 })),
   place: (entryId) =>
     set((s) => ({
-      placing: entryId ? { entryId, turns: s.placing?.turns ?? 0 } : null,
+      placing: entryId ? { entryId, angle: s.placing?.angle ?? 0 } : null,
       selected: entryId ? [] : s.selected,
       version: s.version + 1,
     })),

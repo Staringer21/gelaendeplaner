@@ -7,8 +7,7 @@ import { consumerOwnerId } from '../network/editing';
 import { standIntegrity } from '../stands/grouping';
 import { ITEMS } from '../config';
 import { itemAllowedIn, itemEntryOf } from '../items/catalog';
-import { fromStand, standFrame, standItems, sticksOut, tentBoxes } from '../items/frame';
-import { boxOverlap } from '../items/snapping';
+import { fromStand, rectOverlap, standFrame, standItems, sticksOut, tentBoxes } from '../items/frame';
 import type { Project, Vec2 } from '../types';
 import { SAFETY_LEVEL, safetyIssues, type SafetyIssueCode } from './safety';
 
@@ -236,7 +235,7 @@ export function itemIssues(project: Project): Issue[] {
       points: items.filter((i) => ids.includes(i.item.id)).map((i) => fromStand(frame, i.center)),
     });
     for (const it of items) {
-      if (sticksOut(it.box, rooms)) issues.push(base('item-outside', `item-outside:${it.item.id}`, [it.item.id]));
+      if (sticksOut(it, rooms)) issues.push(base('item-outside', `item-outside:${it.item.id}`, [it.item.id]));
       if (!itemAllowedIn(itemEntryOf(project, it.item), stand.kind)) issues.push(base('item-wrong-place', `item-wrong-place:${it.item.id}`, [it.item.id]));
     }
     for (let i = 0; i < items.length; i++) {
@@ -244,7 +243,7 @@ export function itemIssues(project: Project): Issue[] {
         const a = items[i]!;
         const b = items[j]!;
         if (a.clearance && b.clearance) continue;
-        if (boxOverlap(a.box, b.box) > ITEMS.overlapArea) {
+        if (rectOverlap(a, b) > ITEMS.overlapArea) {
           issues.push(base('item-overlap', `item-overlap:${a.item.id}:${b.item.id}`, [a.item.id, b.item.id]));
         }
       }

@@ -62,7 +62,8 @@ export function FencePanel() {
         <span className="muted">frei, ohne Material</span>
       </button>
       <InfoHint>
-        Für Ränder ohne Bauzaun (Hauswand, Hecke, Straße): erscheint im Genehmigungsplan als Umrandung. Im Genehmigungsplan stehen nur Zäune, die du
+        Für Ränder ohne Bauzaun (Hauswand, Hecke, Straße): erscheint im Genehmigungsplan als Umrandung. Ihre Punkte rasten an Zäunen ein, an
+        Füßen und auf der Zaunlinie, so schließt sie lückenlos an (Alt: ohne Fangen). Im Genehmigungsplan stehen nur Zäune, die du
         als Außenbegrenzung markierst (Zaunzug auswählen, rechts „Außenbegrenzung“).
       </InfoHint>
       <h4>Zaunmaterial gesamt</h4>

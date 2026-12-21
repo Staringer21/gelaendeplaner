@@ -12,6 +12,7 @@ import { activeSheet, usePlans } from '../store/plans';
 import { useProjectStore } from '../store/projectStore';
 import { CommitInput } from './CommitInput';
 import { downloadBlob } from './download';
+import { openPreviewTab, showPdfPreview } from './pdfPreview';
 import { ICON } from './libraryStore';
 import { showNotice } from './notices';
 import { PermitInfoDialog } from './PermitInfoDialog';
@@ -124,6 +125,8 @@ function SheetForm({ sheet, readOnly }: { sheet: PlanSheet; readOnly: boolean })
   const presets = PERMIT.scalePresets as readonly number[];
 
   const exportPdf = async () => {
+    // Open the preview tab now, inside the click: later the popup blocker would stop it.
+    const tab = openPreviewTab();
     setBusy(true);
     try {
       const [{ permitPdf }, { loadKatasterImages }] = await Promise.all([import('../io/export/permitPdf'), import('../io/export/katasterImages')]);
@@ -145,8 +148,16 @@ function SheetForm({ sheet, readOnly }: { sheet: PlanSheet; readOnly: boolean })
         basemapNote: printed.basemap === 'kataster' ? katasterSourceText() : null,
         createdAt: new Date(),
       });
-      downloadBlob(`${fileSlug(project.name)}-${fileSlug(sheet.name)}-v${fileSlug(sheet.version)}.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      const fileName = `${fileSlug(project.name)}-${fileSlug(sheet.name)}-v${fileSlug(sheet.version)}.pdf`;
+      const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
+      if (tab && !tab.closed) {
+        showPdfPreview(tab, fileName, blob);
+      } else {
+        downloadBlob(fileName, blob);
+        showNotice({ kind: 'info', text: 'Der Browser hat den Vorschau-Tab blockiert. Das PDF wurde direkt heruntergeladen.' });
+      }
     } catch (err) {
+      tab?.close();
       console.error(err);
       showNotice({ kind: 'error', text: 'Das PDF konnte nicht erstellt werden.' });
     } finally {
@@ -233,9 +244,15 @@ function SheetForm({ sheet, readOnly }: { sheet: PlanSheet; readOnly: boolean })
         </label>
       </fieldset>
       <div className="plans__actions">
-        <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void exportPdf()} title="Maßstäbliches PDF mit Legende, Aufbautenliste und Planetikett">
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={busy}
+          onClick={() => void exportPdf()}
+          title="Maßstäbliches PDF mit Legende, Aufbautenliste und Planetikett: öffnet sich als Vorschau in einem neuen Tab, dort lässt es sich herunterladen"
+        >
           <FileDown {...ICON} />
-          {busy ? 'PDF wird erstellt …' : 'PDF erstellen'}
+          {busy ? 'PDF wird erstellt …' : 'PDF-Vorschau'}
         </button>
         <button type="button" className="btn btn--ghost" onClick={() => fitPoints(sheetCorners(sheet), [40, 40, 40, 40])} title="Karte auf den Rahmen dieses Plans zoomen">
           <Focus {...ICON} />

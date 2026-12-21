@@ -23,7 +23,7 @@ describe('permit plan PDF', () => {
     const project = sampleProject();
     const base = project.footprints[0]!;
     for (let i = 0; i < 120; i++) {
-      project.footprints.push({ ...base, id: `extra${i}`, standId: undefined, placement: { center: [base.placement.center[0] + (i % 12) * 4, base.placement.center[1] - 40 - Math.floor(i / 12) * 4], rotation: 0 } });
+      project.footprints.push({ ...base, id: `extra${i}`, kind: 'pitch', catalogId: 'builtin:pitch-foodtruck', standId: undefined, placement: { center: [base.placement.center[0] + (i % 12) * 4, base.placement.center[1] - 40 - Math.floor(i / 12) * 4], rotation: 0 } });
     }
     const sheet = { ...newSheet('s', 'belegung', project, '2026-12-19'), paper: 'A3' as const, orientation: 'landscape' as const };
     const bytes = permitPdf({ project, sheet, basemap: [], basemapNote: null, createdAt: new Date() });

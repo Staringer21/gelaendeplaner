@@ -34,11 +34,13 @@ export interface ExitGeometry {
   /** Clear width (m): the corridor's width or the length of the opened elements. */
   width: number;
   /**
-   * Where the Notausgang sign with its direction arrow stands: the end of the corridor, the middle
-   * of the fence opening (drawn a little outside the fence).
+   * Where the Notausgang sign (running figure and door) stands: the start of the corridor, the
+   * middle of the fence opening (drawn a little outside the fence).
    */
   sign: Vec2;
-  /** Escape direction shown by the arrow on the sign (radians, counter-clockwise from east). */
+  /** Where the direction sign (arrow only) stands: the end of the corridor; none at a fence. */
+  arrowAt: Vec2 | null;
+  /** Escape direction (radians, counter-clockwise from east): the arrow, and where the figure runs. */
   arrow: number;
   corridor: boolean;
 }
@@ -54,7 +56,7 @@ export function fenceOpening(project: Pick<Project, 'fences' | 'settings'>, e: F
 export function exitGeometry(project: Pick<Project, 'fences' | 'settings'>, e: SafetyExit): ExitGeometry | null {
   if (e.form === 'corridor') {
     if (e.points.length === 0) return null;
-    return { path: e.points, width: e.width, sign: e.points.at(-1)!, arrow: e.arrow, corridor: true };
+    return { path: e.points, width: e.width, sign: e.points[0]!, arrowAt: e.points.length > 1 ? e.points.at(-1)! : null, arrow: e.arrow, corridor: true };
   }
   const o = fenceOpening(project, e);
   if (!o) return null;
@@ -63,6 +65,7 @@ export function exitGeometry(project: Pick<Project, 'fences' | 'settings'>, e: S
     path: [o.from, o.to],
     width: e.count * project.settings.fenceElementLength,
     sign: mid,
+    arrowAt: null,
     arrow: o.run.direction + (e.side * Math.PI) / 2,
     corridor: false,
   };

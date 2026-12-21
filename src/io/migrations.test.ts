@@ -182,3 +182,10 @@ describe('migration 8 → 9', () => {
     ]);
   });
 });
+
+describe('migration 9 → 10', () => {
+  it('only raises the version: skew and operator are optional', () => {
+    const doc = { schemaVersion: 9, stands: [{ id: 's', kind: 'stand' }], items: [{ id: 'i', quarterTurns: 1 }] };
+    expect(MIGRATIONS[9]!(doc)).toEqual({ ...doc, schemaVersion: 10 });
+  });
+});

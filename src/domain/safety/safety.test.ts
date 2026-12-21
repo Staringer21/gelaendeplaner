@@ -123,9 +123,9 @@ describe('exits', () => {
     expect(defaultArrow([[0, 0], [10, 0], [10, 9]])).toBeCloseTo(Math.PI / 2);
   });
 
-  it('places the sign with the arrow at the corridor end', () => {
+  it('puts the Notausgang sign at the corridor start and the arrow sign at its end', () => {
     const g = exitGeometry(projectWith([]), corridor('c', [[0, 0], [10, 0]], 2))!;
-    expect(g).toMatchObject({ sign: [10, 0], width: 2, corridor: true });
+    expect(g).toMatchObject({ sign: [0, 0], arrowAt: [10, 0], width: 2, corridor: true });
   });
 
   it('opens fence elements, the arrow across the fence', () => {
@@ -134,6 +134,7 @@ describe('exits', () => {
     const g = exitGeometry(p, fenceExit('e', 'f', 1, 2, -1))!;
     expect(g.path).toEqual([[3.5, 0], [10.5, 0]]);
     expect(g.sign).toEqual([7, 0]);
+    expect(g.arrowAt).toBeNull();
     expect(g.width).toBe(7);
     expect(g.arrow).toBeCloseTo(-Math.PI / 2);
     expect(exitGeometry(p, fenceExit('gone', 'f', 3, 2))).toBeNull();

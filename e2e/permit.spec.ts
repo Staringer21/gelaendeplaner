@@ -25,11 +25,22 @@ async function start(page: Page, kataster: 'ok' | 'down') {
   return { requests: () => requests };
 }
 
+/** "PDF-Vorschau" opens a tab with the plan; its "Herunterladen" saves it under the right name. */
 async function downloadPdf(page: Page) {
-  const promise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'PDF erstellen' }).click();
+  const popupPromise = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'PDF-Vorschau' }).click();
+  const popup = await popupPromise;
+  const link = popup.getByRole('link', { name: 'Herunterladen' });
+  await expect(link).toBeVisible({ timeout: 20_000 });
+  const name = (await link.getAttribute('download'))!;
+  await expect(popup).toHaveTitle(name);
+  await expect(popup.locator('iframe.pdf-preview__frame')).toHaveAttribute('src', /^blob:/);
+  const promise = popup.waitForEvent('download', (d) => d.suggestedFilename() === name);
+  await link.click();
   const d = await promise;
-  return { name: d.suggestedFilename(), text: (await readFile((await d.path())!)).toString('latin1') };
+  const text = (await readFile((await d.path())!)).toString('latin1');
+  await popup.close();
+  return { name, text };
 }
 
 test('creates a plan sheet, moves its frame and prints it with the cadastre', async ({ page }) => {
@@ -94,5 +105,5 @@ test('deletes a sheet and keeps the tab usable', async ({ page }) => {
   await page.getByRole('button', { name: 'Belegungsplan' }).click();
   await page.getByRole('button', { name: 'Planblatt löschen' }).click();
   await expect(page.getByRole('list', { name: 'Planblätter' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'PDF erstellen' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'PDF-Vorschau' })).toHaveCount(0);
 });

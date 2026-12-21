@@ -8,7 +8,7 @@ import type { FenceRoller, FenceRun, Project, Vec2 } from '../types';
 import { chainOf, fenceChains, fenceGaps, fenceJoints, freeEnds, nearestFreeEnd } from './chains';
 import { addRun, copyRuns, deleteRuns, dragFreeEnd, dragKink, reverseChain, setRoller } from './editing';
 import { elementCount, elementSegments, footPoints, runEnd, runLength, runTowards } from './geometry';
-import { fenceHandles, hitFence } from './hit';
+import { fenceHandles, hitFence, snapToFence } from './hit';
 import { chainMaterial, fenceMaterial, runMaterial } from './material';
 
 const L = 3.5;
@@ -403,5 +403,14 @@ describe('tents on fences', () => {
     const s = makeShape('t', { center: [0, 0], rotation: 45 * DEG }, 3, 3);
     expect(segmentCrossesShape([-5, -5], [5, 5], s)).toBe(true);
     expect(segmentCrossesShape([-5, 3], [5, 3], s)).toBe(false);
+  });
+});
+
+describe('snapping to fences (Begrenzung)', () => {
+  it('lands on a fence foot nearby, else on the fence line, else nowhere', () => {
+    const p = projectWithFences(run('a', [0, 0], 0, 3));
+    close(snapToFence(p, [3.4, 0.2], 0.5)!, [3.5, 0]);
+    close(snapToFence(p, [5, 0.3], 0.5)!, [5, 0]);
+    expect(snapToFence(p, [5, 2], 0.5)).toBeNull();
   });
 });

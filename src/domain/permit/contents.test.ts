@@ -19,7 +19,7 @@ const sheet = (over: Partial<PlanSheet> = {}): PlanSheet => ({
 });
 
 describe('installations', () => {
-  it('numbers stages first, then stands, single tents, pitches and special structures', () => {
+  it('numbers stages, stands and food trucks only, in this order', () => {
     const p = projectWith(
       [
         tent(0, 0, { id: 'a' }),
@@ -32,19 +32,20 @@ describe('installations', () => {
       [stand('crepes', ['a', 'b'], 'Crêpes')],
     );
     const list = installations(p);
-    expect(list.map((i) => [i.no, i.name, i.kind])).toEqual([
-      [1, 'Bühne 8 × 6', 'Bühne'],
-      [2, 'Crêpes', 'Stand'],
-      [3, 'Zelt 3 × 3', 'Zelt'],
-      [4, 'Stellplatz Foodtruck', 'Stellplatz'],
-      [5, 'Eingang Nord', 'Sonderbau'],
+    expect(list.map((i) => [i.no, i.name, i.kind, i.operator])).toEqual([
+      [1, 'Bühne 8 × 6', 'Bühne', 'Eigenbetrieb'],
+      [2, 'Crêpes', 'Stand', 'Eigenbetrieb'],
+      [3, 'Stellplatz Foodtruck', 'Foodtruck', 'Burger Bros'],
     ]);
     const crepes = list[1]!;
     expect(crepes.size).toBe('6,00 × 3,00 m');
-    expect(crepes.area).toBe(18);
     expect(crepes.anchor).toEqual([1.5, 0]);
     expect(list[0]!.size).toBe('8,00 × 6,00 m');
-    expect(list[3]!.operator).toBe('Burger Bros');
+  });
+
+  it('takes the Betreiber of a stand; an emptied field stays empty', () => {
+    const p = projectWith([tent(0, 0, { id: 'a' }), tent(20, 0, { id: 'b' })], [{ ...stand('s', ['a'], 'Bar'), operator: ' Verein ' }, { ...stand('t', ['b'], 'Kasse'), operator: '' }]);
+    expect(installations(p).map((i) => i.operator)).toEqual(['Verein', '']);
   });
 
   it('measures a turned stand along its own axes', () => {
@@ -57,36 +58,27 @@ describe('installations', () => {
   });
 
   it('reads each group like text: top row first, then west to east', () => {
-    const p = projectWith([tent(30, 0, { id: 'se' }), tent(0, 0, { id: 'sw' }), tent(10, 50, { id: 'n' })]);
+    const truck = (id: string, x: number, y: number) => tent(x, y, { id, kind: 'pitch', catalogId: 'builtin:pitch-foodtruck' });
+    const p = projectWith([truck('se', 30, 0), truck('sw', 0, 0), truck('n', 10, 50)]);
     expect(installations(p).map((i) => i.id)).toEqual(['n', 'sw', 'se']);
   });
 
-  it('lists the items of a zone and the attached extinguishers as equipment', () => {
-    const p = projectWith(
-      [tent(0, 0, { id: 't' }), tent(20, 0, { id: 'w', kind: 'wc', catalogId: 'builtin:wc-area' })],
-      [stand('s', ['t'], 'Bar'), { ...stand('wc', ['w'], 'WC Nord'), kind: 'wc' }],
-    );
-    p.items = [
-      { id: 'i1', catalogId: 'builtin:item-wc', footprintId: 'w', local: [0, 0], quarterTurns: 0 },
-      { id: 'i2', catalogId: 'builtin:item-wc', footprintId: 'w', local: [1.2, 0], quarterTurns: 0 },
-      { id: 'i3', catalogId: 'builtin:item-wc-accessible', footprintId: 'w', local: [-2, 0], quarterTurns: 0 },
-      // Tables in a stand are no equipment of the permit list.
-      { id: 'i4', catalogId: 'builtin:item-table', footprintId: 't', local: [0, 0], quarterTurns: 0 },
+  it('lists attached extinguishers as safety equipment, no items', () => {
+    const p = projectWith([tent(0, 0, { id: 't' })], [stand('s', ['t'], 'Bar')]);
+    p.items = [{ id: 'i4', catalogId: 'builtin:item-table', footprintId: 't', local: [0, 0], quarterTurns: 0 }];
+    p.safety = [
+      { id: 'x', type: 'symbol', kind: 'extinguisherF', attached: { footprintId: 't', local: [1.5, 0] }, note: '' },
+      { id: 'y', type: 'symbol', kind: 'extinguisherF', attached: { footprintId: 't', local: [-1.5, 0] }, note: '' },
     ];
-    p.safety = [{ id: 'x', type: 'symbol', kind: 'extinguisherF', attached: { footprintId: 't', local: [1.5, 0] }, note: '' }];
-    const list = installations(p);
-    expect(list.map((i) => [i.name, i.kind, i.equipment])).toEqual([
-      ['Bar', 'Stand', '1 × Fettbrandlöscher (Klasse F)'],
-      ['WC Nord', 'Toilettenbereich', '2 × WC-Kabine, 1 × Barrierefreies WC'],
-    ]);
+    expect(installations(p).map((i) => i.safety)).toEqual(['2 × Fettbrandlöscher (Klasse F)']);
   });
 });
 
 describe('legend', () => {
   it('lists only what the plan uses', () => {
     const p = projectWith([tent(0, 0)]);
-    expect(legendEntries(p, sheet()).map((e) => e.key)).toEqual(['number', 'stand', 'building', 'parcel']);
-    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.key)).toEqual(['number', 'stand']);
+    expect(legendEntries(p, sheet()).map((e) => e.key)).toEqual(['stand', 'building', 'parcel']);
+    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.key)).toEqual(['stand']);
   });
 
   it('gives the fence height', () => {
@@ -135,7 +127,7 @@ describe('legend of safety objects', () => {
       { id: 's3', type: 'symbol', kind: 'extinguisherAbc', position: [1, 0], note: '' },
       { id: 'a', type: 'area', kind: 'freihalte', name: '', points: [[0, 0], [1, 0], [1, 1]] },
     ];
-    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.symbol ?? e.key)).toEqual(['areaFreihalte', 'exit', 'extinguisherAbc', 'firstAid']);
+    expect(legendEntries(p, sheet({ basemap: 'none' })).map((e) => e.symbol ?? e.key)).toEqual(['areaFreihalte', 'exit', 'exitArrow', 'extinguisherAbc', 'firstAid']);
   });
 
   it('shows only fences marked as Außenbegrenzung, boundaries and fence exits, no power or water', () => {

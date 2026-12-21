@@ -231,7 +231,7 @@ export function StandEditorMap({ standId }: { standId: string }) {
         const features: Feature[] = [];
         for (const it of standItems(project, frame)) {
           features.push(
-            ...itemFeatures(itemEntryOf(project, it.item), { center: it.center, rotation: (it.turns * Math.PI) / 2 }, it.width, it.depth, {
+            ...itemFeatures(itemEntryOf(project, it.item), { center: it.center, rotation: it.angle }, it.width, it.depth, {
               id: it.item.id,
               selected: selected.includes(it.item.id),
               conflict: conflicted.has(it.item.id),

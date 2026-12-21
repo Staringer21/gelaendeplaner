@@ -20,6 +20,7 @@ import {
   joinStand,
   openFenceExit,
   renameStand,
+  setStandOperator,
   setFenceBoundary,
   setFenceLocked,
   setFenceRoller,
@@ -41,6 +42,7 @@ import { formatCoordinate } from './format';
 import { InspectorHead, Metric, MetricGrid, MetricInput } from './Inspector';
 import { formatDecimal, formatFixed, footprintName, hasFootprintLabel, KIND_LABEL, parseDecimal, standName } from './names';
 import { InfoHint } from './InfoHint';
+import { DEFAULT_OPERATOR } from '../domain/permit/contents';
 
 const JOIN_PROBLEM_TEXT: Record<JoinProblem, string> = {
   empty: 'Nichts ausgewählt.',
@@ -327,6 +329,20 @@ function StandProps({ project, stand }: { project: Project; stand: Stand }) {
             onCommit={(t) => renameStand(stand.id, t)}
           />
         </dd>
+        {!zone && (
+          <>
+            <dt>Betreiber</dt>
+            <dd>
+              <CommitInput
+                key={stand.operator ?? DEFAULT_OPERATOR}
+                label="Betreiber"
+                placeholder="Betreiber eingeben"
+                value={stand.operator ?? DEFAULT_OPERATOR}
+                onCommit={(t) => setStandOperator(stand.id, t)}
+              />
+            </dd>
+          </>
+        )}
         <StaffRow ownerId={stand.id} staff={stand.staff} />
         <dt>Farbe</dt>
         <dd>

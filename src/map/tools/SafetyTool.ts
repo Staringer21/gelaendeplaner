@@ -3,6 +3,7 @@ import { measure, snapDirection } from '../../domain/geometry/measure';
 import { degToRad } from '../../domain/geometry/vec';
 import { attachAt, isAttachable } from '../../domain/safety/attach';
 import { AREA_LABEL, BOUNDARY_LABEL, EXIT_LABEL, symbolDef } from '../../domain/safety/catalog';
+import { snapToFence } from '../../domain/fences/hit';
 import { defaultArrow, fenceElementAt, planFenceExit } from '../../domain/safety/exits';
 import { polygonArea } from '../../domain/safety/geometry';
 import type { Project, SafetyAreaKind, SafetyObject, SafetySymbolKind, Vec2, ZoneKind } from '../../domain/types';
@@ -90,6 +91,10 @@ export class SafetyTool implements Tool {
     }
     if (m.type === 'zone' && this.points.length === 0) return `${this.what()}: Klick setzt die erste Ecke · die erste Kante gibt die Richtung der Items vor · Esc beendet`;
     if (m.type === 'zone' && this.points.length >= 3 && !isSimpleRing(this.points)) return 'Die Kanten kreuzen sich · Rücktaste nimmt die letzte Ecke zurück · Esc bricht ab';
+    if (m.type === 'boundary') {
+      const finish = this.points.length >= 1 ? ' · Doppelklick oder Enter beendet · Rücktaste nimmt den letzten zurück' : '';
+      return `${this.what()}: Klick setzt einen Punkt, an Zäunen rastet er ein (Alt: ohne Fangen) · Umschalt: 15°-Schritte${finish} · Esc bricht ab`;
+    }
     if (this.points.length === 0) return `${this.what()}: Klick setzt den ersten Punkt · Esc beendet`;
     if (m.type === 'dimension') return 'Klick setzt den Endpunkt · Umschalt: 15°-Schritte · Esc bricht ab';
     const finish = this.points.length + 1 >= minPoints(m) ? ' · Doppelklick oder Enter beendet' : '';
@@ -108,7 +113,11 @@ export class SafetyTool implements Tool {
 
   private aim(e: ToolPointer): Vec2 {
     const from = this.points.at(-1);
-    return from && e.shift ? snapDirection(from, e.coordinate, ANGLE_STEP) : e.coordinate;
+    if (from && e.shift) return snapDirection(from, e.coordinate, ANGLE_STEP);
+    // A Begrenzung runs along fences: its points land on fence feet or the fence line.
+    const p = project();
+    if (this.mode.type === 'boundary' && p && !e.alt) return snapToFence(p, e.coordinate, snapRadiusMetres(e.resolution)) ?? e.coordinate;
+    return e.coordinate;
   }
 
   move(e: ToolPointer) {

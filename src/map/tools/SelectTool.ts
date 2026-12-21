@@ -5,7 +5,7 @@ import { chainOf, fenceIndex } from '../../domain/fences/chains';
 import { dragFreeEnd, dragKink, transformRuns, withGeometry, type RunGeometry } from '../../domain/fences/editing';
 import { runEnd, runLength } from '../../domain/fences/geometry';
 import { fencesCrossingShape } from '../../domain/fences/crossings';
-import { fenceHandles, hitFence, hitHandle, runMidpoint, type FenceHandle } from '../../domain/fences/hit';
+import { fenceHandles, hitFence, hitHandle, runMidpoint, snapToFence, type FenceHandle } from '../../domain/fences/hit';
 import { overlaps } from '../../domain/geometry/polygons';
 import { add, bbox, degToRad, distance, length, rotate, sub } from '../../domain/geometry/vec';
 import { hitFootprints, projectShapeIndex, shapePolygon, type Shape } from '../../domain/footprints/shapes';
@@ -570,7 +570,8 @@ export class SelectTool implements Tool {
     } else if (s.kind === 'cableVertex' || s.kind === 'safetyVertex' || s.kind === 'zoneVertex') {
       if (!s.moved && distance(e.coordinate, s.start) < DRAG_THRESHOLD_PX * e.resolution) return;
       s.moved = true;
-      s.vertices[s.index] = [e.coordinate[0], e.coordinate[1]];
+      const fenceSnap = s.kind === 'safetyVertex' && s.original.type === 'boundary' && !e.alt ? snapToFence(p, e.coordinate, snapRadiusMetres(e.resolution)) : null;
+      s.vertices[s.index] = fenceSnap ?? [e.coordinate[0], e.coordinate[1]];
       if (s.kind === 'zoneVertex') this.zoneResolution = e.resolution;
     } else if (s.kind === 'rotating') {
       const v = sub(e.coordinate, s.pivot);

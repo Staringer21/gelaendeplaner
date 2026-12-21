@@ -326,7 +326,7 @@ Zelte rasten beim Platzieren Kante an Kante und im gleichen Winkel an Nachbarzel
 
 ## Stand-Detaileditor und Items
 
-Ein benannter Stand (oder Sonderbereich, siehe „Genehmigungspläne“, Schema 9) öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem. Items stehen dort nur rechtwinklig zum Zelt.
+Ein benannter Stand (oder Sonderbereich, siehe „Genehmigungspläne“, Schema 9) öffnet sich per „Stand einrichten“ in einer eigenen Ansicht. Diese zeigt den Stand geradegerückt in einem lokalen Meter-Koordinatensystem. Items stehen dort rechtwinklig zum Zelt; in Sonderbereichen folgen sie auch schrägen Kanten (Schema 10).
 
 **Ansicht**
 
@@ -653,6 +653,17 @@ Sonderbereiche und Notausgang-Schild (Schema 9; ersetzt die Punkte oben, wo sie 
 - **Keine Beschriftung an Notausgängen**, weder auf der Karte noch im Genehmigungsplan; Namen und Breiten stehen im Breitennachweis.
 - **Infobutton:** Längere Erklärtexte in den Panels und Dialogen sind hinter einem kleinen „Info“-Knopf eingeklappt.
 
+Items an schrägen Kanten, zwei Notausgang-Schilder, Aufbautenliste, PDF-Vorschau (Schema 10; ersetzt die Punkte oben, wo sie sich widersprechen):
+
+- **Items folgen allen Kanten:** Im Sonderbereich richtet sich ein Item, das man setzt oder einzeln zieht, an der nächsten Kante aus (Bereichskante oder Seite eines anderen Items, im Fangradius): Es dreht sich um höchstens 45° parallel zu ihr und rastet bündig an. Genau auf halbem Weg (45°-Kante) liegt die lange Seite an der Kante. `R` dreht danach um 90°. Das nächste gesetzte Item startet in derselben Richtung, Strg+D dupliziert in Richtung des Items. Gespeichert wird die Drehung als `quarterTurns` plus `skew` (Rest innerhalb ±45°, nur in Sonderbereichen); in Zelten bleibt alles rechtwinklig. Überlappung und Herausragen werden für gedrehte Items exakt geprüft.
+- **Zwei Schilder am Korridor:** Am Anfang steht das Notausgang-Schild (Figur und Tür, läuft in Fluchtrichtung), am Ende das Richtungsschild nur mit Pfeil (45°-Schritte). Beim Zaun-Notausgang steht nur das Notausgang-Schild außen vor der Öffnung, kein Pfeilschild.
+- **Begrenzung ohne Zaun fängt an Zäunen:** Beim Zeichnen und beim Ziehen ihrer Punkte rasten diese an Zaunfüßen (Elementstöße, Enden) ein, sonst auf der Zaunlinie (Fangradius 12 px, Alt: ohne Fangen).
+- **Kein Breitennachweis im Genehmigungsplan:** Die Tabelle steht nur noch im Reiter „Sicherheit“.
+- **Aufbautenliste nur für Bühnen, Stände und Foodtrucks** (in dieser Reihenfolge nummeriert, nur sie tragen eine Nummer im Plan). Spalten: Nr., Bezeichnung, Maße, Betreiber, Sicherheitsausstattung (angehängte Feuerlöscher). Sonderbereiche, einzelne Zelte, andere Stellplätze und Sonderbauten sind im Plan gezeichnet, aber nicht nummeriert.
+- **Betreiber:** Stände und Bühnen haben das Feld „Betreiber“ (`operator`), voreingestellt „Eigenbetrieb“ (nicht gespeichert, solange es so bleibt; leer bleibt leer). Beim Foodtruck ist es die Beschriftung des Stellplatzes.
+- **PDF-Vorschau:** „PDF-Vorschau“ öffnet den Plan in einem neuen Browser-Tab im PDF-Viewer des Browsers, darüber eine Leiste mit Dateiname, „Herunterladen“ (mit richtigem Dateinamen) und „Schließen“. Blockiert der Browser den Tab, wird das PDF direkt heruntergeladen.
+- **Migration 9 → 10:** nur die Versionsnummer; `skew` und `operator` sind optional.
+
 ## Benutzer, Rechte und Bearbeitungssperre
 
 Jedes Projekt hat Mitglieder mit Rollen. Bearbeiten kann immer nur eine Person gleichzeitig, und nur wer vom Besitzer das Recht dazu bekommen hat. Alle anderen Mitglieder sehen den Plan nur an und bekommen Änderungen live angezeigt.
@@ -773,6 +784,7 @@ Zehn Etappen mit insgesamt grob 40–50 Abenden. Jede Etappe endet mit einer nut
     - Festgelegt: keine Besucherberechnung aus Flächen (Besucher von Hand), Rettungswege als grünes Band mit Breite, Breitennachweis automatisch nach Kapazität, Mitwirkende je Stand/Bühne/Fläche plus Zuschlag (siehe „Genehmigungspläne“)
     - Anpassung danach (Schema 8): Strom/Wasser aus den Plänen, WC-Bereich, Notausgänge mit Korridor oder im Zaun (max. 2 Elemente), Außenbegrenzung, Begrenzung ohne Zaun, Zaunraster exakt 3,50 m, Feuerlöscher an Ständen
     - Danach (Schema 9): Sonderbereiche als Polygon (Toiletten, Lager, Custom) mit Item-Regeln, Notausgang-Schild mit Pfeil am Ende, keine Beschriftung an Notausgängen, Infobutton für lange Erklärungen
+    - Danach (Schema 10): Items richten sich an allen Kanten aus, Notausgang-Schild am Anfang und Pfeilschild am Ende, Begrenzung fängt an Zäunen, Breitennachweis raus aus dem Plan, Aufbautenliste nur Bühnen/Stände/Foodtrucks mit Betreiber und Sicherheitsausstattung, PDF-Vorschau im neuen Tab
 
 **Danach (optional):** GeoPackage-Export, Versionsvergleich zwischen Planständen, Projektvorlagen für das nächste Jahr.
 
@@ -857,3 +869,9 @@ Die mit (E1) bis (E8) markierten Fragen müssen spätestens vor der jeweiligen E
 - [ ] Was darf in den Lagerbereich, wohin dürfen eigene Items? -> Lager: alles außer WC; eigene Items überall außer im Toilettenbereich
 - [ ] Wie sieht ein Korridor-Notausgang mit nur einem Pfeil aus? -> Nur das Schild mit Pfeil am Ende, kein Zeichen am Start
 - [ ] Gilt „keine Beschriftung“ auch im PDF? -> Überall weg
+
+**Items an Kanten, Schilder, Aufbautenliste, PDF-Vorschau (Schema 10)**
+
+- [ ] Was passiert in der Aufbautenliste mit Bühnen, Sonderbereichen, Einzelzelten, normalen Stellplätzen und Sonderbauten? -> Stände + Foodtrucks + Bühnen (der Rest ohne Nummer)
+- [ ] Betreiber für Stände? -> Neues Feld, aber standardmäßig soll dort „Eigenbetrieb“ stehen
+- [ ] Wie soll die PDF-Vorschau aussehen? -> Neuer Browser-Tab

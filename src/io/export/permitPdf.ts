@@ -2,7 +2,6 @@ import { GState, jsPDF } from 'jspdf';
 import { entryOf, footprintSize } from '../../domain/catalog/footprints';
 import { installations, projectHeadCounts, legendEntries, showsItems, type Installation, type LegendKey } from '../../domain/permit/contents';
 import { scaleBar, scaleLabel, sheetExtent, sheetLayout, toPaper, type Rect } from '../../domain/permit/sheet';
-import { widthProof, type WidthProof } from '../../domain/safety/capacity';
 import { symbolPosition } from '../../domain/safety/attach';
 import { symbolDef, type SignGroup } from '../../domain/safety/catalog';
 import { exitGeometry } from '../../domain/safety/exits';
@@ -90,7 +89,6 @@ const ZONE_INK: Record<string, [string, string]> = {
   [ZONE_LABEL.storage]: [INK.storageFill, INK.storageLine],
   [ZONE_LABEL.custom]: [INK.customFill, INK.customLine],
 };
-const area = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const metres = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const whole = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 
@@ -338,8 +336,8 @@ function drawSafetyObjects(doc: jsPDF, project: Project, sheet: PlanSheet, P: (p
     if (o.type === 'exit') {
       const g = exitGeometry(project, o);
       if (!g) continue;
-      // Sign with the direction arrow: at the corridor end, or just outside the opened fence.
-      // No name or width: the widths stand in the width proof.
+      // Notausgang sign at the corridor start (or just outside the opened fence), the arrow sign at
+      // the corridor end. No name or width on the plan.
       let at = g.sign;
       if (!g.corridor) {
         line(doc, g.path.map(P), INK.escape, 1.4);
@@ -347,7 +345,11 @@ function drawSafetyObjects(doc: jsPDF, project: Project, sheet: PlanSheet, P: (p
         at = [g.sign[0] + Math.cos(g.arrow) * off, g.sign[1] + Math.sin(g.arrow) * off];
       }
       const [sx, sy] = P(at);
-      exitSign(doc, sx, sy, g.arrow);
+      exitSign(doc, 'exit', sx, sy, g.arrow);
+      if (g.arrowAt) {
+        const [ax, ay] = P(g.arrowAt);
+        exitSign(doc, 'arrow', ax, ay, g.arrow);
+      }
     } else if (o.type === 'symbol') {
       const at = symbolPosition(project, o);
       if (!at) continue;
@@ -379,22 +381,31 @@ function drawSafetyObjects(doc: jsPDF, project: Project, sheet: PlanSheet, P: (p
   }
 }
 
-/** Notausgang sign: green plate with a running figure and a door (after ISO 7010 E001). */
 /**
- * Notausgang sign with its direction arrow (as on the map): green plate, running figure and door on
- * one half, the arrow on the half it points to. `angle` counter-clockwise from east.
+ * The exit signs as on the map, white on a green plate `h` mm high: `exit` with the running figure
+ * and the door (after ISO 7010 E001, mirrored when the escape direction points west), `arrow` with
+ * the direction arrow only. `angle` counter-clockwise from east.
  */
-function exitSign(doc: jsPDF, x: number, y: number, angle: number, w = 9.2) {
-  const h = (w * 22) / 46;
-  const k = w / 46;
-  const left = Math.cos(angle) < -1e-6;
+function exitSign(doc: jsPDF, kind: 'exit' | 'arrow', x: number, y: number, angle: number, h = 4.4) {
+  const k = h / 22;
+  const w = (kind === 'exit' ? 28 : 22) * k;
   doc.setFillColor(INK.escape);
   doc.setDrawColor(INK.white);
   doc.setLineWidth(0.25);
   doc.rect(x - w / 2, y - h / 2, w, h, 'FD');
-  // Figure and door in a 30 × 20 box, scaled to 0.78, mirrored when the arrow points left.
+  if (kind === 'arrow') {
+    // Shaft and head along +x, turned by the angle (paper y points down).
+    const turn = ([u, v]: Vec2): Vec2 => [x + (u * Math.cos(angle) - v * Math.sin(angle)) * k, y - (u * Math.sin(angle) + v * Math.cos(angle)) * k];
+    doc.setDrawColor(INK.white);
+    doc.setLineWidth(2.6 * k);
+    if (path(doc, [turn([-6.5, 0]), turn([2, 0])], false)) doc.stroke();
+    polygon(doc, [turn([1, 5]), turn([7.5, 0]), turn([1, -5])], INK.white, null, 0);
+    return;
+  }
+  // Figure and door in a 30 × 20 box, scaled to 0.78.
+  const left = Math.cos(angle) < -1e-6;
   const f = 0.78 * k;
-  const ox = left ? x - w / 2 + 45 * k : x - w / 2 + 1 * k;
+  const ox = left ? x - w / 2 + 26 * k : x - w / 2 + 2 * k;
   const sx = left ? -f : f;
   const X = (v: number) => ox + v * sx;
   const Y = (v: number) => y - h / 2 + 2.5 * k + v * f;
@@ -414,12 +425,6 @@ function exitSign(doc: jsPDF, x: number, y: number, angle: number, w = 9.2) {
     if (path(doc, st.map(([a, b]): Vec2 => [X(a), Y(b)]), false)) doc.stroke();
   }
   doc.setLineCap('butt');
-  // Arrow: shaft and head along +x, turned by the angle (paper y points down).
-  const cx = x - w / 2 + (left ? 12 : 34) * k;
-  const turn = ([u, v]: Vec2): Vec2 => [cx + (u * Math.cos(angle) - v * Math.sin(angle)) * k, y - (u * Math.sin(angle) + v * Math.cos(angle)) * k];
-  doc.setLineWidth(2.6 * k);
-  if (path(doc, [turn([-6.5, 0]), turn([2, 0])], false)) doc.stroke();
-  polygon(doc, [turn([1, 5]), turn([7.5, 0]), turn([1, -5])], INK.white, null, 0);
 }
 
 /** Simplified safety sign: square plate (fire red, rescue green, info blue) or yellow triangle. */
@@ -519,9 +524,6 @@ function drawInfo(doc: jsPDF, input: PermitPdfInput, box: Rect, list: Installati
   }
   if (input.sheet.kind !== 'belegung') return [];
 
-  const proof = widthProof(input.project);
-  if (proof.rows.length > 0 || input.project.permit.info.visitors !== undefined) y = drawProof(doc, box.x, y + 9, box.w, proof);
-
   y += 9;
   font(doc, PT.heading, 'bold');
   doc.text('Aufbautenliste', box.x, y);
@@ -542,32 +544,6 @@ function drawInfo(doc: jsPDF, input: PermitPdfInput, box: Rect, list: Installati
   return list.slice(shown.length);
 }
 
-/** Breitennachweis: one row per exit, a sum row and the verdict; returns the y below it. */
-function drawProof(doc: jsPDF, x: number, y: number, width: number, proof: WidthProof): number {
-  font(doc, PT.heading, 'bold');
-  doc.text('Breitennachweis Ausgänge', x, y);
-  const cols: Column[] = [
-    { title: 'Ausgang', share: 0.36 },
-    { title: 'lichte Breite', share: 0.17, align: 'right' },
-    { title: 'anrechenbar', share: 0.17, align: 'right' },
-    { title: 'Kapazität', share: 0.15, align: 'right' },
-    { title: 'Personen', share: 0.15, align: 'right' },
-  ];
-  const rows = proof.rows.map((r) => [r.name, `${metres.format(r.width)} m`, `${metres.format(r.countable)} m`, whole.format(r.capacity), whole.format(r.persons)]);
-  rows.push(['Summe', '', '', whole.format(proof.capacity), whole.format(proof.persons)]);
-  y = grid(doc, x, y + 2, width, cols, rows, true);
-  const verdict = proof.ok
-    ? `Ausreichend: ${whole.format(proof.capacity)} Plätze für ${whole.format(proof.persons)} Personen (1,20 m je 600 Personen, Schritte 0,60 m).`
-    : !proof.enoughExits
-      ? 'Nicht ausreichend: mindestens 2 voneinander unabhängige Ausgänge nötig.'
-      : !proof.enoughCapacity
-        ? `Nicht ausreichend: ${whole.format(proof.persons - proof.capacity)} Personen mehr als die Ausgänge zulassen.`
-        : 'Nicht ausreichend: ein Ausgang ist schmaler als 1,20 m.';
-  font(doc, PT.table, 'bold', proof.ok ? INK.escape : INK.fence);
-  doc.text(fit(doc, verdict, width), x, y + 3.5);
-  return y + 3.5;
-}
-
 interface Column {
   title: string;
   share: number;
@@ -575,14 +551,11 @@ interface Column {
 }
 
 const COLUMNS: (Column & { cell: (i: Installation) => string })[] = [
-  { title: 'Nr.', share: 0.05, cell: (i) => String(i.no) },
-  { title: 'Bezeichnung', share: 0.2, cell: (i) => i.name },
-  { title: 'Art', share: 0.11, cell: (i) => i.kind },
-  { title: 'Maße', share: 0.16, cell: (i) => i.size },
-  { title: 'm²', share: 0.07, align: 'right', cell: (i) => area.format(i.area) },
-  { title: 'Betreiber', share: 0.11, cell: (i) => i.operator },
-  { title: 'Ausstattung', share: 0.24, cell: (i) => i.equipment },
-  { title: 'Pers.', share: 0.06, align: 'right', cell: (i) => (i.staff > 0 ? whole.format(i.staff) : '') },
+  { title: 'Nr.', share: 0.06, cell: (i) => String(i.no) },
+  { title: 'Bezeichnung', share: 0.24, cell: (i) => i.name },
+  { title: 'Maße', share: 0.18, cell: (i) => i.size },
+  { title: 'Betreiber', share: 0.2, cell: (i) => i.operator },
+  { title: 'Sicherheitsausstattung', share: 0.32, cell: (i) => i.safety },
 ];
 
 /** Aufbautenliste rows; returns the y below the last row. */
@@ -683,10 +656,12 @@ function legendSymbol(doc: jsPDF, key: LegendKey, x: number, y: number, w: numbe
       polygon(doc, box, INK.escape, null, 0);
       doc.restoreGraphicsState();
       polygon(doc, box, null, INK.escape, 0.3);
-      return exitSign(doc, x + w - 3.2, mid, 0, 6.2);
+      return exitSign(doc, 'exit', x + 2.8, mid, 0, 3.6);
+    case 'exitArrow':
+      return exitSign(doc, 'arrow', x + w / 2, mid, 0, 3.6);
     case 'exitFence':
       line(doc, [[x + 1.5, y], [x + 1.5, y + h]], INK.escape, 1.4);
-      return exitSign(doc, x + w - 3.2, mid, 0, 6.2);
+      return exitSign(doc, 'exit', x + w - 3.2, mid, 0, 3.6);
     case 'symbol':
       if (symbol) sign(doc, symbol, x + w / 2, mid, 3.8);
       return;

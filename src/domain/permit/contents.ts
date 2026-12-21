@@ -1,9 +1,8 @@
 import { entryOf } from '../catalog/footprints';
 import { PERMIT } from '../config';
-import { KIND_LABEL, standKindName } from '../names';
+import { standKindName } from '../names';
 import { projectShapeIndex, shapeArea } from '../footprints/shapes';
-import { isZoneKind, ZONE_LABEL } from '../zones/zones';
-import { itemEntryOf, isClearance } from '../items/catalog';
+import { ZONE_LABEL } from '../zones/zones';
 import { symbolOwnerId } from '../safety/attach';
 import { AREA_LEGEND, BOUNDARY_LABEL, EXTINGUISHERS, symbolDef, SYMBOLS } from '../safety/catalog';
 import { staffCount } from '../safety/capacity';
@@ -21,33 +20,34 @@ export interface Installation {
   id: string;
   footprintIds: string[];
   name: string;
-  /** "Bühne", "Stand", "Toilettenbereich", "Lagerbereich", "Zelt", "Stellplatz", "Sonderbau", … */
+  /** "Bühne", "Stand" or "Foodtruck". */
   kind: string;
   /** Outer dimensions along the stand's axes, "10,00 × 6,00 m". */
   size: string;
-  /** m² */
-  area: number;
-  /** Operator of a pitch (its label), else empty. */
+  /** Betreiber: the field of a stand or stage ("Eigenbetrieb" if not set), a food truck's label. */
   operator: string;
-  /** Items of a zone and attached extinguishers, e.g. "4 × WC-Kabine, 1 × Feuerlöscher ABC". */
-  equipment: string;
-  /** Mitwirkende working there (0 if not entered). */
-  staff: number;
+  /** Attached extinguishers, e.g. "1 × Feuerlöscher ABC". */
+  safety: string;
   /** Where the number goes on the plan: area-weighted centre of its areas. */
   anchor: Vec2;
 }
 
+/** Betreiber of a stand or stage when the field was never set. */
+export const DEFAULT_OPERATOR = 'Eigenbetrieb';
+
 const metres = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const dimensionText = (w: number, d: number) => `${metres.format(w)} × ${metres.format(d)} m`;
 
-/** Stages first, then stands, zones (WC, storage, custom), single tents, pitches and special structures. */
-const GROUP_ORDER = ['stage', 'stand', 'wc', 'storage', 'custom', 'tent', 'pitch', 'special'] as const;
+/** Stages first, then stands, then food trucks. */
+const GROUP_ORDER = ['stage', 'stand', 'foodtruck'] as const;
 /** Rows of this height (metres) read west to east, top to bottom, like text on the plan. */
 const READING_BAND = 10;
 
 /**
- * All installations, numbered 1…n: one number per stand or stage, one per area outside a stand.
- * Numbers follow the groups above and, inside a group, the reading order on the plan.
+ * The installations of the permit list (Aufbautenliste), numbered 1…n: stages, stands and food
+ * trucks (docs/PLAN.md, "Genehmigungspläne"). Zones, single tents, other pitches and special
+ * structures are drawn but get no number. Numbers follow the groups above and, inside a group,
+ * the reading order on the plan.
  */
 export function installations(project: Project): Installation[] {
   const draft: (Omit<Installation, 'no'> & { group: number })[] = [];
@@ -85,8 +85,9 @@ export function installations(project: Project): Installation[] {
     return dimensionText(round(Math.max(...xs) - Math.min(...xs)), round(Math.max(...ys) - Math.min(...ys)));
   };
 
-  const equipment = equipmentTexts(project);
+  const safety = safetyTexts(project);
   for (const s of project.stands) {
+    if (s.kind !== 'stand' && s.kind !== 'stage') continue;
     const members = project.footprints.filter((f) => f.standId === s.id);
     if (members.length === 0) continue;
     const kind = standKindName(s);
@@ -96,29 +97,26 @@ export function installations(project: Project): Installation[] {
       name: s.name?.trim() || `${kind} ohne Namen`,
       kind,
       size: outer(members),
-      area: members.reduce((a, f) => a + areaOf(f), 0),
-      operator: '',
-      equipment: equipment.get(s.id) ?? '',
-      staff: s.staff ?? 0,
+      operator: (s.operator ?? DEFAULT_OPERATOR).trim(),
+      safety: safety.get(s.id) ?? '',
       anchor: anchorOf(members),
       group: GROUP_ORDER.indexOf(s.kind),
     });
   }
   for (const f of project.footprints) {
     if (f.standId) continue;
-    const entry = entryOf(project, f);
+    const stage = f.kind === 'stage';
+    if (!stage && !(f.kind === 'pitch' && entryOf(project, f).foodTruck)) continue;
     draft.push({
       id: f.id,
       footprintIds: [f.id],
-      name: f.kind === 'special' && f.label?.trim() ? f.label.trim() : entry.name,
-      kind: f.kind === 'stage' ? 'Bühne' : KIND_LABEL[f.kind],
+      name: entryOf(project, f).name,
+      kind: stage ? 'Bühne' : 'Foodtruck',
       size: outer([f]),
-      area: areaOf(f),
-      operator: f.kind === 'pitch' ? (f.label?.trim() ?? '') : '',
-      equipment: equipment.get(f.id) ?? '',
-      staff: f.kind === 'tent' ? 0 : (f.staff ?? 0),
+      operator: stage ? DEFAULT_OPERATOR : (f.label?.trim() ?? ''),
+      safety: safety.get(f.id) ?? '',
       anchor: f.placement.center,
-      group: GROUP_ORDER.indexOf(f.kind),
+      group: GROUP_ORDER.indexOf(stage ? 'stage' : 'foodtruck'),
     });
   }
 
@@ -137,26 +135,17 @@ export function installations(project: Project): Installation[] {
 
 const counted = (counts: Map<string, number>) => [...counts].map(([name, n]) => `${n} × ${name}`).join(', ');
 
-/** Equipment per owner (stand or single area): items of zones, then attached extinguishers. */
-function equipmentTexts(project: Project): Map<string, string> {
-  const fps = new Map(project.footprints.map((f) => [f.id, f]));
-  const zoneStands = new Set(project.stands.filter((s) => isZoneKind(s.kind)).map((s) => s.id));
+/** Safety equipment per owner (stand or single area): the attached extinguishers. */
+function safetyTexts(project: Project): Map<string, string> {
   const parts = new Map<string, Map<string, number>>();
-  const add = (owner: string, name: string) => {
-    const m = parts.get(owner) ?? new Map<string, number>();
-    m.set(name, (m.get(name) ?? 0) + 1);
-    parts.set(owner, m);
-  };
-  for (const item of project.items) {
-    const fp = fps.get(item.footprintId);
-    const owner = fp?.standId ?? (fp && isZoneKind(fp.kind) ? fp.id : undefined);
-    const entry = itemEntryOf(project, item);
-    if (owner && (zoneStands.has(owner) || (fp && isZoneKind(fp.kind))) && !isClearance(entry)) add(owner, entry.name);
-  }
   for (const o of project.safety) {
     if (o.type !== 'symbol' || !EXTINGUISHERS.has(o.kind)) continue;
     const owner = symbolOwnerId(project, o);
-    if (owner) add(owner, symbolDef(o.kind).label);
+    if (!owner) continue;
+    const m = parts.get(owner) ?? new Map<string, number>();
+    const name = symbolDef(o.kind).label;
+    m.set(name, (m.get(name) ?? 0) + 1);
+    parts.set(owner, m);
   }
   return new Map([...parts].map(([owner, m]) => [owner, counted(m)]));
 }
@@ -181,6 +170,7 @@ export type LegendKey =
   | 'areaFreihalte'
   | 'areaHalteverbot'
   | 'exit'
+  | 'exitArrow'
   | 'exitFence'
   | 'symbol'
   | 'dimension';
@@ -211,7 +201,7 @@ export function legendEntries(project: Project, sheet: PlanSheet): LegendEntry[]
   const arrows = project.footprints.some((f) => entryOf(project, f).symbol === 'arrow');
   const fences = permitFences(project);
 
-  add('number', 'Nr. des Aufbaus, siehe Aufbautenliste', project.footprints.length > 0);
+  add('number', 'Nr. des Aufbaus, siehe Aufbautenliste', installations(project).length > 0);
   add('stage', 'Bühne / Bühnenfläche', kinds.has('stage'));
   add('stand', 'Stand, Zelt', hasStand);
   add('wc', ZONE_LABEL.wc, kinds.has('wc'));
@@ -229,8 +219,10 @@ export function legendEntries(project: Project, sheet: PlanSheet): LegendEntry[]
   add('areaBesucher', AREA_LEGEND.besucher, areas.has('besucher'));
   add('areaFreihalte', AREA_LEGEND.freihalte, areas.has('freihalte'));
   add('areaHalteverbot', AREA_LEGEND.halteverbot, areas.has('halteverbot'));
-  add('exit', 'Notausgang mit Fluchtweg-Korridor, Schild zeigt die Fluchtrichtung', safety.some((o) => o.type === 'exit' && o.form === 'corridor'));
-  add('exitFence', 'Notausgang im Bauzaun (Breiten siehe Breitennachweis)', safety.some((o) => o.type === 'exit' && o.form === 'fence'));
+  const corridors = safety.some((o) => o.type === 'exit' && o.form === 'corridor');
+  add('exit', 'Fluchtweg-Korridor, Notausgang-Schild am Anfang', corridors);
+  add('exitArrow', 'Richtungsschild am Ende des Fluchtwegs', corridors);
+  add('exitFence', 'Notausgang im Bauzaun', safety.some((o) => o.type === 'exit' && o.form === 'fence'));
   const used = new Set(safety.flatMap((o) => (o.type === 'symbol' ? [o.kind] : [])));
   for (const def of SYMBOLS) if (used.has(def.kind)) out.push({ key: 'symbol', text: symbolDef(def.kind).label, symbol: def.kind });
   add('dimension', 'Bemaßung in m', safety.some((o) => o.type === 'dimension'));

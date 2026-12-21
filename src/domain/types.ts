@@ -145,6 +145,8 @@ export interface Stand {
   locked?: boolean;
   /** Mitwirkende: staff working in this stand or on this stage. Schema 7. */
   staff?: number;
+  /** Betreiber of a stand or stage; missing means "Eigenbetrieb". Schema 10. */
+  operator?: string;
 }
 
 export interface ItemInstance {
@@ -154,8 +156,13 @@ export interface ItemInstance {
   footprintId: string;
   /** Centre in tent-local (zone-local) metres. */
   local: Vec2;
-  /** Only right angles to the tent. */
+  /** Right angles to the tent (or zone). */
   quarterTurns: 0 | 1 | 2 | 3;
+  /**
+   * Extra turn (radians, within ±45°) on top of the quarter turns: only in zones, where items
+   * follow slanted edges. Schema 10.
+   */
+  skew?: number;
   /** Per-object size, only for free areas (`clearance` entries). Schema 4. */
   size?: { width: number; depth: number };
 }

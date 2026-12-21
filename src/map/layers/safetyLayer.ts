@@ -74,40 +74,49 @@ const FIGURE =
   `<path d="M10.2 7.4 L8.4 11.6 L5.2 14.6 M8.4 11.6 L11.4 13.4 L11 17.2 M10.2 7.4 L13.6 10 L16.6 9.2 M10.2 8.2 L6.4 9.2" ` +
   `stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
 
+/** Which of the two exit signs: the Notausgang sign (figure and door) or the arrow sign. */
+export type ExitSignKind = 'exit' | 'arrow';
+
+const SIGN_SIZE: Record<ExitSignKind, [number, number]> = { exit: [28, 22], arrow: [22, 22] };
+
 /**
- * Notausgang sign with its direction arrow: a green plate with the running figure and door on one
- * half and the arrow on the other. The arrow sits on the side it points to (left-pointing arrows on
- * the left, the figure then runs left as well). `angle` in radians, counter-clockwise from east.
+ * The exit signs as SVG, white on a green plate: `exit` shows the running figure and the door
+ * (mirrored when the escape direction points west), `arrow` only the arrow turned to `angle`
+ * (radians, counter-clockwise from east).
  */
-export function exitSignSvg(angle: number, green: string, outline: string, outlineWidth: number): string {
-  const left = Math.cos(angle) < -1e-6;
-  const deg = Math.round((angle * 180) / Math.PI);
-  const figure = left ? `<g transform="translate(45 2.5) scale(-0.78 0.78)">${FIGURE}</g>` : `<g transform="translate(1 2.5) scale(0.78)">${FIGURE}</g>`;
-  const arrowX = left ? 12 : 34;
-  const arrow =
-    `<g transform="translate(${arrowX} 11) rotate(${-deg})">` +
-    `<path d="M-6.5 0 H2" stroke="#fff" stroke-width="2.6" stroke-linecap="butt"/>` +
-    `<path d="M1 -5 L7.5 0 L1 5 Z" fill="#fff"/></g>`;
+export function exitSignSvg(kind: ExitSignKind, angle: number, green: string, outline: string, outlineWidth: number): string {
+  const [w, h] = SIGN_SIZE[kind];
+  let inner: string;
+  if (kind === 'exit') {
+    const left = Math.cos(angle) < -1e-6;
+    inner = left ? `<g transform="translate(26 2.5) scale(-0.78 0.78)">${FIGURE}</g>` : `<g transform="translate(2 2.5) scale(0.78)">${FIGURE}</g>`;
+  } else {
+    const deg = Math.round((angle * 180) / Math.PI);
+    inner =
+      `<g transform="translate(11 11) rotate(${-deg})">` +
+      `<path d="M-6.5 0 H2" stroke="#fff" stroke-width="2.6" stroke-linecap="butt"/>` +
+      `<path d="M1 -5 L7.5 0 L1 5 Z" fill="#fff"/></g>`;
+  }
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="46" height="22" viewBox="0 0 46 22">` +
-    `<rect x="1" y="1" width="44" height="20" rx="2" fill="${green}" stroke="${outline}" stroke-width="${outlineWidth}"/>` +
-    `<path d="M23 3.5 V18.5" stroke="#fff" stroke-width="0.8" opacity="0.7"/>` +
-    figure +
-    arrow +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+    `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="2" fill="${green}" stroke="${outline}" stroke-width="${outlineWidth}"/>` +
+    inner +
     `</svg>`
   );
 }
 
-/** The sign of an exit at `at`, its arrow in the escape direction. */
-function exitSign(at: Vec2, angle: number, selected: boolean): Feature {
+/** One exit sign at `at`; `angle` is the escape direction. */
+function exitSign(kind: ExitSignKind, at: Vec2, angle: number, selected: boolean): Feature {
   const t = mapTheme();
   const green = t.rettungsweg;
-  const deg = Math.round((angle * 180) / Math.PI);
-  const key = `${green}|${t.halo}|${selected ? t.selected : ''}|${deg}`;
+  // The figure only knows east or west; the arrow every degree.
+  const dir = kind === 'exit' ? (Math.cos(angle) < -1e-6 ? 'w' : 'e') : String(Math.round((angle * 180) / Math.PI));
+  const key = `${kind}|${green}|${t.halo}|${selected ? t.selected : ''}|${dir}`;
   let style = exitSignCache.get(key);
   if (!style) {
-    const svg = exitSignSvg(angle, green, selected ? t.selected : t.halo, selected ? 2 : 1.2);
-    style = new Style({ zIndex: 52, image: new Icon({ src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, width: 46, height: 22 }) });
+    const svg = exitSignSvg(kind, angle, green, selected ? t.selected : t.halo, selected ? 2 : 1.2);
+    const [width, height] = SIGN_SIZE[kind];
+    style = new Style({ zIndex: 52, image: new Icon({ src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, width, height }) });
     exitSignCache.set(key, style);
   }
   const f = new Feature(new Point(at));
@@ -177,14 +186,16 @@ export function safetyFeatures(ctx: SafetyContext, objects: readonly SafetyObjec
           const axis = new Feature(new LineString(o.points));
           axis.setStyle(new Style({ zIndex: 11, stroke: new Stroke({ color: withAlpha(green, 0.9), width: 1, lineDash: [6, 6] }) }));
           out.push(axis);
-          out.push(exitSign(g.sign, g.arrow, sel));
+          // Notausgang sign at the start, the arrow sign at the end.
+          out.push(exitSign('exit', g.sign, g.arrow, sel));
+          if (g.arrowAt) out.push(exitSign('arrow', g.arrowAt, g.arrow, sel));
         } else {
           const opening = new Feature(new LineString(g.path));
           opening.setStyle(new Style({ zIndex: 34, stroke: new Stroke({ color: green, width: 6, lineCap: 'butt' }) }));
           out.push(opening);
-          // The sign stands just outside the fence, in the escape direction.
+          // The Notausgang sign stands just outside the fence, in the escape direction; no arrow sign.
           const off = 18 * r;
-          out.push(exitSign([g.sign[0] + Math.cos(g.arrow) * off, g.sign[1] + Math.sin(g.arrow) * off], g.arrow, sel));
+          out.push(exitSign('exit', [g.sign[0] + Math.cos(g.arrow) * off, g.sign[1] + Math.sin(g.arrow) * off], g.arrow, sel));
         }
         // No name or width on the map: the width proof in the "Sicherheit" tab lists them.
         break;

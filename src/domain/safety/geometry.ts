@@ -301,7 +301,7 @@ export function hitSafety(project: Project, at: Vec2, resolution: number): strin
     } else if (o.type === 'label') take(o.id, distance(o.position, at), r);
     else if (o.type === 'exit') {
       const g = exitGeometry(project, o);
-      if (g) take(o.id, distance(g.sign, at), r);
+      if (g) for (const p of [g.sign, g.arrowAt]) if (p) take(o.id, distance(p, at), r);
     }
   }
   if (best) return (best as { id: string }).id;

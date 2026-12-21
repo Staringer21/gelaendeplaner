@@ -6,8 +6,8 @@ import { projectWith, stand, tent } from '../testUtils';
 import type { ItemInstance, Project, Vec2 } from '../types';
 import { itemIssues } from '../validation';
 import { copyItems, normalizeItems } from './editing';
-import { itemPlacementIn, itemWorldPlacement, standFrame, standItems, tentBoxes, type Turns } from './frame';
-import { snapItem } from './snapping';
+import { itemPlacementIn, itemWorldPlacement, rectContains, rectOverlap, roomEdges, splitTurn, standFrame, standItems, sticksOut, tentBoxes, type Turns } from './frame';
+import { snapItem, snapRect } from './snapping';
 
 let ids = 0;
 const newId = () => `x${++ids}`;
@@ -32,7 +32,7 @@ function twoTents(): Project {
 function place(p: Project, catalogId: string, center: Vec2, turns: Turns, extra: Partial<ItemInstance> = {}): Project {
   return produce(p, (d) => {
     const frame = standFrame(d, 's1')!;
-    const at = itemPlacementIn(d, frame, center, turns)!;
+    const at = itemPlacementIn(d, frame, center, (turns * Math.PI) / 2)!;
     d.items.push({ id: extra.id ?? newId(), catalogId, ...at, ...extra });
     normalizeItems(d, newId);
   });
@@ -74,6 +74,63 @@ describe('item snapping', () => {
     expect(s.lines).toHaveLength(1);
     const g = snapItem([0.33, 0.47], 2.2, 0.5, walls, 0.1);
     close(g.center, [0.3, 0.45]);
+  });
+});
+
+describe('items in zones with slanted edges', () => {
+  // A triangle-ish zone: bottom edge along x, a slanted edge at 45° on the right.
+  const zone = (): Project => {
+    const p = projectWith([tent(0, 0, { id: 'z', kind: 'storage', catalogId: 'builtin:zone-storage', outline: [[-5, -3], [3, -3], [5, -1], [5, 3], [-5, 3]] })], []);
+    p.stands = [{ id: 's1', kind: 'storage', name: 'Lager', footprintIds: ['z'], referenceFootprintId: 'z', color: '#a68a64' }];
+    p.footprints[0]!.standId = 's1';
+    return p;
+  };
+
+  it('turns an item parallel to the nearest edge and puts it flush against it', () => {
+    const p = zone();
+    const frame = standFrame(p, 's1')!;
+    const edges = roomEdges(tentBoxes(p, frame));
+    // A 2 × 1 table just inside the slanted edge from (3,-3) to (5,-1).
+    const s = snapRect({ center: [3.6, -1.6], width: 2, depth: 1, angle: 0 }, edges, 0.4, true);
+    expect(s.angle).toBeCloseTo(Math.PI / 4);
+    // Flush: the centre is half the depth away from the edge line x - y = 6.
+    expect(Math.abs(s.center[0] - s.center[1] - 6) / Math.SQRT2).toBeCloseTo(0.5);
+    // Exactly half way (45°) the long side goes along the edge, whichever corner it comes from.
+    const tie = snapRect({ center: [3.7, -1.7], width: 2.2, depth: 0.5, angle: Math.PI / 2 }, edges, 0.4, true);
+    expect(Math.abs(Math.cos(tie.angle - Math.PI / 4))).toBeCloseTo(1);
+    // Far from every edge it keeps its turn.
+    expect(snapRect({ center: [0, 0], width: 2, depth: 1, angle: 0 }, edges, 0.4, true).angle).toBe(0);
+  });
+
+  it('stores the skew in zones only and draws the item turned', () => {
+    let p = zone();
+    p = produce(p, (d) => {
+      const at = itemPlacementIn(d, standFrame(d, 's1')!, [3.4, -1.4], Math.PI / 6 + Math.PI / 2)!;
+      expect(at).toMatchObject({ footprintId: 'z', quarterTurns: 1 });
+      expect(at.skew).toBeCloseTo(Math.PI / 6);
+      d.items.push({ id: 'i', catalogId: 'builtin:item-table', ...at });
+    });
+    const [it] = standItems(p, standFrame(p, 's1')!);
+    expect(it!.angle).toBeCloseTo((2 * Math.PI) / 3);
+    expect(itemWorldPlacement(p, p.items[0]!)!.rotation).toBeCloseTo((2 * Math.PI) / 3);
+    // In a tent the same turn is rounded to quarter turns.
+    const tents = twoTents();
+    const inTent = itemPlacementIn(tents, standFrame(tents, 's1')!, [0, 0], 0.3)!;
+    expect(inTent).not.toHaveProperty('skew');
+    expect(inTent.quarterTurns).toBe(0);
+  });
+
+  it('measures overlap and sticking out for turned items', () => {
+    const p = zone();
+    const rooms = tentBoxes(p, standFrame(p, 's1')!);
+    const turned = { center: [3.6, -1.6] as Vec2, width: 2, depth: 1, angle: Math.PI / 4 };
+    // Straight it would stick out over the slanted edge, turned and moved inside it fits.
+    expect(sticksOut({ ...turned, angle: 0 }, rooms)).toBe(true);
+    const inside = { ...turned, center: [3.4, -1.0] as Vec2 };
+    expect(sticksOut(inside, rooms)).toBe(false);
+    expect(rectOverlap(inside, { ...inside, center: [3.4 + 0.5 / Math.SQRT2, -1.0 + 0.5 / Math.SQRT2] })).toBeCloseTo(1.5);
+    expect(rectContains(inside, [3.4, -1.0])).toBe(true);
+    expect(splitTurn((7 * Math.PI) / 6)).toEqual({ turns: 2, skew: Math.round((Math.PI / 6) * 1e6) / 1e6 });
   });
 });
 
